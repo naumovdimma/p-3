@@ -1,0 +1,276 @@
+import { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Project, KanbanColumn, Employee } from '@/types/project';
+import { projectsApi, employeesApi, timelineApi } from '@/services/api';
+import { commentsApi, leadsApi } from '@/services/api-extended';
+import { COLUMN_LABELS } from '@/types/kanban-guards';
+import { KanbanColumnComponent } from './KanbanColumn';
+import { ProjectSheet } from '../project/ProjectSheet';
+import { KanbanToolbar, KanbanFilters, SortKey, emptyFilters, applyFilters, applySort } from './KanbanToolbar';
+import { NewRequestModal } from './NewRequestModal';
+import { useRole } from '@/contexts/RoleContext';
+import { useAuth } from '@/contexts/AuthContext';
+import { canCreateProject, canEditProject, getProjectAccessMode } from '@/lib/permissions';
+import { Eye, MessageSquare } from 'lucide-react';
+
+const ALL_COLUMNS: KanbanColumn[] = ['incoming', 'sales_quiz', 'cp_approval', 'supply', 'installation', 'mounting', 'commissioning', 'handover_112', 'documents', 'maintenance', 'completed', 'cancelled'];
+const AGENT_COLUMNS: KanbanColumn[] = ['incoming', 'sales_quiz', 'cp_approval', 'supply'];
+
+const normalizeText = (value: unknown) => String(value ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+const normalizePhone = (value: unknown) => String(value ?? '').replace(/\D/g, '');
+
+const isLeadLinkedToProject = (lead: any, project: Project) => {
+  if (lead?.project_id != null && String(lead.project_id) === String(project.id)) return true;
+
+  const leadPhone = normalizePhone(lead?.client_phone ?? lead?.phone);
+  const projectPhone = normalizePhone(project.client_phone);
+  const phoneMatch = leadPhone.length >= 7 && leadPhone === projectPhone;
+
+  const leadAddress = normalizeText(lead?.client_address ?? lead?.address);
+  const projectAddress = normalizeText(project.address);
+  const addressMatch = leadAddress.length >= 6 && leadAddress === projectAddress;
+
+  const leadName = normalizeText(lead?.client_name ?? lead?.name);
+  const projectName = normalizeText(project.client_name);
+  const nameMatch = leadName.length >= 3 && leadName === projectName;
+
+  return (phoneMatch && (addressMatch || nameMatch)) || (addressMatch && nameMatch);
+};
+
+export function KanbanBoard() {
+  const { role } = useRole();
+  const { user } = useAuth();
+  const isAgent = role === 'agent';
+  const canCreate = canCreateProject(role);
+  const canEdit = canEditProject(role);
+  // Используется только для выбора колонок и общего баннера. Per-project gating
+  // считается через getProjectAccessMode(role, project) для каждой карточки.
+  const columns = isAgent ? AGENT_COLUMNS : ALL_COLUMNS;
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [scrollToComments, setScrollToComments] = useState(false);
+  const [draggedProject, setDraggedProject] = useState<Project | null>(null);
+  const [filters, setFilters] = useState<KanbanFilters>(emptyFilters);
+  const [sortKey, setSortKey] = useState<SortKey>('priority');
+  const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
+  // Лиды агента. null = ещё не загружено
+  const [agentLeads, setAgentLeads] = useState<any[] | null>(null);
+
+
+  useEffect(() => {
+    projectsApi.getAll().then(setProjects);
+    employeesApi.getAll().then(setEmployees);
+  }, []);
+
+  // Для агента: подгрузить его лиды и собрать project_ids
+  useEffect(() => {
+    if (!isAgent) { setAgentLeads(null); return; }
+    leadsApi.getAll()
+      .then((leads: any[]) => {
+        const myLeads = leads.filter(l => {
+          if (user?.id != null && l.agent_user_id != null) {
+            return Number(l.agent_user_id) === Number(user.id);
+          }
+          // Fallback по имени, если agent_user_id не проставлен
+          return user?.name && l.agent && String(l.agent).toLowerCase() === String(user.name).toLowerCase();
+        });
+        setAgentLeads(myLeads);
+      })
+      .catch(() => setAgentLeads([]));
+  }, [isAgent, user?.id, user?.name]);
+
+  // Fetch comment counts for all projects (single batch request)
+  useEffect(() => {
+    if (projects.length === 0) return;
+    commentsApi.getCounts(projects.map(p => p.id)).then(setCommentCounts).catch(() => {});
+  }, [projects]);
+
+  // Open project from URL query param ?project=ID
+  useEffect(() => {
+    const projectId = searchParams.get('project');
+    if (projectId && projects.length > 0) {
+      const project = projects.find(p => String(p.id) === projectId);
+      if (project) {
+        setSelectedProject(project);
+        setSheetOpen(true);
+      }
+      setSearchParams({}, { replace: true });
+    }
+  }, [projects, searchParams, setSearchParams]);
+
+  // Видимые проекты: для агента — только связанные с его лидами и на 1-2 этапах
+  const visibleProjects = useMemo(() => {
+    if (!isAgent) return projects;
+    if (agentLeads === null) return [];
+    return projects.filter(p =>
+      agentLeads.some(lead => isLeadLinkedToProject(lead, p)) &&
+      AGENT_COLUMNS.includes(p.column)
+    );
+  }, [projects, isAgent, agentLeads]);
+
+  const filtered = useMemo(() => applyFilters(visibleProjects, filters), [visibleProjects, filters]);
+  const sorted = useMemo(() => applySort(filtered, sortKey), [filtered, sortKey]);
+
+
+  const handleDragStart = (_e: React.DragEvent, project: Project) => {
+    // Запрещаем тащить карточки, в которых у роли нет full-доступа.
+    if (getProjectAccessMode(role, project) !== 'full') return;
+    setDraggedProject(project);
+  };
+
+  const handleDrop = (_e: React.DragEvent, targetColumn: KanbanColumn) => {
+    if (!draggedProject || draggedProject.column === targetColumn) {
+      setDraggedProject(null);
+      return;
+    }
+
+    const fromCol = draggedProject.column;
+    setProjects(prev =>
+      prev.map(p =>
+        p.id === draggedProject.id ? { ...p, column: targetColumn } : p
+      )
+    );
+    projectsApi.updateColumn(draggedProject.id, targetColumn);
+    timelineApi.create({
+      project_id: Number(draggedProject.id),
+      action: `Перемещён в «${COLUMN_LABELS[targetColumn]}»`,
+      from_column: fromCol,
+      to_column: targetColumn,
+      user_name: 'Система',
+    }).catch(() => {});
+    setDraggedProject(null);
+  };
+
+  const handleOpenProject = (project: Project) => {
+    setSelectedProject(project);
+    setSheetOpen(true);
+  };
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden">
+      <div className="px-4 md:px-6 pt-4">
+        <p className="typo-descriptor">{visibleProjects.length} проектов в работе</p>
+      </div>
+
+      <KanbanToolbar
+        filters={filters}
+        onFiltersChange={setFilters}
+        sortKey={sortKey}
+        onSortChange={setSortKey}
+        employees={employees}
+        totalCount={visibleProjects.length}
+        filteredCount={filtered.length}
+      >
+        {canCreate && (
+          <NewRequestModal
+            employees={employees}
+            projects={projects}
+            onCreated={async (project) => {
+              setProjects(prev => [...prev, project]);
+              try {
+                const saved = await projectsApi.create(project);
+                setProjects(prev => prev.map(p => p.id === project.id ? saved : p));
+                timelineApi.create({
+                  project_id: Number(saved.id),
+                  action: 'Заявка создана',
+                  to_column: 'incoming',
+                  user_name: 'Система',
+                }).catch(() => {});
+              } catch (e) {
+                console.warn('[KanbanBoard] Failed to persist project', e);
+              }
+            }}
+          />
+        )}
+      </KanbanToolbar>
+
+      {isAgent ? (
+        <div className="mx-4 md:mx-6 mb-2 flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/40 border border-border/60 typo-descriptor text-muted-foreground">
+          <Eye size={14} className="shrink-0" />
+          <span>Режим просмотра: показаны только проекты по вашим лидам до этапа «Заключение договора» включительно.</span>
+        </div>
+      ) : !canEdit && (
+        <div className="mx-4 md:mx-6 mb-2 flex items-start gap-2 px-3 py-2 rounded-lg bg-muted/40 border border-border/60 typo-descriptor text-muted-foreground">
+          <MessageSquare size={14} className="mt-0.5 shrink-0" />
+          <span>
+            Режим участия: вы видите проекты, можете комментировать, прикреплять файлы и выполнять задачи.
+            Создание и перенос проектов между этапами доступны директору, заму, главному менеджеру и менеджеру объекта.
+          </span>
+        </div>
+      )}
+
+      <div className="flex gap-3 px-3 md:px-4 pb-4 overflow-x-auto flex-1 min-h-0 overflow-y-hidden scrollbar-thin">
+        {columns.map(col => (
+          <KanbanColumnComponent
+            key={col}
+            column={col}
+            projects={sorted.filter(p => p.column === col)}
+            commentCounts={commentCounts}
+            onOpen={handleOpenProject}
+            onDragStart={handleDragStart}
+            onDrop={handleDrop}
+            onCommentClick={(project) => {
+              setSelectedProject(project);
+              setScrollToComments(true);
+              setSheetOpen(true);
+            }}
+          />
+        ))}
+      </div>
+
+      <ProjectSheet
+        project={selectedProject}
+        open={sheetOpen}
+        onOpenChange={setSheetOpen}
+        accessMode={selectedProject ? getProjectAccessMode(role, selectedProject) : 'view'}
+        scrollToComments={scrollToComments}
+        onScrollToCommentsDone={() => setScrollToComments(false)}
+        onProjectUpdate={async (updates) => {
+          if (!selectedProject) return;
+          const updated = { ...selectedProject, ...updates };
+          setSelectedProject(updated);
+          setProjects(prev => prev.map(p => p.id === updated.id ? updated : p));
+          try {
+            const fresh = await projectsApi.update(selectedProject.id, updates);
+            setSelectedProject(fresh);
+            setProjects(prev => prev.map(p => p.id === fresh.id ? fresh : p));
+          } catch (e) {
+            console.warn('[KanbanBoard] Failed to persist project update', e);
+          }
+        }}
+        onMoveToColumn={(projectId, column) => {
+          const fromCol = selectedProject?.column;
+          setProjects(prev => prev.map(p => p.id === projectId ? { ...p, column } : p));
+          if (selectedProject?.id === projectId) {
+            setSelectedProject(prev => prev ? { ...prev, column } : prev);
+          }
+          projectsApi.updateColumn(projectId, column);
+          timelineApi.create({
+            project_id: Number(projectId),
+            action: `Перемещён в «${COLUMN_LABELS[column]}»`,
+            from_column: fromCol,
+            to_column: column,
+            user_name: 'Система',
+          }).catch(() => {});
+        }}
+        onCloseProject={(projectId, reason) => {
+          setProjects(prev => prev.map(p =>
+            p.id === projectId ? { ...p, column: 'cancelled' as KanbanColumn, notes: reason } : p
+          ));
+          projectsApi.update(projectId, { column: 'cancelled' as KanbanColumn, notes: reason }).catch(() => {});
+          timelineApi.create({
+            project_id: Number(projectId),
+            action: `Проект закрыт: ${reason}`,
+            to_column: 'cancelled',
+            user_name: 'Система',
+          }).catch(() => {});
+          setSelectedProject(null);
+        }}
+      />
+    </div>
+  );
+}

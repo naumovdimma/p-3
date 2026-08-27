@@ -1,0 +1,1922 @@
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { projectsApi, filesApi, employeesApi } from '@/services/api';
+import { commentsApi, tasksApi } from '@/services/api-extended';
+import { useRole, UserRole, ROLE_LABELS } from '@/contexts/RoleContext';
+import { Project, QuestionnaireData, ProjectWorkType, Employee } from '@/types/project';
+import { generateAllProjectTasks, ProjectTask, ProjectSubTask, TaskStatus, TaskPriority, TaskAttachment, TASK_STATUS_LABEL } from '@/types/project-tasks';
+import { HardHat } from 'lucide-react';
+import { COLUMN_LABELS } from '@/types/kanban-guards';
+import { Badge } from '@/components/ui/badge';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
+import { motion } from 'framer-motion';
+import {
+  Clock, Wrench, CheckCircle2, MapPin, AlertTriangle, MessageSquare,
+  Search, SlidersHorizontal, X, Columns3, CalendarDays, Plus, Users, Upload, FileText, Trash2, Paperclip, Send, ExternalLink, Phone, Mail, Building2, Briefcase,
+} from 'lucide-react';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Separator } from '@/components/ui/separator';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Calendar } from '@/components/ui/calendar';
+import { toast } from 'sonner';
+import {
+  format, startOfMonth, endOfMonth, eachDayOfInterval, getDay,
+  addMonths, subMonths, isToday,
+} from 'date-fns';
+import { ru } from 'date-fns/locale';
+
+// ── Types ──
+
+type BoardTaskStatus = 'queue' | 'in_progress' | 'done';
+type ViewMode = 'kanban' | 'schedule';
+type PriorityFilter = 'high' | 'medium' | 'low';
+
+/** Wrapper around ProjectTask for the board UI */
+interface BoardTask {
+  task: ProjectTask;
+  boardStatus: BoardTaskStatus;
+}
+
+interface BoardFilters {
+  search: string;
+  priorities: PriorityFilter[];
+  assigneeRole: string; // for director filter — empty means all
+}
+
+const emptyFilters: BoardFilters = {
+  search: '',
+  priorities: [],
+  assigneeRole: '',
+};
+
+// ── Role → assignee_role mapping for task filtering ──
+
+const ROLE_TASK_FILTER: Partial<Record<UserRole, string[]>> = {
+  engineer: ['Инженер'],
+  designer: ['Проектировщик'],
+  chief_accountant: ['Гл. бухгалтер'],
+  accountant: ['Бухгалтер', 'Пом. бухгалтера'],
+  supply: ['Снабжение'],
+  head_manager: ['Гл. менеджер', 'Менеджер'],
+  object_manager: ['Менеджер', 'Менеджер объекта'],
+  tech_director: ['Инженер', 'Тех. директор', 'Нач. монтажа'],
+  // director & deputy_director see all tasks (no filter)
+};
+
+const MANAGEMENT_ROLES: UserRole[] = ['director', 'deputy_director'];
+
+// ── Constants ──
+
+const PRIORITY_CONFIG: Record<TaskPriority, { label: string; className: string }> = {
+  low: { label: 'Низкий', className: 'bg-status-info-bg text-status-info' },
+  medium: { label: 'Средний', className: 'bg-status-warning-bg text-status-warning' },
+  high: { label: 'Высокий', className: 'bg-status-error-bg text-status-error' },
+};
+
+const STATUS_LABELS: Record<BoardTaskStatus, string> = {
+  queue: 'Очередь',
+  in_progress: 'В работе',
+  done: 'Завершено',
+};
+
+const COLUMNS: { key: BoardTaskStatus; label: string; icon: typeof Clock; color: string }[] = [
+  { key: 'queue', label: 'Очередь', icon: Clock, color: 'text-muted-foreground' },
+  { key: 'in_progress', label: 'В работе', icon: Wrench, color: 'text-status-info' },
+  { key: 'done', label: 'Завершённые', icon: CheckCircle2, color: 'text-status-success' },
+];
+
+const WEEKDAY_NAMES = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+
+// ── Map ProjectTask.status to board status ──
+
+function toBoardStatus(status: TaskStatus): BoardTaskStatus {
+  if (status === 'done') return 'done';
+  if (status === 'in_progress') return 'in_progress';
+  return 'queue';
+}
+
+// ── Dynamic priority based on deadline ──
+
+function getEffectivePriority(t: ProjectTask): TaskPriority {
+  if (t.status === 'done') return t.priority;
+  if (!t.deadline) return t.priority;
+  const now = new Date();
+  const dl = new Date(t.deadline);
+  const diffMs = dl.getTime() - now.getTime();
+  const diffDays = diffMs / (1000 * 60 * 60 * 24);
+  if (diffDays < 0) return 'high'; // overdue
+  if (diffDays <= 2) return 'high';
+  if (diffDays <= 5) {
+    if (t.priority === 'low') return 'medium';
+    return 'high';
+  }
+  return t.priority;
+}
+
+// ── Filter logic ──
+
+function applyFilters(tasks: BoardTask[], filters: BoardFilters): BoardTask[] {
+  return tasks.filter(bt => {
+    const t = bt.task;
+    if (filters.search) {
+      const q = filters.search.toLowerCase();
+      const searchable = [t.project_title, t.title, t.assignee_role, COLUMN_LABELS[t.stage] || ''].join(' ').toLowerCase();
+      if (!searchable.includes(q)) return false;
+    }
+    if (filters.priorities.length > 0 && !filters.priorities.includes(getEffectivePriority(t))) return false;
+    if (filters.assigneeRole && t.assignee_role !== filters.assigneeRole) return false;
+    return true;
+  });
+}
+
+function countActiveFilters(filters: BoardFilters): number {
+  let c = 0;
+  if (filters.priorities.length) c++;
+  if (filters.assigneeRole) c++;
+  return c;
+}
+
+// ── Checkbox group helper ──
+
+function FilterCheckboxGroup<T extends string>({ items, selected, onChange, labels }: {
+  items: T[]; selected: T[]; onChange: (v: T[]) => void; labels: Record<T, string>;
+}) {
+  return (
+    <div className="space-y-1.5">
+      {items.map(item => (
+        <label key={item} className="flex items-center gap-2 cursor-pointer py-0.5">
+          <Checkbox
+            checked={selected.includes(item)}
+            onCheckedChange={(checked) => {
+              onChange(checked ? [...selected, item] : selected.filter(v => v !== item));
+            }}
+          />
+          <span className="typo-text">{labels[item]}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+// ── Task Card ──
+
+function TaskCard({ bt, onOpen, onDragStart }: {
+  bt: BoardTask;
+  onOpen: (bt: BoardTask) => void;
+  onDragStart: (e: React.DragEvent, bt: BoardTask) => void;
+}) {
+  const t = bt.task;
+  const effectivePrio = getEffectivePriority(t);
+  const prio = PRIORITY_CONFIG[effectivePrio];
+  const doneCount = t.subtasks.filter(s => s.done).length;
+  const totalSubs = t.subtasks.length;
+  const progress = totalSubs > 0 ? Math.round((doneCount / totalSubs) * 100) : (bt.boardStatus === 'done' ? 100 : 0);
+
+  const priorityStripeColor = effectivePrio === 'high' ? 'bg-status-error' : effectivePrio === 'medium' ? 'bg-status-warning' : 'bg-status-success';
+  const commentCount = t.subtasks.length > 0 ? Math.min(t.subtasks.length, 3) : 0; // mock comment count
+
+  const isDone = bt.boardStatus === 'done';
+
+  return (
+    <motion.div
+      layout
+      draggable
+      onDragStart={(e) => onDragStart(e as unknown as React.DragEvent, bt)}
+      onClick={() => onOpen(bt)}
+      whileHover={{ scale: 1.02 }}
+      whileTap={{ scale: 0.98 }}
+      className={cn(
+        'bg-card rounded-xl border border-kanban-card-border cursor-grab active:cursor-grabbing',
+        'hover:border-kanban-card-hover transition-colors select-none overflow-hidden flex',
+        isDone && 'opacity-60',
+      )}
+    >
+      {/* Priority color stripe */}
+      <div className={cn('w-1 shrink-0 rounded-l-xl', isDone ? 'bg-status-success' : priorityStripeColor)} />
+
+      <div className="flex-1 p-3.5 min-w-0">
+        {progress > 0 && (
+          <div className="w-full h-1 rounded-full bg-muted mb-3 overflow-hidden">
+            <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${progress}%` }} />
+          </div>
+        )}
+        <div className="flex items-start justify-between gap-2 mb-1.5">
+          <h4 className={cn(
+            'typo-text font-medium text-card-foreground leading-tight line-clamp-2',
+            isDone && 'line-through text-muted-foreground',
+          )}>
+            {t.title}
+          </h4>
+          {!isDone && effectivePrio === 'high' && <AlertTriangle size={14} className="text-status-error shrink-0 mt-0.5" />}
+          {isDone && <CheckCircle2 size={14} className="text-status-success shrink-0 mt-0.5" />}
+        </div>
+        <p className="typo-descriptor mb-3 truncate">{t.project_title}</p>
+        {t.deadline && (
+          <div className={cn(
+            'flex items-center gap-1 typo-descriptor text-[12px] mb-2',
+            t.status !== 'done' && new Date(t.deadline) < new Date() ? 'text-status-error' : 'text-muted-foreground'
+          )}>
+            <CalendarDays size={11} />
+            {format(new Date(t.deadline), 'd MMM', { locale: ru })}
+          </div>
+        )}
+        <div className="flex items-center justify-between">
+          {/* Avatar bottom-left */}
+          <div className="flex items-center gap-1.5">
+            <Avatar className="h-6 w-6">
+              <AvatarFallback className="text-[10px] bg-muted">{t.assignee_role.slice(0, 2)}</AvatarFallback>
+            </Avatar>
+          </div>
+          <div className="flex items-center gap-3 text-muted-foreground">
+            {t.requires_attachment && (
+              <div className="flex items-center gap-0.5">
+                <Paperclip size={12} />
+                <span className="typo-descriptor">1</span>
+              </div>
+            )}
+            <div className="flex items-center gap-0.5">
+              <MessageSquare size={12} />
+              <span className="typo-descriptor">{commentCount}</span>
+            </div>
+            {totalSubs > 0 && <span className="typo-descriptor">{doneCount}/{totalSubs}</span>}
+          </div>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+// ── Column ──
+
+function BoardColumn({ colDef, tasks, onOpen, onDragStart, onDrop }: {
+  colDef: typeof COLUMNS[0];
+  tasks: BoardTask[];
+  onOpen: (bt: BoardTask) => void;
+  onDragStart: (e: React.DragEvent, bt: BoardTask) => void;
+  onDrop: (e: React.DragEvent, status: BoardTaskStatus) => void;
+}) {
+  const [dragOver, setDragOver] = useState(false);
+
+  return (
+    <div
+      className={cn(
+        'flex flex-col min-w-[280px] w-[280px] rounded-xl transition-colors',
+        dragOver ? 'bg-primary/5' : 'bg-kanban-bg'
+      )}
+      onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => { setDragOver(false); onDrop(e, colDef.key); }}
+    >
+      <div className="flex items-center justify-between px-3 py-3">
+        <div className="flex items-center gap-2">
+          <colDef.icon size={16} className={colDef.color} />
+          <h3 className="typo-section-label">{colDef.label}</h3>
+          <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground font-medium" style={{ fontSize: '14px' }}>
+            {tasks.length}
+          </span>
+        </div>
+      </div>
+      <div className="flex-1 px-2 pb-2 space-y-2 overflow-y-auto min-h-0 scrollbar-thin">
+        {tasks.map(bt => (
+          <TaskCard key={bt.task.id} bt={bt} onOpen={onOpen} onDragStart={onDragStart} />
+        ))}
+        {tasks.length === 0 && (
+          <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
+            <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-2">
+              <span className="text-lg">📋</span>
+            </div>
+            <p className="typo-descriptor">Нет задач</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Schedule View ──
+
+function ScheduleView({ tasks, onOpen }: { tasks: BoardTask[]; onOpen: (bt: BoardTask) => void }) {
+  const [calMonth, setCalMonth] = useState(new Date());
+
+  const getDisplayDate = (task: ProjectTask) => task.deadline || task.scheduledDate;
+
+  const monthStart = startOfMonth(calMonth);
+  const monthEnd = endOfMonth(calMonth);
+  const days = eachDayOfInterval({ start: monthStart, end: monthEnd });
+  const firstDayOffset = (getDay(monthStart) + 6) % 7;
+
+  const tasksByDate = useMemo(() => {
+    const map: Record<string, BoardTask[]> = {};
+    tasks.forEach(bt => {
+      const displayDate = getDisplayDate(bt.task);
+      if (!displayDate) return;
+      const key = format(new Date(displayDate), 'yyyy-MM-dd');
+      if (!map[key]) map[key] = [];
+      map[key].push(bt);
+    });
+    return map;
+  }, [tasks]);
+
+  const sortedTasks = useMemo(() => {
+    const active = tasks
+      .filter(bt => bt.boardStatus !== 'done')
+      .sort((a, b) => (getDisplayDate(a.task) || '9999').localeCompare(getDisplayDate(b.task) || '9999'));
+    const done = tasks
+      .filter(bt => bt.boardStatus === 'done')
+      .sort((a, b) => (getDisplayDate(b.task) || '0').localeCompare(getDisplayDate(a.task) || '0'));
+    return [...active, ...done];
+  }, [tasks]);
+  const activeCount = sortedTasks.filter(bt => bt.boardStatus !== 'done').length;
+
+  return (
+    <div className="flex flex-col lg:flex-row gap-4 px-3 md:px-4 pb-4 flex-1 min-h-0 overflow-hidden">
+      <div className="flex-1 min-w-0 flex flex-col">
+        <h3 className="typo-section-label px-2 py-2 mb-1">Активные задачи ({activeCount})</h3>
+        <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 scrollbar-thin">
+          {sortedTasks.map(bt => {
+            const t = bt.task;
+            const prio = PRIORITY_CONFIG[getEffectivePriority(t)];
+            const doneCount = t.subtasks.filter(s => s.done).length;
+            const displayDate = getDisplayDate(t);
+            const statusCfg = COLUMNS.find(c => c.key === bt.boardStatus)!;
+            const StatusIcon = statusCfg.icon;
+            const isDone = bt.boardStatus === 'done';
+            return (
+              <div
+                key={t.id}
+                onClick={() => onOpen(bt)}
+                className={cn(
+                  "flex items-center gap-3 p-3 rounded-lg border bg-card hover:border-kanban-card-hover transition-colors cursor-pointer",
+                  isDone && "opacity-60"
+                )}
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className={cn("text-sm font-medium text-foreground truncate", isDone && "line-through text-muted-foreground")}>{t.title}</span>
+                    <Badge variant="secondary" className="text-xs shrink-0">{t.assignee_role}</Badge>
+                  </div>
+                  <div className="flex items-center gap-3 typo-descriptor">
+                    <span className={cn("truncate", isDone && "line-through")}>{t.project_title}</span>
+                    <span className={cn("flex items-center gap-1", statusCfg.color)}>
+                      <StatusIcon size={12} />
+                      {statusCfg.label}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  {displayDate && (
+                    <span className={cn(
+                      'text-xs flex items-center gap-1',
+                      !isDone && t.deadline && new Date(t.deadline) < new Date() ? 'text-status-error' : 'text-muted-foreground'
+                    )}>
+                      <CalendarDays size={12} />
+                      {format(new Date(displayDate), 'd MMM', { locale: ru })}
+                    </span>
+                  )}
+                  <span className={cn('status-chip text-xs', prio.className)}>{prio.label}</span>
+                  {t.subtasks.length > 0 && <span className="typo-descriptor">{doneCount}/{t.subtasks.length}</span>}
+                </div>
+              </div>
+            );
+          })}
+          {sortedTasks.length === 0 && (
+            <div className="text-center text-muted-foreground text-sm py-12">Нет активных задач</div>
+          )}
+        </div>
+      </div>
+
+      <div className="w-full lg:w-[340px] shrink-0 flex flex-col bg-kanban-bg rounded-xl p-3">
+        <div className="flex items-center justify-between mb-3">
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setCalMonth(prev => subMonths(prev, 1))}>
+            <span className="text-sm">‹</span>
+          </Button>
+          <span className="text-sm font-medium text-foreground capitalize">
+            {format(calMonth, 'LLLL yyyy', { locale: ru })}
+          </span>
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setCalMonth(prev => addMonths(prev, 1))}>
+            <span className="text-sm">›</span>
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-7 gap-0.5 mb-1">
+          {WEEKDAY_NAMES.map(d => (
+            <div key={d} className="text-center text-xs text-muted-foreground font-medium py-1">{d}</div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-7 gap-0.5 flex-1 auto-rows-fr">
+          {Array.from({ length: firstDayOffset }).map((_, i) => (
+            <div key={`empty-${i}`} />
+          ))}
+          {days.map(day => {
+            const dateKey = format(day, 'yyyy-MM-dd');
+            const dayTasks = tasksByDate[dateKey] || [];
+            const today = isToday(day);
+
+            return (
+              <div
+                key={dateKey}
+                className={cn(
+                  'relative rounded-md p-0.5 min-h-[40px] flex flex-col items-center',
+                  today && 'bg-primary/10 ring-1 ring-primary/30',
+                  dayTasks.length > 0 && !today && 'bg-card',
+                )}
+              >
+                <span className={cn('text-xs', today ? 'font-bold text-primary' : 'text-foreground')}>
+                  {format(day, 'd')}
+                </span>
+                {dayTasks.length > 0 && (
+                  <div className="flex gap-0.5 mt-0.5 flex-wrap justify-center">
+                    {dayTasks.slice(0, 3).map(bt => (
+                      <div
+                        key={bt.task.id}
+                        className={cn(
+                          'w-1.5 h-1.5 rounded-full',
+                          bt.task.priority === 'high' ? 'bg-status-error' :
+                          bt.task.priority === 'medium' ? 'bg-status-warning' : 'bg-status-info',
+                        )}
+                        title={`${bt.task.project_title} — ${bt.task.title}`}
+                      />
+                    ))}
+                    {dayTasks.length > 3 && (
+                      <span className="text-[9px] text-muted-foreground">+{dayTasks.length - 3}</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-3 mt-3 pt-2 border-t border-border">
+          <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-status-error" /><span className="text-xs text-muted-foreground">Высокий</span></div>
+          <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-status-warning" /><span className="text-xs text-muted-foreground">Средний</span></div>
+          <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-status-info" /><span className="text-xs text-muted-foreground">Низкий</span></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Attachment helpers ──
+
+function getTaskAttachments(taskId: string): TaskAttachment[] {
+  try {
+    const stored = localStorage.getItem('task_attachments');
+    if (!stored) return [];
+    const all: Record<string, TaskAttachment[]> = JSON.parse(stored);
+    return all[taskId] || [];
+  } catch { return []; }
+}
+
+function saveTaskAttachments(taskId: string, attachments: TaskAttachment[]) {
+  try {
+    const stored = localStorage.getItem('task_attachments');
+    const all: Record<string, TaskAttachment[]> = stored ? JSON.parse(stored) : {};
+    all[taskId] = attachments;
+    localStorage.setItem('task_attachments', JSON.stringify(all));
+  } catch { /* ignore */ }
+}
+
+function getTaskDeadlineOverrides(): Record<string, string | null> {
+  try {
+    const stored = localStorage.getItem('task_deadline_overrides');
+    return stored ? JSON.parse(stored) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveTaskDeadlineOverride(taskId: string, deadline: string | undefined) {
+  try {
+    const overrides = getTaskDeadlineOverrides();
+    overrides[taskId] = deadline ?? null;
+    localStorage.setItem('task_deadline_overrides', JSON.stringify(overrides));
+  } catch { /* ignore */ }
+}
+
+function getSubtaskOverrides(): Record<string, ProjectSubTask[]> {
+  try {
+    const stored = localStorage.getItem('task_subtask_overrides');
+    return stored ? JSON.parse(stored) : {};
+  } catch { return {}; }
+}
+
+function saveSubtaskOverrides(taskId: string, subtasks: ProjectSubTask[]) {
+  try {
+    const all = getSubtaskOverrides();
+    all[taskId] = subtasks;
+    localStorage.setItem('task_subtask_overrides', JSON.stringify(all));
+  } catch { /* ignore */ }
+}
+
+// ── Task status overrides (shared with WorkspaceTab) ──
+import { getTaskStatusOverrides, saveTaskStatusOverride as _saveTaskStatusOverride } from '@/services/task-status-overrides';
+
+function saveTaskStatusOverride(taskId: string, status: TaskStatus | null) {
+  _saveTaskStatusOverride(taskId, status);
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
+// ── Installer picker block (used inside the "Назначение монтажника начальником" task) ──
+
+function InstallerPickerBlock({ project, onAssigned }: { project: Project; onAssigned: () => void }) {
+  const { role } = useRole();
+  const canAssign = role === 'director' || role === 'deputy_director' || role === 'tech_director';
+  const [installers, setInstallers] = useState<Employee[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!canAssign) return;
+    setLoading(true);
+    employeesApi.getByRole('engineer').then(setInstallers).finally(() => setLoading(false));
+  }, [canAssign]);
+
+  if (!canAssign) {
+    return (
+      <div className="p-3 rounded-lg border border-status-warning/30 bg-status-warning/5">
+        <p className="text-sm text-status-warning font-medium">Только тех. директор может назначить монтажника</p>
+      </div>
+    );
+  }
+
+  if (project.sales.installer_assigned_id) {
+    return (
+      <div className="p-3 rounded-lg border border-border bg-card flex items-center gap-3">
+        <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+          <HardHat size={16} className="text-primary" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-medium text-foreground">{project.sales.installer_assigned_name}</p>
+          <p className="text-xs text-muted-foreground">Назначен монтажник</p>
+        </div>
+        <Badge variant="default" className="shrink-0">Готово</Badge>
+      </div>
+    );
+  }
+
+  const handleAssign = async (empId: string) => {
+    const emp = installers.find(e => e.id === empId);
+    if (!emp) return;
+    setSaving(true);
+    try {
+      await projectsApi.update(project.id, {
+        sales: {
+          ...project.sales,
+          installer_assigned_id: emp.id,
+          installer_assigned_name: emp.name,
+          installer_crew_document_ready: true,
+        },
+      });
+      toast.success(`Монтажник ${emp.name} назначен`);
+      onAssigned();
+    } catch (e) {
+      console.error('[InstallerPickerBlock] update failed', e);
+      toast.error('Не удалось сохранить назначение');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-3 space-y-2">
+      <div className="flex items-center gap-2">
+        <HardHat size={14} className="text-muted-foreground" />
+        <h4 className="text-sm font-medium text-foreground">Выберите монтажника</h4>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Менеджер запросил монтажника для обследования объекта. Назначьте ответственного из списка инженеров.
+      </p>
+      <Select onValueChange={handleAssign} disabled={saving || loading}>
+        <SelectTrigger className="w-full">
+          <SelectValue placeholder={loading ? 'Загрузка...' : saving ? 'Сохранение...' : 'Выберите монтажника'} />
+        </SelectTrigger>
+        <SelectContent>
+          {installers.map(e => (
+            <SelectItem key={e.id} value={e.id}>{e.name}</SelectItem>
+          ))}
+          {installers.length === 0 && !loading && (
+            <div className="px-3 py-2 text-sm text-muted-foreground">Нет доступных монтажников</div>
+          )}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+// ── Task detail sheet ──
+
+function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineChange, onSubtaskAdd, onSubtaskDelete, onStatusChange, projects, onOpenProject, onProjectChange }: {
+  bt: BoardTask | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSubtaskToggle: (taskId: string, subtaskId: string) => void;
+  onDeadlineChange: (taskId: string, deadline: string | undefined) => void;
+  onSubtaskAdd: (taskId: string, subtask: ProjectSubTask) => void;
+  onSubtaskDelete: (taskId: string, subtaskId: string) => void;
+  onStatusChange: (bt: BoardTask, targetStatus: BoardTaskStatus) => void;
+  projects: Project[];
+  onOpenProject?: (projectId: string) => void;
+  onProjectChange?: () => void;
+}) {
+  const { role } = useRole();
+  const [attachments, setAttachments] = useState<TaskAttachment[]>([]);
+  const [commentText, setCommentText] = useState('');
+  const [deadline, setDeadline] = useState<Date | undefined>(undefined);
+  const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
+
+  const project = bt ? projects.find(p => p.id === bt.task.project_id) : undefined;
+  const t = bt?.task;
+
+  // Load project comments from backend (all comments for this project)
+  const [projectComments, setProjectComments] = useState<Array<{ id: string; author_name: string; text: string; created_at: string; task_id?: number | string | null; task_title?: string | null }>>([]);
+  useEffect(() => {
+    if (!project || !open || !t) return;
+    commentsApi.getByProject(project.id).then((data) => {
+      setProjectComments(data.map((c: any) => ({
+        id: String(c.id),
+        author_name: c.author_name || '',
+        text: c.text || '',
+        created_at: c.created_at || '',
+        task_id: c.task_id || null,
+        task_title: c.task_title || (String(c.task_id ?? '') === String(t.id) ? t.title : null),
+      })));
+    }).catch(() => setProjectComments([]));
+  }, [project?.id, open, t?.id, t?.title]);
+
+  // Load project files from backend
+  const [projectFiles, setProjectFiles] = useState<Array<{ id: number; original_name: string; path: string; size: number; mime_type: string; created_at: string }>>([]);
+  useEffect(() => {
+    if (!project || !open) return;
+    filesApi.getByProject(project.id).then(setProjectFiles).catch(() => setProjectFiles([]));
+  }, [project?.id, open]);
+
+  useEffect(() => {
+    if (bt && open) {
+      setAttachments(getTaskAttachments(bt.task.id));
+      setDeadline(bt.task.deadline ? new Date(bt.task.deadline) : undefined);
+    }
+  }, [bt?.task.id, bt?.task.deadline, open]);
+  const [fileDragOver, setFileDragOver] = useState(false);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const isImageName = (name: string) => /\.(jpg|jpeg|png|gif|webp|heic|svg|bmp)$/i.test(name);
+
+  if (!bt || !t) return null;
+  const KANBAN_ROLES: UserRole[] = ['director', 'deputy_director', 'tech_director', 'head_manager', 'object_manager'];
+  const canAccessProject = role ? KANBAN_ROLES.includes(role) : false;
+  const prio = PRIORITY_CONFIG[getEffectivePriority(t)];
+  const isDeadlineOverdue = Boolean(t.deadline && new Date(t.deadline) < new Date() && t.status !== 'done');
+
+  const processDroppedFiles = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const newAttachments: TaskAttachment[] = Array.from(files).map(f => ({
+      id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      name: f.name,
+      size: f.size,
+      uploaded_at: new Date().toISOString(),
+      url: URL.createObjectURL(f),
+    }));
+    const updated = [...attachments, ...newAttachments];
+    setAttachments(updated);
+    saveTaskAttachments(t.id, updated);
+    toast.success(`${files.length} файл(ов) прикреплено`);
+    if (project) {
+      Array.from(files).forEach(f => {
+        filesApi.upload(project.id, f, 'other').catch(e => console.warn('Backend upload failed', e));
+      });
+      setTimeout(() => {
+        filesApi.getByProject(project.id).then(setProjectFiles).catch(() => {});
+      }, 1500);
+    }
+  };
+
+  const handleFileUpload = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.onchange = (e) => {
+      processDroppedFiles((e.target as HTMLInputElement).files);
+    };
+    input.click();
+  };
+
+  const handleFileDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setFileDragOver(false);
+    processDroppedFiles(e.dataTransfer.files);
+  };
+
+  const handleFileDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setFileDragOver(true);
+  };
+
+  const handleFileDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setFileDragOver(false);
+  };
+
+  const handleOpenAttachment = (att: TaskAttachment) => {
+    if (att.url) {
+      window.open(att.url, '_blank');
+    } else {
+      toast.info('Файл недоступен для просмотра');
+    }
+  };
+
+  const handleRemoveAttachment = (attId: string) => {
+    const updated = attachments.filter(a => a.id !== attId);
+    setAttachments(updated);
+    saveTaskAttachments(t.id, updated);
+    toast.success('Файл удалён');
+  };
+
+  const handleDeadlineSelect = (date: Date | undefined) => {
+    setDeadline(date);
+    onDeadlineChange(t.id, date ? date.toISOString() : undefined);
+    toast.success(date ? 'Дедлайн обновлён' : 'Дедлайн снят');
+  };
+
+  const handleAddComment = async () => {
+    if (!commentText.trim() || !project) return;
+    const newComment = {
+      id: `c-${Date.now()}`,
+      author_name: ROLE_LABELS[role],
+      text: commentText.trim(),
+      created_at: new Date().toISOString(),
+      task_id: t.id,
+      task_title: t.title,
+    };
+    setProjectComments(prev => [...prev, newComment]);
+    setCommentText('');
+
+    try {
+      const saved = await commentsApi.create({
+        project_id: project.id,
+        task_id: t.id,
+        task_title: t.title,
+        author_name: ROLE_LABELS[role],
+        author_role: role,
+        text: newComment.text,
+      });
+      setProjectComments(prev => prev.map(c => c.id === newComment.id ? {
+        ...c,
+        id: String(saved.id || c.id),
+        created_at: saved.created_at || c.created_at,
+        task_id: saved.task_id || c.task_id,
+        task_title: saved.task_title || c.task_title || (String(saved.task_id || c.task_id || '') === String(t.id) ? t.title : null),
+      } : c));
+    } catch {
+      // keep optimistic
+    }
+  };
+
+  const handleCommentKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleAddComment();
+    }
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="w-full sm:max-w-[520px] flex flex-col p-0 gap-0">
+        <div className="px-5 pt-5 pb-4 border-b border-border shrink-0">
+          <div className="flex items-center gap-2 mb-2">
+            <span className={cn('status-chip', prio.className)}>{prio.label}</span>
+            {t.source === 'manual' && <Badge variant="outline" className="text-xs">Ручная</Badge>}
+          </div>
+          <h2 className="typo-h3 mb-1">{t.title}</h2>
+          <p className="typo-descriptor">
+            Проект:{' '}
+            {canAccessProject ? (
+              <button
+                onClick={() => {
+                  onOpenChange(false);
+                  if (onOpenProject) setTimeout(() => onOpenProject(t.project_id), 300);
+                }}
+                className="text-primary font-medium hover:underline underline-offset-2 transition-colors"
+              >
+                {t.project_title}
+              </button>
+            ) : (
+              <span className="text-foreground font-medium">{t.project_title}</span>
+            )}
+          </p>
+          {t.scheduledDate && (
+            <div className="flex items-center gap-1 mt-1 typo-descriptor">
+              <CalendarDays size={14} />
+              <span>Запланировано: {format(new Date(t.scheduledDate), 'd MMMM yyyy', { locale: ru })}</span>
+            </div>
+          )}
+          {t.deadline && (
+            <div className={cn('flex items-center gap-1 mt-1 typo-descriptor', isDeadlineOverdue ? 'text-status-error' : 'text-muted-foreground')}>
+              <CalendarDays size={14} />
+              <span>Дедлайн: {format(new Date(t.deadline), 'd MMMM yyyy', { locale: ru })}</span>
+            </div>
+          )}
+
+        </div>
+
+        <Tabs defaultValue="task" className="flex-1 flex flex-col min-h-0">
+          <div className="px-5 pt-3 shrink-0">
+            <TabsList className="w-full grid grid-cols-2 h-9">
+              <TabsTrigger value="task" className="gap-1.5 text-sm">
+                <Briefcase size={14} /> Задача
+              </TabsTrigger>
+              <TabsTrigger value="project" className="gap-1.5 text-sm">
+                <Building2 size={14} /> О проекте
+              </TabsTrigger>
+            </TabsList>
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-5 py-4">
+            <TabsContent value="task" className="mt-0 space-y-6">
+              {/* Info: source + deadline */}
+              {t.description && (
+                <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm text-foreground whitespace-pre-wrap">
+                  {t.description}
+                </div>
+              )}
+
+              {/* Special interactive block: assign installer (task at2e) */}
+              {t.id.endsWith('-at2e') && project && (
+                <InstallerPickerBlock
+                  project={project}
+                  onAssigned={() => {
+                    onProjectChange?.();
+                    onOpenChange(false);
+                  }}
+                />
+              )}
+              <div className="rounded-lg border border-border p-3 space-y-2 text-sm">
+                <div><span className="text-muted-foreground">Этап:</span> <span className="text-foreground">{COLUMN_LABELS[t.stage] || t.stage}</span></div>
+                <div><span className="text-muted-foreground">Исполнитель:</span> <span className="text-foreground">{t.assignee_role}</span></div>
+                <div><span className="text-muted-foreground">Источник:</span> <span className="text-foreground">{t.source === 'auto' ? 'Бизнес-процесс' : 'Ручная задача'}</span></div>
+                {t.created_by && <div><span className="text-muted-foreground">Создал:</span> <span className="text-foreground">{t.created_by}</span></div>}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <span className="text-muted-foreground">Дедлайн:</span>
+                  <div className="flex items-center gap-2">
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className={cn('h-8 justify-start text-left font-normal', !deadline && 'text-muted-foreground')}
+                        >
+                          <CalendarDays size={14} className="mr-2" />
+                          {deadline ? format(deadline, 'd MMMM yyyy', { locale: ru }) : 'Установить'}
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-auto p-0" align="end">
+                        <Calendar
+                          mode="single"
+                          selected={deadline}
+                          onSelect={handleDeadlineSelect}
+                          initialFocus
+                          className={cn('p-3 pointer-events-auto')}
+                        />
+                      </PopoverContent>
+                    </Popover>
+                    {deadline && (
+                      <Button variant="ghost" size="sm" className="h-8 px-2" onClick={() => handleDeadlineSelect(undefined)}>
+                        Снять
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Subtasks */}
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h4 className="typo-section-label">Подзадачи ({t.subtasks.filter(s => s.done).length}/{t.subtasks.length})</h4>
+                </div>
+                {t.subtasks.length > 0 && (
+                  <div className="space-y-2 mb-3">
+                    {t.subtasks.map(st => (
+                      <label key={st.id} className={cn(
+                        'flex items-center gap-2.5 py-2 px-2.5 rounded-lg border cursor-pointer transition-colors group',
+                        st.done ? 'border-border/50 bg-transparent' : 'border-border bg-card hover:bg-accent/50',
+                      )}>
+                        <Checkbox checked={st.done} onCheckedChange={() => onSubtaskToggle(t.id, st.id)} />
+                        <span className={cn('text-sm flex-1', st.done && 'text-muted-foreground line-through')}>{st.title}</span>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSubtaskDelete(t.id, st.id); }}
+                          className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
+                        >
+                          <X size={14} />
+                        </button>
+                      </label>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Новая подзадача…"
+                    value={newSubtaskTitle}
+                    onChange={e => setNewSubtaskTitle(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && newSubtaskTitle.trim()) {
+                        const sub: ProjectSubTask = { id: `sub-${Date.now()}`, title: newSubtaskTitle.trim(), done: false };
+                        onSubtaskAdd(t.id, sub);
+                        setNewSubtaskTitle('');
+                      }
+                    }}
+                    className="h-9 text-sm"
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9 shrink-0 gap-1"
+                    disabled={!newSubtaskTitle.trim()}
+                    onClick={() => {
+                      if (!newSubtaskTitle.trim()) return;
+                      const sub: ProjectSubTask = { id: `sub-${Date.now()}`, title: newSubtaskTitle.trim(), done: false };
+                      onSubtaskAdd(t.id, sub);
+                      setNewSubtaskTitle('');
+                    }}
+                  >
+                    <Plus size={14} />
+                    Добавить
+                  </Button>
+                </div>
+
+                {/* Status transition button */}
+                <div className="mt-4 flex items-center gap-2">
+                  {bt.boardStatus !== 'done' && (
+                    <Button
+                      type="button"
+                      onClick={() => onStatusChange(bt, bt.boardStatus === 'queue' ? 'in_progress' : 'done')}
+                      className="bg-status-success text-white hover:bg-status-success/90 gap-1.5"
+                    >
+                      <CheckCircle2 size={16} />
+                      {bt.boardStatus === 'queue' ? 'Взять в работу' : 'Завершить задачу'}
+                    </Button>
+                  )}
+                  {bt.boardStatus === 'done' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => onStatusChange(bt, 'in_progress')}
+                      className="gap-1.5"
+                    >
+                      Вернуть в работу
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {/* Attachments */}
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h4 className="typo-section-label flex items-center gap-1.5">
+                    <Paperclip size={14} />
+                    {t.attachment_label || 'Документы'}
+                  </h4>
+                  <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={handleFileUpload}>
+                    <Upload size={14} />
+                    Загрузить
+                  </Button>
+                </div>
+
+                {t.attachment_hint && (
+                  <div className="mb-3 p-3 rounded-lg bg-accent/50 border border-border">
+                    <p className="text-sm text-foreground leading-relaxed">{t.attachment_hint}</p>
+                  </div>
+                )}
+
+                {attachments.length > 0 ? (
+                  <div
+                    className={cn("space-y-3 p-2 rounded-lg border-2 border-dashed transition-colors", fileDragOver ? "border-primary bg-primary/5" : "border-transparent")}
+                    onDrop={handleFileDrop}
+                    onDragOver={handleFileDragOver}
+                    onDragLeave={handleFileDragLeave}
+                  >
+                    {(() => {
+                      const nonImages = attachments.filter(a => !isImageName(a.name));
+                      const images = attachments.filter(a => isImageName(a.name));
+                      return (
+                        <>
+                          {nonImages.length > 0 && (
+                            <div className="space-y-1.5">
+                              {nonImages.map(att => (
+                                <div
+                                  key={att.id}
+                                  className="flex items-center gap-2.5 py-2 px-3 rounded-lg border border-border bg-card group cursor-pointer hover:bg-accent/30 transition-colors"
+                                  onClick={() => handleOpenAttachment(att)}
+                                >
+                                  <FileText size={16} className="text-muted-foreground shrink-0" />
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-sm text-foreground truncate">{att.name}</p>
+                                    <p className="text-xs text-muted-foreground">
+                                      {formatFileSize(att.size)} · {format(new Date(att.uploaded_at), 'd MMM yyyy, HH:mm', { locale: ru })}
+                                    </p>
+                                  </div>
+                                  <ExternalLink size={14} className="text-muted-foreground shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
+                                  <button
+                                    onClick={(e) => { e.stopPropagation(); handleRemoveAttachment(att.id); }}
+                                    className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-status-error"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          {images.length > 0 && (
+                            <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 gap-2">
+                              {images.map(att => (
+                                <div
+                                  key={att.id}
+                                  className="group relative aspect-square rounded-lg overflow-hidden bg-muted border border-border hover:border-primary/50 transition-colors cursor-pointer"
+                                  title={att.name}
+                                  onClick={() => att.url && setImagePreviewUrl(att.url)}
+                                >
+                                  {att.url ? (
+                                    <img src={att.url} alt={att.name} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                                  ) : (
+                                    <div className="w-full h-full flex items-center justify-center text-muted-foreground"><FileText size={20} /></div>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); handleRemoveAttachment(att.id); }}
+                                    className="absolute top-1 right-1 p-1 rounded-md bg-background/80 text-muted-foreground hover:text-status-error opacity-0 group-hover:opacity-100 transition-opacity"
+                                    title="Удалить"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </div>
+                ) : (
+                  <div
+                    className={cn(
+                      "flex flex-col items-center py-6 text-center border-2 border-dashed rounded-lg transition-colors cursor-pointer",
+                      fileDragOver ? "border-primary bg-primary/5" : "border-border"
+                    )}
+                    onClick={handleFileUpload}
+                    onDrop={handleFileDrop}
+                    onDragOver={handleFileDragOver}
+                    onDragLeave={handleFileDragLeave}
+                  >
+                    <Upload size={24} className={cn("mb-2", fileDragOver ? "text-primary" : "text-muted-foreground")} />
+                    <p className="text-sm text-muted-foreground">Перетащите файлы сюда</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">или нажмите для выбора</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Unified project/task comments */}
+              <div>
+                <p className="typo-section-label mb-3">Комментарии ({projectComments.length})</p>
+
+                {projectComments.length > 0 ? (
+                  <div className="flex flex-col gap-2 mb-3 max-h-[300px] overflow-y-auto">
+                    {projectComments.map((c) => (
+                      <div key={c.id} className="rounded-lg bg-muted/50 px-3 py-2">
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="typo-descriptor font-medium text-foreground">{c.author_name}</span>
+                          <span className="typo-descriptor text-muted-foreground shrink-0">
+                            {format(new Date(c.created_at.includes('T') ? c.created_at : `${c.created_at.replace(' ', 'T')}Z`), 'd MMM, HH:mm', { locale: ru })}
+                          </span>
+                        </div>
+                        <p className="typo-descriptor text-foreground whitespace-pre-wrap">{c.text}</p>
+                        {(c.task_title || c.task_id) && (
+                          <p className="typo-descriptor mt-1.5 text-primary font-medium">
+                            📌 {c.task_title ? `«${c.task_title}»` : `Задача #${c.task_id}`}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground mb-3">Нет комментариев</p>
+                )}
+
+                <div className="flex gap-2">
+                  <Textarea
+                    placeholder="Написать комментарий..."
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    onKeyDown={handleCommentKeyDown}
+                    className="min-h-[40px] max-h-[100px] resize-none text-sm"
+                    rows={1}
+                  />
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className={cn('shrink-0 h-10 w-10', commentText.trim() && 'text-primary')}
+                    disabled={!commentText.trim() || !project}
+                    onClick={handleAddComment}
+                  >
+                    <Send size={16} />
+                  </Button>
+                </div>
+              </div>
+            </TabsContent>
+
+            {/* ── Project Info Tab ── */}
+            <TabsContent value="project" className="mt-0 space-y-6">
+              {project ? (
+                <>
+                  {/* Client info */}
+                  <div>
+                    <h4 className="typo-section-label mb-3">Контакты заказчика</h4>
+                    <div className="rounded-lg border border-border p-3 space-y-2 text-sm">
+                      <div className="flex items-center gap-2">
+                        <Users size={14} className="text-muted-foreground shrink-0" />
+                        <span className="text-foreground">{project.client_name}</span>
+                      </div>
+                      {project.client_phone && (
+                        <div className="flex items-center gap-2">
+                          <Phone size={14} className="text-muted-foreground shrink-0" />
+                          <a href={`tel:${project.client_phone}`} className="text-primary hover:underline">{project.client_phone}</a>
+                        </div>
+                      )}
+                      {project.client_email && (
+                        <div className="flex items-center gap-2">
+                          <Mail size={14} className="text-muted-foreground shrink-0" />
+                          <a href={`mailto:${project.client_email}`} className="text-primary hover:underline">{project.client_email}</a>
+                        </div>
+                      )}
+                      {project.address && (
+                        <div className="flex items-center gap-2">
+                          <MapPin size={14} className="text-muted-foreground shrink-0" />
+                          <span className="text-foreground">{project.address}</span>
+                        </div>
+                      )}
+                      {project.client_comment && (
+                        <div className="pt-1 border-t border-border mt-1">
+                          <p className="text-muted-foreground text-xs mb-0.5">Комментарий клиента:</p>
+                          <p className="text-foreground">{project.client_comment}</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Project details */}
+                  <div>
+                    <h4 className="typo-section-label mb-3">О проекте</h4>
+                    <div className="rounded-lg border border-border p-3 space-y-2 text-sm">
+                      <div><span className="text-muted-foreground">Номер заявки:</span> <span className="text-foreground">{project.request_number}</span></div>
+                      <div><span className="text-muted-foreground">Этап:</span> <span className="text-foreground">{COLUMN_LABELS[project.column]}</span></div>
+                      <div><span className="text-muted-foreground">Создан:</span> <span className="text-foreground">{format(new Date(project.created_at), 'd MMMM yyyy', { locale: ru })}</span></div>
+                      {project.deadline && (
+                        <div><span className="text-muted-foreground">Дедлайн проекта:</span> <span className="text-foreground">{format(new Date(project.deadline), 'd MMMM yyyy', { locale: ru })}</span></div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Questionnaire data */}
+                  {project.sales.questionnaire_data && (() => {
+                    const q = project.sales.questionnaire_data!;
+                    const PROJECT_TYPE_LABELS: Record<ProjectWorkType, string> = {
+                      montazh_bao: 'Монтаж БАО', montazh_ktso: 'Монтаж КТСО', montazh_rspi: 'Монтаж РСПИ',
+                      montazh_tandem: 'Монтаж Тандем', montazh_oso: 'Монтаж ОСО', montazh_soue: 'Монтаж СОУЭ',
+                      montazh_sps: 'Монтаж СПС', proekt_rso: 'Проект РСО', proekt_rspi: 'Проект РСПИ',
+                      proekt_sps: 'Проект СПС', proekt_soue: 'Проект СОУЭ', proekt_oso: 'Проект ОСО',
+                      dodelka_bao: 'Доделка БАО', dodelka_ktso: 'Доделка КТСО', dodelka_rspi: 'Доделка РСПИ',
+                      dodelka_tandem: 'Доделка Тандем', dodelka_soue: 'Доделка СОУЭ', dodelka_oso: 'Доделка ОСО',
+                      dodelka_sps: 'Доделка СПС', to_bao: 'ТО БАО', to_ktso: 'ТО КТСО', to_rspi: 'ТО РСПИ',
+                      kanal_1_bao: 'Канал 1 БАО', kanal_2_bao: 'Канал 2 БАО', kanal_tandem: 'Канал Тандем',
+                      montazh_bao_kanal_3: 'Монтаж БАО канал 3', otdelnaya_postavka: 'Отдельная поставка', other: 'Другое',
+                    };
+                    const boolLabel = (v: boolean) => v ? 'Да' : 'Нет';
+                    return (
+                      <div>
+                        <h4 className="typo-section-label mb-3">Данные анкеты</h4>
+                        <div className="rounded-lg border border-border p-3 space-y-3 text-sm">
+                          {/* Object */}
+                          <div className="space-y-1.5">
+                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Объект</p>
+                            {q.object_name && <div><span className="text-muted-foreground">Название:</span> <span className="text-foreground">{q.object_name}</span></div>}
+                            {q.object_address && <div><span className="text-muted-foreground">Адрес:</span> <span className="text-foreground">{q.object_address}</span></div>}
+                            <div><span className="text-muted-foreground">Статус объекта:</span> <span className="text-foreground">{q.object_status === 'construction' ? 'Строительство' : 'Действующий'}</span></div>
+                            <div><span className="text-muted-foreground">План БТИ:</span> <span className="text-foreground">{boolLabel(q.bti_plan_uploaded)}</span></div>
+                          </div>
+
+                          {/* Contact */}
+                          {(q.full_name || q.inn || q.contact_email || q.contact_phone) && (
+                            <div className="space-y-1.5 pt-2 border-t border-border">
+                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Контактное лицо</p>
+                              {q.full_name && <div><span className="text-muted-foreground">ФИО:</span> <span className="text-foreground">{q.full_name}</span></div>}
+                              {q.inn && <div><span className="text-muted-foreground">ИНН:</span> <span className="text-foreground">{q.inn}</span></div>}
+                              {q.contact_email && <div><span className="text-muted-foreground">Email:</span> <span className="text-foreground">{q.contact_email}</span></div>}
+                              {q.contact_phone && <div><span className="text-muted-foreground">Телефон:</span> <span className="text-foreground">{q.contact_phone}</span></div>}
+                              {q.contact_messengers && <div><span className="text-muted-foreground">Мессенджеры:</span> <span className="text-foreground">{q.contact_messengers}</span></div>}
+                            </div>
+                          )}
+
+                          {/* Technical */}
+                          <div className="space-y-1.5 pt-2 border-t border-border">
+                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Техническая информация</p>
+                            <div><span className="text-muted-foreground">Обследование:</span> <span className="text-foreground">{boolLabel(q.needs_survey)}{q.survey_stage ? ` (${q.survey_stage === 'before_cp' ? 'до КП' : 'после КП'})` : ''}</span></div>
+                            <div><span className="text-muted-foreground">ТУ/ТТ:</span> <span className="text-foreground">{boolLabel(q.has_tu_tt)}</span></div>
+                            <div><span className="text-muted-foreground">Проект РСО/ОСПИ:</span> <span className="text-foreground">{boolLabel(q.has_project_rso_ospi)}</span></div>
+                            <div><span className="text-muted-foreground">Проект пож. безопасности:</span> <span className="text-foreground">{boolLabel(q.has_fire_safety_project)}</span></div>
+                            <div><span className="text-muted-foreground">СОУЭ:</span> <span className="text-foreground">{boolLabel(q.has_voice_alert_system)}</span></div>
+                            <div><span className="text-muted-foreground">СПС:</span> <span className="text-foreground">{boolLabel(q.has_fire_alarm_sps)}</span></div>
+                            <div><span className="text-muted-foreground">РСПИ (1 канал):</span> <span className="text-foreground">{boolLabel(q.has_rspi_one_channel)}</span></div>
+                          </div>
+
+                          {/* Work types */}
+                          {q.project_types.length > 0 && (
+                            <div className="space-y-1.5 pt-2 border-t border-border">
+                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Виды работ</p>
+                              <div className="flex flex-wrap gap-1">
+                                {q.project_types.map(t => (
+                                  <Badge key={t} variant="outline" className="text-xs">{PROJECT_TYPE_LABELS[t]}</Badge>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Agent info */}
+                          {q.lead_source_info && (
+                            <div className="space-y-1.5 pt-2 border-t border-border">
+                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Источник</p>
+                              <div className="text-foreground">{q.lead_source_info}</div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Project attachments */}
+                  <div>
+                    <h4 className="typo-section-label mb-3 flex items-center gap-1.5">
+                      <Paperclip size={14} />
+                      Файлы проекта ({projectFiles.length})
+                    </h4>
+                    {projectFiles.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {projectFiles.map((f) => {
+                          const fileUrl = `${(import.meta.env.VITE_API_BASE_URL || 'https://backend-lly-crm.ruyou.ru/api').replace(/\/api$/, '')}${f.path}`;
+                          return (
+                            <a
+                              key={f.id}
+                              href={fileUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center gap-2.5 py-2 px-3 rounded-lg border border-border bg-card cursor-pointer hover:bg-accent/30 transition-colors"
+                            >
+                              <FileText size={16} className="text-muted-foreground shrink-0" />
+                              <div className="flex-1 min-w-0">
+                                <p className="text-sm text-foreground truncate">{f.original_name}</p>
+                                <p className="text-xs text-muted-foreground">
+                                  {formatFileSize(f.size)}
+                                  {f.created_at && ` · ${format(new Date(f.created_at), 'd MMM yyyy, HH:mm', { locale: ru })}`}
+                                </p>
+                              </div>
+                              <ExternalLink size={14} className="text-muted-foreground shrink-0" />
+                            </a>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">Нет прикреплённых файлов</p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">Информация о проекте недоступна</p>
+              )}
+            </TabsContent>
+          </div>
+        </Tabs>
+      </SheetContent>
+      <Dialog open={!!imagePreviewUrl} onOpenChange={(o) => !o && setImagePreviewUrl(null)}>
+        <DialogContent className="max-w-5xl p-0 bg-transparent border-0 shadow-none">
+          {imagePreviewUrl && (
+            <img src={imagePreviewUrl} alt="preview" className="w-full h-auto max-h-[85vh] object-contain rounded-lg" />
+          )}
+        </DialogContent>
+      </Dialog>
+    </Sheet>
+  );
+}
+
+// ── Create Task Modal (for directors) ──
+
+function CreateTaskModal({ open, onOpenChange, projects, onCreateTask }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  projects: Project[];
+  onCreateTask: (task: ProjectTask) => void;
+}) {
+  const [title, setTitle] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [assigneeRole, setAssigneeRole] = useState('');
+  const [priority, setPriority] = useState<TaskPriority>('medium');
+  const [deadline, setDeadline] = useState<Date | undefined>(undefined);
+
+  const ASSIGNEE_ROLES = ['Менеджер', 'Гл. менеджер', 'Инженер', 'Бухгалтер', 'Гл. бухгалтер', 'Снабжение', 'Проектировщик'];
+
+  const handleSubmit = () => {
+    if (!title || !projectId || !assigneeRole) {
+      toast.error('Заполните все обязательные поля');
+      return;
+    }
+    const project = projects.find(p => p.id === projectId);
+    if (!project) return;
+
+    const newTask: ProjectTask = {
+      id: `manual-${Date.now()}`,
+      project_id: projectId,
+      project_title: project.title,
+      title,
+      assignee_role: assigneeRole,
+      status: 'todo',
+      blocking: false,
+      stage: project.column,
+      created_at: new Date().toISOString(),
+      completion_type: 'manual',
+      source: 'manual',
+      priority,
+      subtasks: [],
+      created_by: 'Директор',
+      deadline: deadline ? deadline.toISOString() : undefined,
+    };
+
+    onCreateTask(newTask);
+    toast.success('Задача создана');
+    setTitle('');
+    setProjectId('');
+    setAssigneeRole('');
+    setPriority('medium');
+    setDeadline(undefined);
+    onOpenChange(false);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-[480px]">
+        <DialogHeader>
+          <DialogTitle>Новая задача</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <div>
+            <Label className="mb-1.5 block">Название задачи *</Label>
+            <Input value={title} onChange={e => setTitle(e.target.value)} placeholder="Описание задачи…" />
+          </div>
+          <div>
+            <Label className="mb-1.5 block">Проект *</Label>
+            <Select value={projectId} onValueChange={setProjectId}>
+              <SelectTrigger><SelectValue placeholder="Выберите проект" /></SelectTrigger>
+              <SelectContent>
+                {projects.map(p => (
+                  <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="mb-1.5 block">Исполнитель (роль) *</Label>
+            <Select value={assigneeRole} onValueChange={setAssigneeRole}>
+              <SelectTrigger><SelectValue placeholder="Выберите роль" /></SelectTrigger>
+              <SelectContent>
+                {ASSIGNEE_ROLES.map(r => (
+                  <SelectItem key={r} value={r}>{r}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="mb-1.5 block">Приоритет</Label>
+            <Select value={priority} onValueChange={v => setPriority(v as TaskPriority)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="high">Высокий</SelectItem>
+                <SelectItem value="medium">Средний</SelectItem>
+                <SelectItem value="low">Низкий</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="mb-1.5 block">Дедлайн</Label>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="outline"
+                  className={cn(
+                    'w-full justify-start text-left font-normal',
+                    !deadline && 'text-muted-foreground'
+                  )}
+                >
+                  <CalendarDays size={14} className="mr-2" />
+                  {deadline ? format(deadline, 'd MMMM yyyy', { locale: ru }) : 'Выберите дату'}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-0" align="start">
+                <Calendar
+                  mode="single"
+                  selected={deadline}
+                  onSelect={setDeadline}
+                  initialFocus
+                  className={cn("p-3 pointer-events-auto")}
+                />
+              </PopoverContent>
+            </Popover>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Отмена</Button>
+          <Button onClick={handleSubmit}>Создать</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ── Toolbar ──
+
+function BoardToolbar({ filters, onFiltersChange, viewMode, onViewModeChange, totalCount, filteredCount, isManagement, uniqueRoles, onCreateTask }: {
+  filters: BoardFilters;
+  onFiltersChange: (f: BoardFilters) => void;
+  viewMode: ViewMode;
+  onViewModeChange: (v: ViewMode) => void;
+  totalCount: number;
+  filteredCount: number;
+  isManagement: boolean;
+  uniqueRoles: string[];
+  onCreateTask: () => void;
+}) {
+  const [filterOpen, setFilterOpen] = useState(false);
+  const activeCount = countActiveFilters(filters);
+  const isFiltered = activeCount > 0 || filters.search;
+
+  const update = (patch: Partial<BoardFilters>) => {
+    onFiltersChange({ ...filters, ...patch });
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-4 md:px-6 pt-3 pb-3">
+      <div className="relative flex-1 min-w-[180px] max-w-xs">
+        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          placeholder="Поиск по задачам…"
+          value={filters.search}
+          onChange={e => update({ search: e.target.value })}
+          className="pl-9 h-9"
+        />
+        {filters.search && (
+          <button onClick={() => update({ search: '' })} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+            <X size={14} />
+          </button>
+        )}
+      </div>
+
+      {/* Role filter for management */}
+      {isManagement && (
+        <Select value={filters.assigneeRole} onValueChange={v => update({ assigneeRole: v === '_all' ? '' : v })}>
+          <SelectTrigger className="h-9 w-[140px] sm:w-[180px]">
+            <Users size={14} className="mr-1.5" />
+            <SelectValue placeholder="Все сотрудники" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="_all">Все сотрудники</SelectItem>
+            {uniqueRoles.map(r => (
+              <SelectItem key={r} value={r}>{r}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+
+      {/* Priority filter */}
+      <Popover open={filterOpen} onOpenChange={setFilterOpen}>
+        <PopoverTrigger asChild>
+          <Button variant="outline" size="sm" className="h-9 gap-1.5">
+            <SlidersHorizontal size={14} />
+            <span>Фильтры</span>
+            {activeCount > 0 && (
+              <Badge variant="secondary" className="ml-0.5 h-5 px-1.5 text-xs rounded-full">{activeCount}</Badge>
+            )}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-64 p-0" align="start">
+          <div className="p-3 border-b border-border flex items-center justify-between">
+            <span className="font-medium text-sm">Фильтры</span>
+            {activeCount > 0 && (
+              <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => onFiltersChange({ ...emptyFilters, search: filters.search })}>
+                Сбросить
+              </Button>
+            )}
+          </div>
+          <div className="p-3 space-y-4 max-h-[300px] overflow-y-auto">
+            <div>
+              <Label className="typo-section-label text-xs mb-2 block">Приоритет</Label>
+              <FilterCheckboxGroup
+                items={['high', 'medium', 'low'] as PriorityFilter[]}
+                selected={filters.priorities}
+                onChange={v => update({ priorities: v })}
+                labels={{ high: 'Высокий', medium: 'Средний', low: 'Низкий' }}
+              />
+            </div>
+          </div>
+        </PopoverContent>
+      </Popover>
+
+      {isFiltered && (
+        <span className="typo-descriptor whitespace-nowrap">{filteredCount} из {totalCount}</span>
+      )}
+      {isFiltered && (
+        <Button variant="ghost" size="sm" className="h-9 text-xs gap-1" onClick={() => onFiltersChange(emptyFilters)}>
+          <X size={12} />Сбросить
+        </Button>
+      )}
+
+      <div className="hidden lg:block flex-1" />
+
+      {/* Create task button (management only) */}
+      {isManagement && (
+        <Button size="sm" className="h-9 gap-1.5" onClick={onCreateTask}>
+          <Plus size={14} />
+          <span className="hidden sm:inline">Новая задача</span>
+        </Button>
+      )}
+
+      {/* View toggle */}
+      <div className="flex items-center bg-muted rounded-lg p-0.5">
+        <Button
+          variant={viewMode === 'kanban' ? 'secondary' : 'ghost'}
+          size="sm"
+          className="h-8 gap-1.5 rounded-md"
+          onClick={() => onViewModeChange('kanban')}
+        >
+          <Columns3 size={14} />
+          <span className="text-xs">Доска</span>
+        </Button>
+        <Button
+          variant={viewMode === 'schedule' ? 'secondary' : 'ghost'}
+          size="sm"
+          className="h-8 gap-1.5 rounded-md"
+          onClick={() => onViewModeChange('schedule')}
+        >
+          <CalendarDays size={14} />
+          <span className="text-xs">Расписание</span>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ── Main Board ──
+
+export default function EngineerBoard() {
+  const { role } = useRole();
+  const navigate = useNavigate();
+  const [allTasks, setAllTasks] = useState<BoardTask[]>([]);
+  
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [draggedTask, setDraggedTask] = useState<BoardTask | null>(null);
+  const [selectedTask, setSelectedTask] = useState<BoardTask | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [filters, setFilters] = useState<BoardFilters>(emptyFilters);
+  const [viewMode, setViewMode] = useState<ViewMode>('schedule');
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+
+  const isManagement = role ? MANAGEMENT_ROLES.includes(role) : false;
+
+  // Load backend manual tasks + auto-generated tasks
+  const loadAllTasks = useCallback(async () => {
+    try {
+      const [loadedProjects, backendTasks] = await Promise.all([
+        projectsApi.getAll(),
+        tasksApi.getAll({}).catch(() => []),
+      ]);
+      setProjects(loadedProjects);
+
+      // Auto-generated tasks from project state
+      const projectTasks = generateAllProjectTasks(loadedProjects);
+      const deadlineOverrides = getTaskDeadlineOverrides();
+
+      // Map backend manual tasks to ProjectTask format
+      const projectMap = new Map(loadedProjects.map((p: Project) => [String(p.id), p]));
+      const backendManual: ProjectTask[] = (backendTasks as any[]).map((t: any) => ({
+        id: `manual-${t.id}`,
+        _backendId: String(t.id),
+        project_id: String(t.project_id),
+        project_title: projectMap.get(String(t.project_id))?.title || `Проект #${t.project_id}`,
+        title: t.title,
+        assignee_role: t.assignee_role,
+        status: t.status || 'todo',
+        blocking: false,
+        stage: t.stage,
+        created_at: t.created_at,
+        completion_type: 'manual' as const,
+        source: 'manual' as const,
+        priority: t.priority || 'medium',
+        subtasks: [],
+        created_by: t.created_by || '',
+        deadline: t.deadline,
+      }));
+
+      // Also load localStorage manual tasks as fallback
+      let localManual: ProjectTask[] = [];
+      const stored = localStorage.getItem('manual_tasks');
+      if (stored) {
+        try { localManual = JSON.parse(stored); } catch { /* ignore */ }
+      }
+
+      const roleFilters = role ? ROLE_TASK_FILTER[role] : undefined;
+      let visibleAuto = projectTasks;
+      if (roleFilters) {
+        visibleAuto = projectTasks.filter(t => roleFilters.includes(t.assignee_role));
+      }
+
+      let allManual = [...backendManual, ...localManual];
+      // Deduplicate by title+project_id (prefer backend)
+      const seen = new Set(backendManual.map(t => `${t.project_id}:${t.title}`));
+      allManual = [...backendManual, ...localManual.filter(t => !seen.has(`${t.project_id}:${t.title}`))];
+
+      if (roleFilters) {
+        allManual = allManual.filter(t => roleFilters.includes(t.assignee_role));
+      }
+
+      const subtaskOverrides = getSubtaskOverrides();
+      const statusOverrides = getTaskStatusOverrides();
+
+      const combined = [...visibleAuto, ...allManual].map(task => {
+        const hasDeadline = Object.prototype.hasOwnProperty.call(deadlineOverrides, task.id);
+        const hasSubtasks = Object.prototype.hasOwnProperty.call(subtaskOverrides, task.id);
+        const overrideStatus = statusOverrides[task.id];
+        return {
+          ...task,
+          status: overrideStatus || task.status,
+          deadline: hasDeadline ? deadlineOverrides[task.id] ?? undefined : task.deadline,
+          subtasks: hasSubtasks ? [...task.subtasks, ...subtaskOverrides[task.id]] : task.subtasks,
+        };
+      });
+
+      setAllTasks(combined.map(t => ({ task: t, boardStatus: toBoardStatus(t.status) })));
+    } catch (e) {
+      console.error('[EngineerBoard] Failed to load tasks', e);
+    }
+  }, [role]);
+
+  useEffect(() => {
+    loadAllTasks();
+  }, [loadAllTasks]);
+
+  const filtered = useMemo(() => applyFilters(allTasks, filters), [allTasks, filters]);
+
+  // Unique assignee roles for management filter
+  const uniqueRoles = useMemo(() => {
+    const roles = new Set(allTasks.map(bt => bt.task.assignee_role));
+    return Array.from(roles).sort();
+  }, [allTasks]);
+
+  const handleDragStart = (_e: React.DragEvent, bt: BoardTask) => {
+    setDraggedTask(bt);
+  };
+
+  const handleDrop = (_e: React.DragEvent, targetStatus: BoardTaskStatus) => {
+    if (!draggedTask || draggedTask.boardStatus === targetStatus) {
+      setDraggedTask(null);
+      return;
+    }
+    const newTaskStatus: TaskStatus = targetStatus === 'done' ? 'done' : targetStatus === 'in_progress' ? 'in_progress' : 'todo';
+    const dragged = draggedTask;
+
+    // Update local state — both boardStatus and underlying task.status (for done styling)
+    setAllTasks(prev => prev.map(bt =>
+      bt.task.id === dragged.task.id
+        ? { ...bt, boardStatus: targetStatus, task: { ...bt.task, status: newTaskStatus } }
+        : bt
+    ));
+
+    // Persist override locally (for auto-tasks regenerated from project state)
+    saveTaskStatusOverride(dragged.task.id, newTaskStatus);
+
+    // For backend manual tasks — also persist via API
+    const backendId = (dragged.task as any)._backendId;
+    if (backendId) {
+      tasksApi.update(backendId, { status: newTaskStatus }).catch(e => {
+        console.warn('[EngineerBoard] Failed to persist task status', e);
+      });
+    }
+
+    setDraggedTask(null);
+    toast.success(`Задача перемещена в «${COLUMNS.find(c => c.key === targetStatus)?.label}»`);
+  };
+
+  const handleStatusChange = (bt: BoardTask, targetStatus: BoardTaskStatus) => {
+    if (bt.boardStatus === targetStatus) return;
+    const newTaskStatus: TaskStatus = targetStatus === 'done' ? 'done' : targetStatus === 'in_progress' ? 'in_progress' : 'todo';
+
+    setAllTasks(prev => prev.map(b =>
+      b.task.id === bt.task.id
+        ? { ...b, boardStatus: targetStatus, task: { ...b.task, status: newTaskStatus } }
+        : b
+    ));
+    setSelectedTask(prev => prev && prev.task.id === bt.task.id
+      ? { ...prev, boardStatus: targetStatus, task: { ...prev.task, status: newTaskStatus } }
+      : prev);
+
+    saveTaskStatusOverride(bt.task.id, newTaskStatus);
+
+    const backendId = (bt.task as any)._backendId;
+    if (backendId) {
+      tasksApi.update(backendId, { status: newTaskStatus }).catch(e => {
+        console.warn('[EngineerBoard] Failed to persist task status', e);
+      });
+    }
+    toast.success(`Задача перемещена в «${COLUMNS.find(c => c.key === targetStatus)?.label}»`);
+  };
+
+  const handleOpenTask = (bt: BoardTask) => {
+    setSelectedTask(bt);
+    setSheetOpen(true);
+  };
+
+  const handleSubtaskToggle = (taskId: string, subtaskId: string) => {
+    setAllTasks(prev => prev.map(bt => {
+      if (bt.task.id !== taskId) return bt;
+      return {
+        ...bt,
+        task: {
+          ...bt.task,
+          subtasks: bt.task.subtasks.map(st => st.id === subtaskId ? { ...st, done: !st.done } : st),
+        },
+      };
+    }));
+    setSelectedTask(prev => {
+      if (!prev || prev.task.id !== taskId) return prev;
+      return {
+        ...prev,
+        task: {
+          ...prev.task,
+          subtasks: prev.task.subtasks.map(st => st.id === subtaskId ? { ...st, done: !st.done } : st),
+        },
+      };
+    });
+  };
+
+  const handleCreateTask = async (task: ProjectTask) => {
+    // Save to backend
+    try {
+      await tasksApi.create({
+        project_id: Number(task.project_id),
+        title: task.title,
+        assignee_role: task.assignee_role,
+        status: task.status || 'todo',
+        priority: task.priority || 'medium',
+        stage: task.stage,
+        is_manual: true,
+        created_by: task.created_by || 'Директор',
+        deadline: task.deadline,
+      });
+      loadAllTasks(); // Refresh from backend
+    } catch {
+      // Fallback to localStorage
+      const stored = localStorage.getItem('manual_tasks');
+      const existing = stored ? JSON.parse(stored) : [];
+      const updated = [...existing, task];
+      localStorage.setItem('manual_tasks', JSON.stringify(updated));
+      loadAllTasks();
+    }
+  };
+
+  const handleDeadlineChange = (taskId: string, deadline: string | undefined) => {
+    setAllTasks(prev => prev.map(bt => (
+      bt.task.id === taskId ? { ...bt, task: { ...bt.task, deadline } } : bt
+    )));
+
+    setSelectedTask(prev => (
+      prev && prev.task.id === taskId ? { ...prev, task: { ...prev.task, deadline } } : prev
+    ));
+
+    // Also persist deadline override locally
+    saveTaskDeadlineOverride(taskId, deadline);
+  };
+
+  const handleSubtaskAdd = (taskId: string, subtask: ProjectSubTask) => {
+    const updateSubtasks = (subs: ProjectSubTask[]) => [...subs, subtask];
+
+    setAllTasks(prev => prev.map(bt =>
+      bt.task.id === taskId ? { ...bt, task: { ...bt.task, subtasks: updateSubtasks(bt.task.subtasks) } } : bt
+    ));
+
+    setSelectedTask(prev =>
+      prev && prev.task.id === taskId ? { ...prev, task: { ...prev.task, subtasks: updateSubtasks(prev.task.subtasks) } } : prev
+    );
+
+    // Persist added subtasks
+    const overrides = getSubtaskOverrides();
+    const existing = overrides[taskId] || [];
+    saveSubtaskOverrides(taskId, [...existing, subtask]);
+
+    toast.success('Подзадача добавлена');
+  };
+
+  const handleSubtaskDelete = (taskId: string, subtaskId: string) => {
+    const filterSubs = (subs: ProjectSubTask[]) => subs.filter(s => s.id !== subtaskId);
+
+    setAllTasks(prev => prev.map(bt =>
+      bt.task.id === taskId ? { ...bt, task: { ...bt.task, subtasks: filterSubs(bt.task.subtasks) } } : bt
+    ));
+
+    setSelectedTask(prev =>
+      prev && prev.task.id === taskId ? { ...prev, task: { ...prev.task, subtasks: filterSubs(prev.task.subtasks) } } : prev
+    );
+
+    // Remove from persisted overrides too
+    const overrides = getSubtaskOverrides();
+    const existing = overrides[taskId] || [];
+    const filtered = existing.filter(s => s.id !== subtaskId);
+    saveSubtaskOverrides(taskId, filtered);
+
+    toast.success('Подзадача удалена');
+  };
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden">
+      <div className="px-4 md:px-6 pt-4 pb-1">
+        <p className="typo-descriptor">
+          {isManagement
+            ? `Все задачи сотрудников (${allTasks.length})`
+            : `${allTasks.length} задач назначено`
+          }
+        </p>
+      </div>
+
+      <BoardToolbar
+        filters={filters}
+        onFiltersChange={setFilters}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        totalCount={allTasks.length}
+        filteredCount={filtered.length}
+        isManagement={isManagement}
+        uniqueRoles={uniqueRoles}
+        onCreateTask={() => setCreateModalOpen(true)}
+      />
+
+      {viewMode === 'kanban' ? (
+        <div className="flex gap-3 px-3 md:px-4 pb-4 overflow-x-auto flex-1 min-h-0 overflow-y-hidden scrollbar-thin">
+          {COLUMNS.map(col => (
+            <BoardColumn
+              key={col.key}
+              colDef={col}
+              tasks={filtered.filter(bt => bt.boardStatus === col.key)}
+              onOpen={handleOpenTask}
+              onDragStart={handleDragStart}
+              onDrop={handleDrop}
+            />
+          ))}
+        </div>
+      ) : (
+        <ScheduleView tasks={filtered} onOpen={handleOpenTask} />
+      )}
+
+      <TaskDetailSheet
+        bt={selectedTask}
+        open={sheetOpen}
+        onOpenChange={setSheetOpen}
+        onSubtaskToggle={handleSubtaskToggle}
+        onDeadlineChange={handleDeadlineChange}
+        onSubtaskAdd={handleSubtaskAdd}
+        onSubtaskDelete={handleSubtaskDelete}
+        onStatusChange={handleStatusChange}
+        projects={projects}
+        onOpenProject={(projectId) => navigate(`/?project=${projectId}`)}
+        onProjectChange={loadAllTasks}
+      />
+
+      {isManagement && (
+        <CreateTaskModal
+          open={createModalOpen}
+          onOpenChange={setCreateModalOpen}
+          projects={projects}
+          onCreateTask={handleCreateTask}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,371 @@
+import { useState, useMemo, useCallback, useEffect } from 'react';
+import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from '@/components/ui/table';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Card, CardContent } from '@/components/ui/card';
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Search, Filter, UserPlus, MoreHorizontal, ArrowUpDown, Mail, Phone,
+  MessageCircle, Send, Globe, ExternalLink, Users, Inbox, RefreshCw, CheckCircle,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { getLeads, getManagers } from '@/services/leads-data';
+import type { Lead, LeadChannel, LeadStatus } from '@/types/lead';
+import { CHANNEL_LABELS, STATUS_LABELS } from '@/types/lead';
+import { LeadDetailSheet } from './LeadDetailSheet';
+import { NewLeadModal } from './NewLeadModal';
+import { ProjectSheet } from '@/components/project/ProjectSheet';
+import { projectsApi } from '@/services/api';
+import type { Project } from '@/types/project';
+import { format } from 'date-fns';
+import { ru } from 'date-fns/locale';
+import { toast } from 'sonner';
+
+const channelIcons: Record<LeadChannel, React.ReactNode> = {
+  email: <Mail size={14} />,
+  phone: <Phone size={14} />,
+  whatsapp: <MessageCircle size={14} />,
+  telegram: <Send size={14} />,
+  website_form: <Globe size={14} />,
+};
+
+const statusColors: Record<LeadStatus, string> = {
+  new: 'bg-blue-500/10 text-blue-700 border-blue-200',
+  in_progress: 'bg-amber-500/10 text-amber-700 border-amber-200',
+  converted: 'bg-emerald-500/10 text-emerald-700 border-emerald-200',
+  rejected: 'bg-red-500/10 text-red-700 border-red-200',
+};
+
+type SortField = 'created_at' | 'client_name' | 'status';
+
+export function LeadsPage() {
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [managersList, setManagersList] = useState<{ id: string; name: string }[]>([]);
+  const [search, setSearch] = useState('');
+  const [channelFilter, setChannelFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [sortField, setSortField] = useState<SortField>('created_at');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [assignDialogLead, setAssignDialogLead] = useState<Lead | null>(null);
+  const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
+  const [openProject, setOpenProject] = useState<Project | null>(null);
+
+  useEffect(() => {
+    getLeads().then(setLeads);
+    getManagers().then(setManagersList);
+  }, []);
+
+  const handleOpenProject = useCallback(async (projectId: string) => {
+    const project = await projectsApi.getById(projectId);
+    if (project) setOpenProject(project);
+  }, []);
+
+  const filtered = useMemo(() => {
+    let result = [...leads];
+    if (search) {
+      const q = search.toLowerCase();
+      result = result.filter(l =>
+        l.client_name.toLowerCase().includes(q) ||
+        l.request_number.toLowerCase().includes(q) ||
+        l.client_phone?.includes(q) ||
+        l.client_email?.toLowerCase().includes(q)
+      );
+    }
+    if (channelFilter !== 'all') result = result.filter(l => l.channel === channelFilter);
+    if (statusFilter !== 'all') result = result.filter(l => l.status === statusFilter);
+    result.sort((a, b) => {
+      let cmp = 0;
+      if (sortField === 'created_at') cmp = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      else if (sortField === 'client_name') cmp = a.client_name.localeCompare(b.client_name);
+      else cmp = a.status.localeCompare(b.status);
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+    return result;
+  }, [leads, search, channelFilter, statusFilter, sortField, sortDir]);
+
+  const toggleSort = (field: SortField) => {
+    if (sortField === field) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
+    else { setSortField(field); setSortDir('desc'); }
+  };
+
+  const handleAssign = (lead: Lead, managerId: string) => {
+    const mgr = managersList.find(m => m.id === managerId);
+    if (!mgr) return;
+    setLeads(prev => prev.map(l =>
+      l.id === lead.id
+        ? { ...l, assigned_manager_id: mgr.id, assigned_manager_name: mgr.name, status: l.status === 'new' ? 'in_progress' as const : l.status, updated_at: new Date().toISOString() }
+        : l
+    ));
+    setAssignDialogLead(null);
+    toast.success(`Лид ${lead.request_number} назначен менеджеру ${mgr.name}`);
+  };
+
+  const handleReassign = (lead: Lead) => {
+    setAssignDialogLead(lead);
+  };
+
+  const handleLeadUpdate = (updated: Lead) => {
+    setLeads(prev => prev.map(l => l.id === updated.id ? updated : l));
+    setSelectedLead(updated);
+  };
+
+  const stats = useMemo(() => ({
+    total: leads.length,
+    new: leads.filter(l => l.status === 'new').length,
+    in_progress: leads.filter(l => l.status === 'in_progress').length,
+    converted: leads.filter(l => l.status === 'converted').length,
+  }), [leads]);
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden">
+      {/* Stats strip */}
+      <div className="px-6 pt-5 pb-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
+        {[
+          { label: 'Всего лидов', value: stats.total, icon: Users, iconColor: 'text-primary', bg: 'bg-primary/10' },
+          { label: 'Новые', value: stats.new, icon: Inbox, iconColor: 'text-[hsl(var(--status-info))]', bg: 'bg-[hsl(var(--status-info-bg))]' },
+          { label: 'В работе', value: stats.in_progress, icon: RefreshCw, iconColor: 'text-[hsl(var(--status-error))]', bg: 'bg-[hsl(var(--status-error-bg))]' },
+          { label: 'Сконвертированы', value: stats.converted, icon: CheckCircle, iconColor: 'text-[hsl(var(--status-success))]', bg: 'bg-[hsl(var(--status-success-bg))]' },
+        ].map(s => (
+          <Card key={s.label} className="shadow-none">
+            <CardContent className="flex items-center gap-4 p-5">
+              <div className={cn('w-11 h-11 rounded-xl flex items-center justify-center shrink-0', s.bg)}>
+                <s.icon size={22} className={s.iconColor} />
+              </div>
+              <div className="min-w-0">
+                <p className="typo-descriptor">{s.label}</p>
+                <p className="typo-h2 mt-0.5 truncate">{s.value}</p>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      {/* Toolbar */}
+      <div className="px-6 pb-3 flex items-center gap-3 shrink-0 flex-wrap">
+        <NewLeadModal onCreated={(lead) => setLeads(prev => [lead, ...prev])} />
+        <div className="relative flex-1 min-w-[200px] max-w-sm">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Поиск по имени, номеру, телефону..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="pl-9 h-9"
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <Filter size={14} className="text-muted-foreground" />
+          <Select value={channelFilter} onValueChange={setChannelFilter}>
+            <SelectTrigger className="h-9 w-[150px]">
+              <SelectValue placeholder="Канал" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все каналы</SelectItem>
+              {Object.entries(CHANNEL_LABELS).map(([k, v]) => (
+                <SelectItem key={k} value={k}>{v}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="h-9 w-[160px]">
+              <SelectValue placeholder="Статус" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все статусы</SelectItem>
+              {Object.entries(STATUS_LABELS).map(([k, v]) => (
+                <SelectItem key={k} value={k}>{v}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="flex-1 overflow-auto px-6 pb-6">
+        <div className="border border-border rounded-xl overflow-hidden bg-card">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/30">
+                <TableHead className="w-[120px]">№ заявки</TableHead>
+                <TableHead>
+                  <button onClick={() => toggleSort('client_name')} className="flex items-center gap-1 hover:text-foreground transition-colors">
+                    Клиент <ArrowUpDown size={14} />
+                  </button>
+                </TableHead>
+                <TableHead className="w-[200px]">Комментарий</TableHead>
+                <TableHead className="w-[120px]">Канал</TableHead>
+                <TableHead className="w-[140px]">Агент</TableHead>
+                <TableHead className="w-[160px]">Менеджер</TableHead>
+                <TableHead className="w-[130px]">
+                  <button onClick={() => toggleSort('status')} className="flex items-center gap-1 hover:text-foreground transition-colors">
+                    Статус <ArrowUpDown size={14} />
+                  </button>
+                </TableHead>
+                <TableHead className="w-[120px]">
+                  <button onClick={() => toggleSort('created_at')} className="flex items-center gap-1 hover:text-foreground transition-colors">
+                    Дата <ArrowUpDown size={14} />
+                  </button>
+                </TableHead>
+                <TableHead className="w-[48px]" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filtered.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={9} className="text-center py-12 text-muted-foreground">
+                    Лиды не найдены
+                  </TableCell>
+                </TableRow>
+              )}
+              {filtered.map(lead => (
+                <TableRow key={lead.id} className="group cursor-pointer" onClick={() => setSelectedLead(lead)}>
+                  <TableCell className="font-mono text-xs">{lead.request_number}</TableCell>
+                  <TableCell>
+                    <div>
+                      <div className="font-medium text-sm">{lead.client_name}</div>
+                      {lead.client_phone && <div className="text-xs text-muted-foreground">{lead.client_phone}</div>}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    {lead.client_comment ? (
+                      <span className="text-sm text-muted-foreground truncate block max-w-[200px]">{lead.client_comment}</span>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-1.5 text-xs">
+                      {channelIcons[lead.channel]}
+                      <span>{CHANNEL_LABELS[lead.channel]}</span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-sm">{lead.agent || <span className="text-muted-foreground">—</span>}</TableCell>
+                  <TableCell>
+                    {lead.assigned_manager_name ? (
+                      <div className="flex items-center gap-2">
+                        <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs font-medium">
+                          {lead.assigned_manager_name.split(' ').map(n => n[0]).join('')}
+                        </div>
+                        <span className="text-sm">{lead.assigned_manager_name}</span>
+                      </div>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-xs gap-1 text-primary hover:text-primary"
+                        onClick={(e) => { e.stopPropagation(); setAssignDialogLead(lead); }}
+                      >
+                        <UserPlus size={14} />
+                        Назначить
+                      </Button>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className={`text-xs ${statusColors[lead.status]}`}>
+                      {STATUS_LABELS[lead.status]}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {(() => {
+                      const d = new Date(lead.created_at);
+                      return isNaN(d.getTime()) ? '—' : format(d, 'dd MMM yyyy', { locale: ru });
+                    })()}
+                  </TableCell>
+                  <TableCell onClick={e => e.stopPropagation()}>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <MoreHorizontal size={14} />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => handleReassign(lead)}>
+                          <UserPlus size={14} className="mr-2" />
+                          {lead.assigned_manager_name ? 'Перераспределить' : 'Назначить менеджера'}
+                        </DropdownMenuItem>
+                        {lead.project_id && (
+                          <DropdownMenuItem>
+                            <ExternalLink size={14} className="mr-2" />
+                            Открыть проект
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+
+      {/* Assign dialog */}
+      <Dialog open={!!assignDialogLead} onOpenChange={() => setAssignDialogLead(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {assignDialogLead?.assigned_manager_name ? 'Перераспределить лид' : 'Назначить менеджера'}
+            </DialogTitle>
+          </DialogHeader>
+          {assignDialogLead && (
+            <div className="space-y-4">
+              <div className="bg-muted/50 rounded-lg p-3 text-sm space-y-1">
+                <div className="font-medium">{assignDialogLead.client_name}</div>
+                <div className="text-muted-foreground">{assignDialogLead.request_number} · {CHANNEL_LABELS[assignDialogLead.channel]}</div>
+                {assignDialogLead.assigned_manager_name && (
+                  <div className="text-muted-foreground">Текущий менеджер: {assignDialogLead.assigned_manager_name}</div>
+                )}
+              </div>
+              <div className="space-y-2">
+                <div className="text-sm font-medium">Выберите менеджера:</div>
+                {managersList.map(mgr => (
+                  <Button
+                    key={mgr.id}
+                    variant={assignDialogLead.assigned_manager_id === mgr.id ? 'secondary' : 'outline'}
+                    className="w-full justify-start h-10"
+                    onClick={() => handleAssign(assignDialogLead, mgr.id)}
+                    disabled={assignDialogLead.assigned_manager_id === mgr.id}
+                  >
+                    <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs font-medium mr-3">
+                      {mgr.name.split(' ').map(n => n[0]).join('')}
+                    </div>
+                    {mgr.name}
+                    {assignDialogLead.assigned_manager_id === mgr.id && (
+                      <span className="ml-auto text-xs text-muted-foreground">Текущий</span>
+                    )}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Lead detail sheet */}
+      <LeadDetailSheet
+        lead={selectedLead}
+        open={!!selectedLead}
+        onOpenChange={(v) => { if (!v) setSelectedLead(null); }}
+        onLeadUpdate={handleLeadUpdate}
+        onOpenProject={handleOpenProject}
+      />
+
+      {/* Project sheet */}
+      <ProjectSheet
+        project={openProject}
+        open={!!openProject}
+        onOpenChange={(v) => { if (!v) setOpenProject(null); }}
+      />
+    </div>
+  );
+}

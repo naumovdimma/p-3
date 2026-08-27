@@ -1,0 +1,78 @@
+<?php
+
+namespace backend\controllers;
+
+use backend\models\File;
+use Yii;
+use yii\web\UploadedFile;
+
+class FileController extends BaseApiController
+{
+    public $modelClass = File::class;
+
+    public function actions(): array
+    {
+        $actions = parent::actions();
+        unset($actions['create']); // custom create for file upload
+        $actions['index']['prepareDataProvider'] = [$this, 'prepareDataProvider'];
+        return $actions;
+    }
+
+    public function prepareDataProvider(): \yii\data\ActiveDataProvider
+    {
+        $query = File::find();
+        $projectId = Yii::$app->request->get('project_id');
+        if ($projectId) {
+            $query->andWhere(['project_id' => $projectId]);
+        }
+        $taskId = Yii::$app->request->get('task_id');
+        if ($taskId) {
+            $query->andWhere(['task_id' => $taskId]);
+        }
+        $entityType = Yii::$app->request->get('entity_type');
+        $entityId = Yii::$app->request->get('entity_id');
+        if ($entityType && $entityId) {
+            $query->andWhere(['entity_type' => $entityType, 'entity_id' => $entityId]);
+        }
+        return new \yii\data\ActiveDataProvider([
+            'query' => $query,
+            'sort' => ['defaultOrder' => ['created_at' => SORT_DESC]],
+            'pagination' => ['pageSize' => 100],
+        ]);
+    }
+
+    public function actionCreate(): File
+    {
+        $file = UploadedFile::getInstanceByName('file');
+        if (!$file) {
+            throw new \yii\web\BadRequestHttpException('No file uploaded');
+        }
+
+        $uploadDir = Yii::getAlias('@app/web/uploads');
+        if (!is_dir($uploadDir)) {
+            mkdir($uploadDir, 0755, true);
+        }
+
+        $fileName = uniqid() . '_' . $file->name;
+        $filePath = $uploadDir . '/' . $fileName;
+        $file->saveAs($filePath);
+
+        $model = new File();
+        $model->entity_type = Yii::$app->request->post('entity_type', 'project');
+        $model->entity_id = (int) Yii::$app->request->post('entity_id');
+        $model->project_id = Yii::$app->request->post('project_id') ? (int) Yii::$app->request->post('project_id') : null;
+        $model->task_id = Yii::$app->request->post('task_id') ? (int) Yii::$app->request->post('task_id') : null;
+        $model->category = Yii::$app->request->post('category');
+        $model->original_name = $file->name;
+        $model->path = '/uploads/' . $fileName;
+        $model->mime_type = $file->type;
+        $model->size = $file->size;
+
+        if (!$model->save()) {
+            throw new \yii\web\ServerErrorHttpException('Failed to save file record: ' . implode(', ', $model->getFirstErrors()));
+        }
+
+        Yii::$app->response->statusCode = 201;
+        return $model;
+    }
+}

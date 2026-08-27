@@ -1,0 +1,351 @@
+// Паспорта объектов — backend-backed store (Yii2 REST /object-passport)
+// с in-memory кэшом и подпиской для UI.
+
+import { http, isBackendAvailable } from '@/services/http-client';
+import { filesApi } from '@/services/api';
+import type {
+  ObjectPassport,
+  ObjectPassportStatus,
+  ObjectAttachment,
+  ObjectAttachmentCategory,
+} from '@/types/object-passport';
+import { emptyNetworkDetails } from '@/types/object-passport';
+
+// ─── Listeners ──────────────────────────────────────────────────────────
+type Listener = () => void;
+const listeners = new Set<Listener>();
+const notify = () => listeners.forEach((l) => l());
+
+export function subscribeObjects(l: Listener): () => void {
+  listeners.add(l);
+  return () => { listeners.delete(l); };
+}
+
+// ─── Cache ──────────────────────────────────────────────────────────────
+let cache: ObjectPassport[] = [];
+let hasLoaded = false;
+let loadingPromise: Promise<ObjectPassport[]> | null = null;
+
+const BACKEND_BASE = (import.meta.env.VITE_API_URL || 'https://backend-lly-crm.ruyou.ru/api').replace(/\/api$/, '');
+export function resolveObjectFileUrl(url?: string): string | undefined {
+  if (!url) return undefined;
+  if (/^(https?:|blob:|data:)/.test(url)) return url;
+  return `${BACKEND_BASE}${url.startsWith('/') ? '' : '/'}${url}`;
+}
+
+// ─── Mapping ────────────────────────────────────────────────────────────
+function parseJson<T>(value: unknown, fallback: T): T {
+  if (value === null || value === undefined || value === '') return fallback;
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      return (parsed ?? fallback) as T;
+    } catch {
+      return fallback;
+    }
+  }
+  return value as T;
+}
+
+function mapObject(raw: any): ObjectPassport {
+  const network = parseJson(raw.network_details, emptyNetworkDetails());
+  return {
+    id: String(raw.id),
+    address: raw.address || '',
+    client_id: raw.client_id ? String(raw.client_id) : undefined,
+    client_name: raw.client_name || undefined,
+    client_inn: raw.client_inn || undefined,
+    status: (raw.status || 'lead_inspection') as ObjectPassportStatus,
+    contacts_on_site: parseJson(raw.contacts_on_site, [] as ObjectPassport['contacts_on_site']),
+    access_rules: raw.access_rules || undefined,
+    tu_number: raw.tu_number || undefined,
+    tu_issued_date: raw.tu_issued_date || undefined,
+    tu_expiry_date: raw.tu_expiry_date || undefined,
+    system_112_status: (raw.system_112_status || 'not_started') as ObjectPassport['system_112_status'],
+    network_details: {
+      ...emptyNetworkDetails(),
+      ...network,
+      ip_addresses: Array.isArray(network?.ip_addresses) ? network.ip_addresses : [],
+      sim_numbers: Array.isArray(network?.sim_numbers) ? network.sim_numbers : [],
+    },
+    equipment_list: parseJson(raw.equipment_list, [] as ObjectPassport['equipment_list']),
+    attachments: parseJson(raw.attachments, [] as ObjectAttachment[]),
+    notes: raw.notes || undefined,
+    created_at: raw.created_at || undefined,
+    updated_at: raw.updated_at || undefined,
+  };
+}
+
+function toPayload(patch: Partial<ObjectPassport>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const copy = ['address', 'client_name', 'client_inn', 'status', 'access_rules',
+    'tu_number', 'tu_issued_date', 'tu_expiry_date', 'system_112_status', 'notes'] as const;
+  copy.forEach((k) => { if (patch[k] !== undefined) out[k] = patch[k] ?? null; });
+  if (patch.client_id !== undefined) out.client_id = patch.client_id ? Number(patch.client_id) : null;
+  if (patch.contacts_on_site !== undefined) out.contacts_on_site = patch.contacts_on_site;
+  if (patch.network_details !== undefined) out.network_details = patch.network_details;
+  if (patch.equipment_list !== undefined) out.equipment_list = patch.equipment_list;
+  if (patch.attachments !== undefined) out.attachments = patch.attachments;
+  return out;
+}
+
+function unwrapList<T>(resp: unknown): T[] {
+  if (Array.isArray(resp)) return resp as T[];
+  const r = resp as { items?: T[] } | null | undefined;
+  return r?.items ?? [];
+}
+
+function upsert(obj: ObjectPassport) {
+  const idx = cache.findIndex((o) => o.id === obj.id);
+  if (idx >= 0) cache[idx] = obj;
+  else cache = [obj, ...cache];
+}
+
+// ─── Локальный fallback ─────────────────────────────────────────────────
+// Эндпоинт /object-passport появится только после деплоя бэкенда (миграция +
+// контроллер уже в репозитории). До этого паспорта хранятся локально, чтобы
+// раздел «Объекты» был работоспособен.
+const LOCAL_KEY = 'p3_object_passports';
+let endpointMissing = false;
+
+function isMissingEndpoint(e: unknown): boolean {
+  return /API 404|404/.test(String((e as Error)?.message ?? ''));
+}
+
+function loadLocal(): ObjectPassport[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.map(mapObject) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocal() {
+  try {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(cache));
+  } catch { /* noop */ }
+}
+
+// ─── Loading ────────────────────────────────────────────────────────────
+async function fetchAll(): Promise<ObjectPassport[]> {
+  if (endpointMissing) return loadLocal();
+  if (!(await isBackendAvailable())) return loadLocal();
+  try {
+    const resp = await http.get<unknown>('/object-passport');
+    return unwrapList<any>(resp).map(mapObject);
+  } catch (e) {
+    if (isMissingEndpoint(e)) {
+      endpointMissing = true;
+      return loadLocal();
+    }
+    throw e;
+  }
+}
+
+export async function refreshObjects(): Promise<ObjectPassport[]> {
+  if (loadingPromise) return loadingPromise;
+  loadingPromise = fetchAll()
+    .then((list) => {
+      cache = list;
+      hasLoaded = true;
+      notify();
+      return cache;
+    })
+    .catch((e) => {
+      console.warn('[objects] refresh failed', e);
+      return cache;
+    })
+    .finally(() => { loadingPromise = null; });
+  return loadingPromise;
+}
+
+// ─── Public API ─────────────────────────────────────────────────────────
+export const objectsApi = {
+  /** Sync — то, что есть в кэше; на первом вызове стартует фоновая загрузка. */
+  list(): ObjectPassport[] {
+    if (!hasLoaded && !loadingPromise) void refreshObjects();
+    return cache;
+  },
+
+  get(id: string): ObjectPassport | undefined {
+    return cache.find((o) => o.id === id);
+  },
+
+  refresh: refreshObjects,
+
+  /** Работает ли раздел на локальном хранилище (бэкенд ещё не задеплоен). */
+  isLocalMode(): boolean {
+    return endpointMissing;
+  },
+
+  async fetchById(id: string): Promise<ObjectPassport | undefined> {
+    if (endpointMissing) return cache.find((o) => o.id === id);
+    if (!(await isBackendAvailable())) return cache.find((o) => o.id === id);
+    try {
+      const raw = await http.get<any>(`/object-passport/${id}`);
+      const obj = mapObject(raw);
+      upsert(obj);
+      notify();
+      return obj;
+    } catch (e) {
+      if (isMissingEndpoint(e)) endpointMissing = true;
+      return cache.find((o) => o.id === id);
+    }
+  },
+
+  async create(input: Partial<ObjectPassport>): Promise<ObjectPassport> {
+    const base: Partial<ObjectPassport> = {
+      status: 'lead_inspection',
+      system_112_status: 'not_started',
+      contacts_on_site: [],
+      network_details: emptyNetworkDetails(),
+      equipment_list: [],
+      attachments: [],
+      ...input,
+    };
+
+    const createLocal = (): ObjectPassport => {
+      const obj = mapObject({
+        ...base,
+        id: `local_${Date.now()}`,
+        created_at: new Date().toISOString(),
+      });
+      upsert(obj);
+      hasLoaded = true;
+      saveLocal();
+      notify();
+      return obj;
+    };
+
+    if (endpointMissing) return createLocal();
+
+    try {
+      const raw = await http.post<any>('/object-passport', toPayload(base));
+      const obj = mapObject(raw);
+      upsert(obj);
+      notify();
+      return obj;
+    } catch (e) {
+      if (isMissingEndpoint(e)) {
+        endpointMissing = true;
+        return createLocal();
+      }
+      throw e;
+    }
+  },
+
+  async update(id: string, patch: Partial<ObjectPassport>): Promise<ObjectPassport | undefined> {
+    const existing = cache.find((o) => o.id === id);
+    if (existing) {
+      upsert({ ...existing, ...patch } as ObjectPassport);
+      notify();
+    }
+    if (endpointMissing || id.startsWith('local_')) {
+      saveLocal();
+      return cache.find((o) => o.id === id);
+    }
+    try {
+      const raw = await http.put<any>(`/object-passport/${id}`, toPayload(patch));
+      const obj = mapObject(raw);
+      upsert(obj);
+      notify();
+      return obj;
+    } catch (e) {
+      if (isMissingEndpoint(e)) {
+        endpointMissing = true;
+        saveLocal();
+        return cache.find((o) => o.id === id);
+      }
+      console.warn('[objects] update failed', e);
+      throw e;
+    }
+  },
+
+  async remove(id: string): Promise<void> {
+    cache = cache.filter((o) => o.id !== id);
+    notify();
+    if (endpointMissing || id.startsWith('local_')) {
+      saveLocal();
+      return;
+    }
+    try {
+      await http.delete(`/object-passport/${id}`);
+    } catch (e) {
+      if (isMissingEndpoint(e)) { endpointMissing = true; saveLocal(); return; }
+      console.warn('[objects] delete failed', e);
+      void refreshObjects();
+    }
+  },
+
+
+  /** Загрузка файла в паспорт объекта (категория = раздел вкладки «Медиа»). */
+  async uploadAttachment(
+    objectId: string,
+    file: File,
+    category: ObjectAttachmentCategory,
+  ): Promise<ObjectAttachment | undefined> {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('entity_type', 'object_passport');
+    fd.append('entity_id', objectId);
+    fd.append('category', category);
+    try {
+      const saved = await http.upload<any>('/file', fd);
+      const attachment: ObjectAttachment = {
+        id: String(saved.id),
+        category,
+        name: saved.original_name || file.name,
+        url: resolveObjectFileUrl(saved.path),
+        mime_type: saved.mime_type,
+        size: saved.size,
+        created_at: saved.created_at || new Date().toISOString(),
+      };
+      const existing = cache.find((o) => o.id === objectId);
+      const attachments = [...(existing?.attachments ?? []), attachment];
+      await this.update(objectId, { attachments });
+      return attachment;
+    } catch (e) {
+      console.warn('[objects] upload failed', e);
+      return undefined;
+    }
+  },
+
+  async removeAttachment(objectId: string, attachmentId: string): Promise<void> {
+    const existing = cache.find((o) => o.id === objectId);
+    if (!existing) return;
+    await this.update(objectId, {
+      attachments: existing.attachments.filter((a) => a.id !== attachmentId),
+    });
+    try { await filesApi.delete(attachmentId); } catch { /* ignore */ }
+  },
+
+  /**
+   * Находит паспорт по адресу (без учёта регистра/пробелов) или создаёт новый.
+   * Используется при конвертации лида в проект.
+   */
+  async ensureForAddress(
+    address: string,
+    extra?: Partial<ObjectPassport>,
+  ): Promise<ObjectPassport | undefined> {
+    const norm = address.trim().toLowerCase();
+    if (!norm) return undefined;
+    if (!hasLoaded) await refreshObjects();
+    const found = cache.find((o) => o.address.trim().toLowerCase() === norm);
+    if (found) return found;
+    try {
+      return await this.create({ address: address.trim(), ...extra });
+    } catch (e) {
+      console.warn('[objects] ensureForAddress failed', e);
+      return undefined;
+    }
+  },
+};
+
+/** Открыть паспорт объекта из любого места приложения. */
+export const OPEN_OBJECT_EVENT = 'open-object-passport';
+
+export function openObjectPassport(payload: { id?: string; address?: string }) {
+  window.dispatchEvent(new CustomEvent(OPEN_OBJECT_EVENT, { detail: payload }));
+}

@@ -1,0 +1,125 @@
+import type { Lead } from '@/types/lead';
+import { http, isBackendAvailable } from '@/services/http-client';
+
+// ── Empty mock data (fallback) ──
+const mockLeads: Lead[] = [];
+const managers: { id: string; name: string }[] = [];
+
+// ── Backend-aware API ──
+
+function backendToLead(raw: any): Lead {
+  const reqNum = raw.request_number || (raw.id != null ? `LD-${String(raw.id).padStart(4, '0')}` : '');
+  return {
+    id: String(raw.id),
+    request_number: reqNum,
+    client_name: raw.name || raw.client_name || '',
+    client_phone: raw.phone || raw.client_phone || undefined,
+    client_email: raw.email || raw.client_email || undefined,
+    client_address: raw.address || raw.client_address || undefined,
+    client_inn: raw.inn || raw.client_inn || undefined,
+    client_comment: raw.comment || raw.client_comment || undefined,
+    channel: raw.channel || 'phone',
+    agent: raw.source || raw.agent || undefined,
+    is_agent: !!raw.is_agent,
+    agent_user_id: raw.agent_user_id ? Number(raw.agent_user_id) : undefined,
+    status: raw.status || 'new',
+    assigned_manager_id: raw.assigned_manager_id ? String(raw.assigned_manager_id) : undefined,
+    assigned_manager_name: raw.assigned_manager_name || undefined,
+    project_id: raw.project_id ? String(raw.project_id) : undefined,
+    work_direction: raw.work_direction || undefined,
+    budget_amount: raw.budget_amount != null && raw.budget_amount !== '' ? Number(raw.budget_amount) : undefined,
+    target_deadline: raw.target_deadline || undefined,
+    needs_survey: raw.needs_survey != null ? !!Number(raw.needs_survey) : undefined,
+    qualification: raw.qualification || undefined,
+    qualification_note: raw.qualification_note || undefined,
+
+    created_at: raw.created_at ? (isNaN(Number(raw.created_at)) ? raw.created_at : new Date(Number(raw.created_at) * 1000).toISOString()) : new Date().toISOString(),
+    updated_at: raw.updated_at ? (isNaN(Number(raw.updated_at)) ? raw.updated_at : new Date(Number(raw.updated_at) * 1000).toISOString()) : new Date().toISOString(),
+  };
+}
+
+export async function getLeads(): Promise<Lead[]> {
+  if (await isBackendAvailable()) {
+    try {
+      const data = await http.get<any[]>('/lead');
+      return data.map(backendToLead);
+    } catch (e) {
+      console.warn('[getLeads] Backend error, using mock', e);
+    }
+  }
+  return [...mockLeads];
+}
+
+// Map frontend Lead fields to backend DB columns
+function leadToBackend(lead: Partial<Lead>): Record<string, any> {
+  const payload: Record<string, any> = {};
+  if (lead.client_name !== undefined) payload.name = lead.client_name;
+  if (lead.client_phone !== undefined) payload.phone = lead.client_phone;
+  if (lead.client_email !== undefined) payload.email = lead.client_email;
+  if (lead.client_address !== undefined) payload.address = lead.client_address;
+  if (lead.client_inn !== undefined) payload.inn = lead.client_inn;
+  if (lead.client_comment !== undefined) payload.comment = lead.client_comment;
+  if (lead.channel !== undefined) payload.channel = lead.channel;
+  if (lead.agent !== undefined) payload.source = lead.agent;
+  if (lead.is_agent !== undefined) payload.is_agent = lead.is_agent;
+  if (lead.status !== undefined) payload.status = lead.status;
+  if (lead.work_direction !== undefined) payload.work_direction = lead.work_direction;
+  if (lead.budget_amount !== undefined) payload.budget_amount = lead.budget_amount;
+  if (lead.target_deadline !== undefined) payload.target_deadline = lead.target_deadline || null;
+  if (lead.needs_survey !== undefined) payload.needs_survey = lead.needs_survey ? 1 : 0;
+  if (lead.qualification !== undefined) payload.qualification = lead.qualification;
+  if (lead.qualification_note !== undefined) payload.qualification_note = lead.qualification_note;
+
+  return payload;
+}
+
+export async function createLead(lead: Partial<Lead>): Promise<Lead> {
+  if (await isBackendAvailable()) {
+    try {
+      const res = await http.post<any>('/lead', leadToBackend(lead));
+      return backendToLead(res);
+    } catch (e) {
+      console.warn('[createLead] Backend error, using mock', e);
+    }
+  }
+  const newLead: Lead = {
+    id: `l${Date.now()}`,
+    request_number: lead.request_number || '',
+    client_name: lead.client_name || '',
+    channel: lead.channel || 'phone',
+    status: 'new',
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    ...lead,
+  } as Lead;
+  mockLeads.push(newLead);
+  return newLead;
+}
+
+export async function updateLead(id: string, data: Partial<Lead>): Promise<Lead> {
+  if (await isBackendAvailable()) {
+    try {
+      const res = await http.patch<any>(`/lead/${id}`, leadToBackend(data));
+      return backendToLead(res);
+    } catch (e) {
+      console.warn('[updateLead] Backend error, using mock', e);
+    }
+  }
+  const idx = mockLeads.findIndex(l => l.id === id);
+  if (idx !== -1) Object.assign(mockLeads[idx], data, { updated_at: new Date().toISOString() });
+  return { ...mockLeads[idx] };
+}
+
+export async function getManagers(): Promise<{ id: string; name: string }[]> {
+  if (await isBackendAvailable()) {
+    try {
+      const data = await http.get<any[]>('/employee');
+      return data
+        .filter((e: any) => e.role === 'head_manager' || e.primary_role === 'head_manager')
+        .map((e: any) => ({ id: String(e.id), name: e.name }));
+    } catch {
+      // fallback
+    }
+  }
+  return managers;
+}

@@ -1,9 +1,26 @@
-node_modules/
-dist/
-coverage/
-.cache/
-.temp/
-.env
-.env.*
-!.env.example
-*.log
+# Composer
+/vendor
+composer.phar
+
+# Amazi placeholder runtime dependencies
+/node_modules
+
+# Runtime
+/backend/runtime/*
+!/backend/runtime/.gitignore
+/backend/web/assets/*
+!/backend/web/assets/.gitignore
+/backend/web/uploads/*
+!/backend/web/uploads/.gitignore
+/console/runtime/*
+!/console/runtime/.gitignore
+
+# IDE / OS
+.idea
+.vscode
+nbproject
+.buildpath
+.project
+.settings
+Thumbs.db
+.DS_Store

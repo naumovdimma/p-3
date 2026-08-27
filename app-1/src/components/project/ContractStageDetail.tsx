@@ -1,0 +1,653 @@
+import { useState } from 'react';
+import { Project, LeadChannel, PaymentType, TenderResult, BankGuaranteeStatus, DisagreementProtocolStatus, SalesStage } from '@/types/project';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
+import {
+  User, Hash, Mail, Phone, MessageCircle, Send, Globe, Copy, Clock, MapPin,
+  Pencil, Check, FileText, Upload, Shield, Sparkles, Plus, X, CheckCircle2,
+  DollarSign, ListChecks, Gavel, Store, Handshake, RefreshCw,
+} from 'lucide-react';
+import { FileAttachmentRow } from './FileAttachmentRow';
+import { lookupEisProcurement } from '@/services/eis';
+
+
+const TENDER_PLATFORMS = ['ЕИС (zakupki.gov.ru)', 'ТЭК-Торг', 'Росэлторг', 'РТС-тендер', 'Сбербанк-АСТ', 'B2B-Center', 'Другая'];
+
+const PAYMENT_TYPE_LABELS: Record<PaymentType, string> = {
+  none: 'Не выбран',
+  auction: 'Аукцион',
+  quotation_portal: 'Портал закупок (котировки)',
+  direct_portal: 'Прямая закупка через портал',
+  direct_commercial: 'Прямой коммерческий договор',
+};
+
+
+const TENDER_RESULT_LABELS: Record<TenderResult, string> = {
+  pending: 'Ожидание результата',
+  won: 'Победа',
+  lost: 'Проигрыш',
+  cancelled: 'Закупка отменена',
+};
+
+const BG_STATUS_LABELS: Record<BankGuaranteeStatus, string> = {
+  none: 'Не запрошена',
+  requested: 'Запрошена в банке',
+  received: 'Получена',
+  expired: 'Истекла',
+};
+
+const PROTOCOL_STATUS_LABELS: Record<DisagreementProtocolStatus, string> = {
+  none: 'Нет',
+  sent: 'Направлен',
+  accepted: 'Принят',
+  rejected: 'Отклонён',
+};
+
+const TENDER_CHECKLIST: { key: keyof SalesStage; label: string }[] = [
+  { key: 'tender_ready_registration', label: 'Регистрация на площадке' },
+  { key: 'tender_ready_signature', label: 'ЭЦП активна' },
+  { key: 'tender_ready_accreditation', label: 'Аккредитация пройдена' },
+  { key: 'tender_ready_bid_security', label: 'Обеспечение заявки внесено' },
+];
+
+
+function SectionCard({ title, children, icon, actions }: { title: string; children: React.ReactNode; icon?: React.ReactNode; actions?: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-4">
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center gap-2">
+          {icon}
+          <h4 className="typo-section-label">{title}</h4>
+        </div>
+        {actions}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const CHANNEL_CONFIG: Record<LeadChannel, { label: string; icon: React.ReactNode; color: string }> = {
+  email: { label: 'Входящее письмо', icon: <Mail size={14} />, color: 'bg-blue-500/10 text-blue-600 border-blue-500/20' },
+  phone: { label: 'Входящий звонок', icon: <Phone size={14} />, color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' },
+  whatsapp: { label: 'WhatsApp', icon: <MessageCircle size={14} />, color: 'bg-green-500/10 text-green-600 border-green-500/20' },
+  telegram: { label: 'Telegram', icon: <Send size={14} />, color: 'bg-sky-500/10 text-sky-600 border-sky-500/20' },
+  website_form: { label: 'Форма на сайте → TG-бот', icon: <Globe size={14} />, color: 'bg-violet-500/10 text-violet-600 border-violet-500/20' },
+};
+
+const AVAILABLE_DOCS = [
+  'Паспорта оборудования',
+  'Сертификаты соответствия',
+  'Лицензия на монтаж',
+  'Допуск СРО',
+  'Акт обследования объекта',
+  'План БТИ',
+  'Проектная документация',
+  'Схема расстановки оборудования',
+];
+
+interface Props {
+  project: Project;
+  onProjectUpdate?: (updates: Partial<Project>) => void;
+}
+
+export function ContractStageDetail({ project, onProjectUpdate }: Props) {
+  const channel = CHANNEL_CONFIG[project.lead_channel];
+  const createdDate = new Date(project.created_at);
+  const now = new Date();
+  const minutesAgo = Math.floor((now.getTime() - createdDate.getTime()) / (1000 * 60));
+  const timeLabel = minutesAgo < 60 ? `${minutesAgo} мин. назад` : minutesAgo < 1440 ? `${Math.floor(minutesAgo / 60)} ч. назад` : `${Math.floor(minutesAgo / 1440)} дн. назад`;
+
+  const [editing, setEditing] = useState(false);
+  const [editData, setEditData] = useState({
+    client_name: project.client_name,
+    client_phone: project.client_phone || '',
+    client_email: project.client_email || '',
+    address: project.address,
+    client_comment: project.client_comment || '',
+  });
+
+  const [aiReviewing, setAiReviewing] = useState(false);
+  const [newDoc, setNewDoc] = useState('');
+
+  const sales = project.sales;
+  const isClientContract = sales.contract_status === 'client';
+  const isOurContract = sales.contract_status === 'ours';
+  const hasAdvance = sales.has_advance;
+  const isTender = sales.payment_type === 'auction' || sales.payment_type === 'quotation_portal' || sales.payment_type === 'direct_portal';
+
+  const patch = (updates: Partial<SalesStage>) => onProjectUpdate?.({ sales: { ...sales, ...updates } });
+
+  const [eisLoading, setEisLoading] = useState(false);
+
+  const submissionDaysLeft = sales.tender_submission_deadline
+    ? Math.ceil((new Date(sales.tender_submission_deadline).getTime() - Date.now()) / 86400000)
+    : null;
+
+  const handleEisSync = async () => {
+    if (!sales.tender_number) {
+      toast.error('Укажите номер закупки (реестровый номер в ЕИС)');
+      return;
+    }
+    setEisLoading(true);
+    try {
+      const d = await lookupEisProcurement(sales.tender_number);
+      patch({
+        tender_subject: d.title || undefined,
+        tender_customer: d.customer || undefined,
+        tender_customer_inn: d.customer_inn || undefined,
+        tender_submission_deadline: d.submission_deadline || undefined,
+        tender_bid_security: d.bid_security ?? undefined,
+        tender_contract_security: d.contract_security ?? undefined,
+        tender_price_start: d.price_start ?? sales.tender_price_start,
+        tender_eis_url: d.url,
+        tender_eis_synced_at: new Date().toISOString(),
+      });
+      toast.success('Данные закупки загружены из ЕИС');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Не удалось получить данные из ЕИС');
+    } finally {
+      setEisLoading(false);
+    }
+  };
+
+  const bgDaysLeft = sales.bg_required && sales.bg_valid_until
+    ? Math.ceil((new Date(sales.bg_valid_until).getTime() - Date.now()) / 86400000)
+    : null;
+
+
+
+
+  const handleSave = () => {
+    onProjectUpdate?.(editData);
+    setEditing(false);
+    toast.success('Данные клиента обновлены');
+  };
+
+  const handleStartEdit = () => {
+    setEditData({
+      client_name: project.client_name,
+      client_phone: project.client_phone || '',
+      client_email: project.client_email || '',
+      address: project.address,
+      client_comment: project.client_comment || '',
+    });
+    setEditing(true);
+  };
+
+  const handleContractToggle = (isClient: boolean) => {
+    onProjectUpdate?.({
+      sales: { ...sales, contract_status: isClient ? 'client' : 'ours', ai_contract_review: undefined, contract_generated: false },
+    });
+  };
+
+  const handleAdvanceToggle = (value: boolean) => {
+    onProjectUpdate?.({
+      sales: { ...sales, has_advance: value, advance_payment_confirmed: false },
+    });
+  };
+
+  const handleAiReview = () => {
+    setAiReviewing(true);
+    setTimeout(() => {
+      const review = `✅ Предмет договора соответствует спецификации КП\n✅ Сроки выполнения: 45 рабочих дней — приемлемо\n⚠️ Пункт 5.3 — ответственность за скрытые дефекты ограничена 6 месяцами (рекомендуем 12)\n⚠️ Пункт 7.1 — штрафные санкции за просрочку 0.5%/день (стандарт 0.1%)\n✅ Реквизиты заказчика проверены по ИНН\n\n📋 Наши реквизиты автоматически подставлены в раздел «Исполнитель»`;
+      onProjectUpdate?.({
+        sales: { ...sales, ai_contract_review: review },
+      });
+      setAiReviewing(false);
+      toast.success('AI-анализ договора завершён');
+    }, 2000);
+  };
+
+  const handleGenerateContract = () => {
+    onProjectUpdate?.({
+      sales: { ...sales, contract_generated: true },
+    });
+    toast.success('Договор сформирован на основе данных проекта');
+  };
+
+  const handleConfirmAdvance = () => {
+    onProjectUpdate?.({
+      sales: { ...sales, advance_payment_confirmed: true, advance_paid: true },
+    });
+    toast.success('Аванс подтверждён');
+  };
+
+  const handleAddDoc = (doc: string) => {
+    const current = sales.required_next_stage_docs || [];
+    if (!current.includes(doc)) {
+      onProjectUpdate?.({
+        sales: { ...sales, required_next_stage_docs: [...current, doc] },
+      });
+    }
+  };
+
+  const handleRemoveDoc = (doc: string) => {
+    const current = sales.required_next_stage_docs || [];
+    onProjectUpdate?.({
+      sales: { ...sales, required_next_stage_docs: current.filter(d => d !== doc) },
+    });
+  };
+
+  const handleAddCustomDoc = () => {
+    if (newDoc.trim()) {
+      handleAddDoc(newDoc.trim());
+      setNewDoc('');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <SectionCard title="Параметры договора" icon={<FileText size={14} className="text-muted-foreground" />}>
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="contract-type" className="text-sm text-foreground">Договор заказчика</Label>
+            <Switch
+              id="contract-type"
+              checked={isClientContract}
+              onCheckedChange={handleContractToggle}
+            />
+          </div>
+          <div className="flex items-center justify-between">
+            <Label htmlFor="has-advance" className="text-sm text-foreground">Есть аванс</Label>
+            <Switch
+              id="has-advance"
+              checked={hasAdvance}
+              onCheckedChange={handleAdvanceToggle}
+            />
+          </div>
+          <div className="space-y-1 pt-1">
+            <Label className="typo-descriptor">Способ закупки</Label>
+            <Select value={sales.payment_type || 'none'} onValueChange={(v) => patch({ payment_type: v as PaymentType })}>
+              <SelectTrigger className="h-8 text-sm"><SelectValue placeholder="Выбрать" /></SelectTrigger>
+              <SelectContent>
+                {Object.entries(PAYMENT_TYPE_LABELS).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      </SectionCard>
+
+
+      {/* ── Блок B: Торги и банковская гарантия ── */}
+      {isTender && (
+        <>
+          <SectionCard
+            title="Торговая площадка"
+            icon={<Gavel size={14} className="text-muted-foreground" />}
+            actions={
+              <Button size="sm" variant="outline" className="h-7 text-xs gap-1.5" disabled={eisLoading} onClick={handleEisSync}>
+                <RefreshCw size={12} className={eisLoading ? 'animate-spin' : undefined} />
+                Подтянуть из ЕИС
+              </Button>
+            }
+          >
+            <div className="space-y-3">
+              {(sales.tender_subject || sales.tender_customer) && (
+                <div className="rounded-lg border border-border bg-muted/40 p-2.5 space-y-1">
+                  {sales.tender_subject && <p className="typo-text text-foreground">{sales.tender_subject}</p>}
+                  {sales.tender_customer && (
+                    <p className="typo-descriptor">
+                      Заказчик: {sales.tender_customer}{sales.tender_customer_inn ? ` · ИНН ${sales.tender_customer_inn}` : ''}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    {sales.tender_submission_deadline && (
+                      <Badge variant="outline" className="text-[11px]">
+                        Подача до {new Date(sales.tender_submission_deadline).toLocaleDateString('ru-RU')}
+                        {submissionDaysLeft !== null && ` · ${submissionDaysLeft} дн.`}
+                      </Badge>
+                    )}
+                    {sales.tender_bid_security != null && (
+                      <Badge variant="outline" className="text-[11px]">
+                        Обеспечение заявки: {sales.tender_bid_security.toLocaleString('ru-RU')} ₽
+                      </Badge>
+                    )}
+                    {sales.tender_contract_security != null && (
+                      <Badge variant="outline" className="text-[11px]">
+                        Обеспечение контракта: {sales.tender_contract_security.toLocaleString('ru-RU')} ₽
+                      </Badge>
+                    )}
+                    {sales.tender_eis_url && (
+                      <a href={sales.tender_eis_url} target="_blank" rel="noreferrer" className="typo-descriptor underline">
+                        Открыть в ЕИС
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label className="typo-descriptor">Площадка</Label>
+                  <Select value={sales.tender_platform || ''} onValueChange={(v) => patch({ tender_platform: v })}>
+                    <SelectTrigger className="h-8 text-sm"><SelectValue placeholder="Выбрать" /></SelectTrigger>
+                    <SelectContent>
+                      {TENDER_PLATFORMS.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="typo-descriptor">Номер закупки</Label>
+                  <Input className="h-8 text-sm" value={sales.tender_number || ''} onChange={(e) => patch({ tender_number: e.target.value })} placeholder="0123456789" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="typo-descriptor">Лот</Label>
+                  <Input className="h-8 text-sm" value={sales.tender_lot || ''} onChange={(e) => patch({ tender_lot: e.target.value })} placeholder="№ лота" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="typo-descriptor">Итог торгов</Label>
+                  <Select value={sales.tender_result || 'pending'} onValueChange={(v) => patch({ tender_result: v as TenderResult })}>
+                    <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(TENDER_RESULT_LABELS).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-1">
+                <p className="typo-descriptor">Готовность к участию</p>
+                {TENDER_CHECKLIST.map(item => (
+                  <label key={item.key} className="flex items-center gap-2 py-1 cursor-pointer">
+                    <Checkbox
+                      checked={!!sales[item.key]}
+                      onCheckedChange={(v) => patch({ [item.key]: !!v } as Partial<typeof sales>)}
+                    />
+                    <span className="typo-text text-foreground">{item.label}</span>
+                  </label>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                {([
+                  ['tender_price_start', 'Начальная цена (НМЦК)'],
+                  ['tender_price_min', 'Минимальная цена'],
+                  ['tender_price_target', 'Желаемая цена'],
+                  ['tender_price_final', 'Итоговая цена'],
+                ] as const).map(([key, label]) => (
+                  <div key={key} className="space-y-1">
+                    <Label className="typo-descriptor">{label}</Label>
+                    <Input
+                      className="h-8 text-sm text-right"
+                      placeholder="0 ₽"
+                      value={sales[key] ?? ''}
+                      onChange={(e) => patch({ [key]: parseFloat(e.target.value) || 0 } as Partial<typeof sales>)}
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {sales.tender_result && sales.tender_result !== 'pending' && (
+                <Textarea
+                  className="text-sm min-h-[60px]"
+                  placeholder="Комментарий к итогу торгов..."
+                  value={sales.tender_result_note || ''}
+                  onChange={(e) => patch({ tender_result_note: e.target.value })}
+                />
+              )}
+            </div>
+          </SectionCard>
+
+          <SectionCard title="Банковская гарантия" icon={<Shield size={14} className="text-muted-foreground" />}>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="bg-required" className="text-sm text-foreground">Требуется БГ</Label>
+                <Switch id="bg-required" checked={!!sales.bg_required} onCheckedChange={(v) => patch({ bg_required: v })} />
+              </div>
+              {sales.bg_required && (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label className="typo-descriptor">Банк</Label>
+                      <Input className="h-8 text-sm" value={sales.bg_bank || ''} onChange={(e) => patch({ bg_bank: e.target.value })} placeholder="Сбербанк" />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="typo-descriptor">Сумма БГ, ₽</Label>
+                      <Input className="h-8 text-sm text-right" value={sales.bg_amount ?? ''} onChange={(e) => patch({ bg_amount: parseFloat(e.target.value) || 0 })} placeholder="0 ₽" />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="typo-descriptor">Действует до</Label>
+                      <Input type="date" className="h-8 text-sm" value={sales.bg_valid_until || ''} onChange={(e) => patch({ bg_valid_until: e.target.value })} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="typo-descriptor">Статус</Label>
+                      <Select value={sales.bg_status || 'none'} onValueChange={(v) => patch({ bg_status: v as BankGuaranteeStatus })}>
+                        <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {Object.entries(BG_STATUS_LABELS).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  {bgDaysLeft !== null && (
+                    <div className={cn(
+                      'flex items-center gap-2 p-2 rounded-lg border',
+                      bgDaysLeft < 0
+                        ? 'bg-destructive/10 border-destructive/20 text-destructive'
+                        : bgDaysLeft <= 30
+                          ? 'bg-status-warning/10 border-status-warning/20 text-status-warning'
+                          : 'bg-status-success/10 border-status-success/20 text-status-success',
+                    )}>
+                      <Clock size={14} />
+                      <span className="typo-text">
+                        {bgDaysLeft < 0
+                          ? `Гарантия истекла ${Math.abs(bgDaysLeft)} дн. назад`
+                          : `До окончания гарантии ${bgDaysLeft} дн.`}
+                      </span>
+                    </div>
+                  )}
+
+                  <FileAttachmentRow
+                    name="Банковская гарантия"
+                    uploaded={!!sales.bg_file_uploaded}
+                    onUpload={(res) => { if (res) patch({ bg_file_uploaded: true, bg_status: 'received' }); }}
+                    projectId={project.id}
+                    category="bank_guarantee"
+                    accept="application/pdf,image/*"
+                  />
+                </>
+              )}
+            </div>
+          </SectionCard>
+
+          <SectionCard title="Протокол разногласий" icon={<Store size={14} className="text-muted-foreground" />}>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="typo-descriptor">Статус</Label>
+                <Select value={sales.disagreement_protocol_status || 'none'} onValueChange={(v) => patch({ disagreement_protocol_status: v as DisagreementProtocolStatus })}>
+                  <SelectTrigger className="h-8 text-sm w-[200px]"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(PROTOCOL_STATUS_LABELS).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <FileAttachmentRow
+                name="Протокол разногласий"
+                uploaded={!!sales.disagreement_protocol_uploaded}
+                onUpload={(res) => { if (res) patch({ disagreement_protocol_uploaded: true, disagreement_protocol_status: 'sent' }); }}
+                projectId={project.id}
+                category="disagreement_protocol"
+                accept="application/pdf,.doc,.docx,image/*"
+              />
+              <Textarea
+                className="text-sm min-h-[60px]"
+                placeholder="Замечания и правки заказчика..."
+                value={sales.disagreement_protocol_note || ''}
+                onChange={(e) => patch({ disagreement_protocol_note: e.target.value })}
+              />
+            </div>
+          </SectionCard>
+        </>
+      )}
+
+
+      {/* ── Contract Block ── */}
+      {isClientContract ? (
+        <SectionCard title="Договор заказчика" icon={<Shield size={14} className="text-muted-foreground" />}>
+          <div className="space-y-3">
+            {!sales.contract_file_uploaded ? (
+              <FileAttachmentRow
+                name="Загрузить договор заказчика"
+                uploaded={false}
+                onUpload={() => {
+                  onProjectUpdate?.({ sales: { ...sales, contract_file_uploaded: true } });
+                  toast.success('Скан договора загружен');
+                }}
+                projectId={project.id}
+                category="contract_file_uploaded"
+                ext="pdf"
+                accept="application/pdf,.doc,.docx,image/*"
+              />
+            ) : (
+              <div className="flex items-center gap-3 p-3 rounded-lg border border-border bg-background">
+                <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+                  <FileText size={16} className="text-primary" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="typo-text text-foreground">Договор заказчика</p>
+                  <p className="typo-descriptor">Загружен</p>
+                </div>
+                <CheckCircle2 size={16} className="text-status-success shrink-0" />
+              </div>
+            )}
+
+            {sales.contract_file_uploaded && !sales.ai_contract_review && (
+              <Button
+                variant="outline"
+                className="w-full gap-2"
+                onClick={handleAiReview}
+                disabled={aiReviewing}
+              >
+                <Sparkles size={14} className={aiReviewing ? 'animate-spin' : ''} />
+                {aiReviewing ? 'AI анализирует договор...' : 'AI-проверка договора'}
+              </Button>
+            )}
+
+            {sales.ai_contract_review && (
+              <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
+                <div className="flex items-center gap-2 mb-2">
+                  <Sparkles size={14} className="text-primary" />
+                  <span className="text-sm font-medium text-foreground">Результат AI-анализа</span>
+                </div>
+                <pre className="typo-text text-foreground whitespace-pre-wrap text-[13px] leading-relaxed">
+                  {sales.ai_contract_review}
+                </pre>
+              </div>
+            )}
+          </div>
+        </SectionCard>
+      ) : (
+        <SectionCard title="Формирование договора" icon={<FileText size={14} className="text-muted-foreground" />}>
+          <div className="space-y-3">
+            <FileAttachmentRow
+              name="Проект договора"
+              uploaded={false}
+              onUpload={(res) => {
+                if (res) {
+                  onProjectUpdate?.({ sales: { ...sales, contract_generated: true } });
+                }
+              }}
+              projectId={project.id}
+              category="contract_draft"
+              accept="application/pdf,.doc,.docx,image/*"
+            />
+            <FileAttachmentRow
+              name="Подписанный скан договора"
+              uploaded={false}
+              onUpload={(res) => {
+                if (res) {
+                  onProjectUpdate?.({ sales: { ...sales, contract_file_uploaded: true } });
+                }
+              }}
+              projectId={project.id}
+              category="contract_file_uploaded"
+              accept="application/pdf,image/*"
+            />
+          </div>
+        </SectionCard>
+      )}
+
+      {/* ── Advance Payment ── */}
+      {hasAdvance && (
+        <SectionCard title="Аванс" icon={<DollarSign size={14} className="text-muted-foreground" />}>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="typo-descriptor">Сумма аванса</span>
+              <Input
+                className="w-[180px] h-8 text-sm text-right"
+                placeholder="0 ₽"
+                value={sales.advance_amount || ''}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value) || 0;
+                  onProjectUpdate?.({ sales: { ...sales, advance_amount: val } });
+                }}
+              />
+            </div>
+            {!sales.advance_payment_confirmed ? (
+              <Button variant="outline" className="w-full gap-2" onClick={handleConfirmAdvance}>
+                <DollarSign size={14} /> Подтвердить получение аванса
+              </Button>
+            ) : (
+              <div className="flex items-center gap-2 p-2 rounded-lg bg-status-success/10 border border-status-success/20">
+                <CheckCircle2 size={14} className="text-status-success" />
+                <span className="typo-text text-status-success">Аванс получен</span>
+              </div>
+            )}
+          </div>
+        </SectionCard>
+      )}
+
+      {/* ── Required docs for next stage ── */}
+      <SectionCard title="Документы для следующего этапа" icon={<ListChecks size={14} className="text-muted-foreground" />}>
+        <div className="space-y-3">
+          {(sales.required_next_stage_docs || []).length > 0 && (
+            <div className="space-y-1.5">
+              {(sales.required_next_stage_docs || []).map(doc => (
+                <div key={doc} className="flex items-center justify-between py-1.5 px-2.5 rounded-lg border border-border bg-background">
+                  <span className="typo-text text-foreground">{doc}</span>
+                  <button onClick={() => handleRemoveDoc(doc)} className="p-1 rounded hover:bg-muted transition-colors">
+                    <X size={12} className="text-muted-foreground" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-1.5">
+            {AVAILABLE_DOCS.filter(d => !(sales.required_next_stage_docs || []).includes(d)).map(doc => (
+              <button
+                key={doc}
+                onClick={() => handleAddDoc(doc)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-dashed border-border text-xs text-muted-foreground hover:border-primary hover:text-primary transition-colors"
+              >
+                <Plus size={10} /> {doc}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex gap-2">
+            <Input
+              className="h-8 text-sm flex-1"
+              placeholder="Свой документ..."
+              value={newDoc}
+              onChange={(e) => setNewDoc(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleAddCustomDoc()}
+            />
+            <Button variant="outline" size="sm" className="h-8" onClick={handleAddCustomDoc} disabled={!newDoc.trim()}>
+              <Plus size={14} />
+            </Button>
+          </div>
+        </div>
+      </SectionCard>
+    </div>
+  );
+}

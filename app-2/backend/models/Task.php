@@ -1,0 +1,93 @@
+<?php
+
+namespace backend\models;
+
+use yii\db\ActiveRecord;
+use yii\db\ActiveQuery;
+
+class Task extends ActiveRecord
+{
+    public static function tableName(): string
+    {
+        return '{{%task}}';
+    }
+
+    public function rules(): array
+    {
+        return [
+            [['project_id', 'title', 'assignee_role', 'stage'], 'required'],
+            [['project_id', 'parent_id'], 'integer'],
+            ['title', 'string', 'max' => 500],
+            ['description', 'string'],
+            ['assignee_role', 'string', 'max' => 50],
+            ['status', 'in', 'range' => ['todo', 'in_progress', 'done']],
+            ['priority', 'in', 'range' => ['low', 'medium', 'high', 'critical']],
+            ['deadline', 'date', 'format' => 'php:Y-m-d'],
+            ['stage', 'string', 'max' => 50],
+            ['is_manual', 'boolean'],
+            ['created_by', 'string', 'max' => 255],
+        ];
+    }
+
+    public function getSubtasks(): ActiveQuery
+    {
+        return $this->hasMany(self::class, ['parent_id' => 'id']);
+    }
+
+    public function getParent(): ActiveQuery
+    {
+        return $this->hasOne(self::class, ['id' => 'parent_id']);
+    }
+
+    public function getProject(): ActiveQuery
+    {
+        return $this->hasOne(Project::class, ['id' => 'project_id']);
+    }
+
+    public function getComments(): ActiveQuery
+    {
+        return $this->hasMany(Comment::class, ['task_id' => 'id']);
+    }
+
+    public function getFiles(): ActiveQuery
+    {
+        return $this->hasMany(File::class, ['task_id' => 'id']);
+    }
+
+    public function extraFields(): array
+    {
+        return ['subtasks', 'project', 'comments', 'files'];
+    }
+
+    public function afterSave($insert, $changedAttributes)
+    {
+        parent::afterSave($insert, $changedAttributes);
+        if (!$insert) {
+            return;
+        }
+        // Notify all employees whose primary_role matches the task's assignee_role
+        try {
+            $employees = Employee::find()
+                ->where(['primary_role' => $this->assignee_role])
+                ->andWhere(['not', ['user_id' => null]])
+                ->all();
+            $project = Project::findOne($this->project_id);
+            $projectName = $project ? ($project->name ?? ('Проект #' . $this->project_id)) : ('Проект #' . $this->project_id);
+            foreach ($employees as $emp) {
+                Notification::push(
+                    (int) $emp->user_id,
+                    'task_assigned',
+                    "Новая задача: {$this->title}",
+                    [
+                        'body' => $projectName,
+                        'link' => "/tasks?task={$this->id}",
+                        'entity_type' => 'task',
+                        'entity_id' => (int) $this->id,
+                    ]
+                );
+            }
+        } catch (\Throwable $e) {
+            \Yii::warning('Task notification push failed: ' . $e->getMessage(), __METHOD__);
+        }
+    }
+}

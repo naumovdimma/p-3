@@ -3,8 +3,13 @@
 .env
 .env.*
 node_modules
+vendor
 dist
 coverage
 .cache
 .temp
 *.log
+backend/runtime
+backend/web/assets
+backend/web/uploads
+console/runtime

@@ -1,0 +1,318 @@
+import { useState, useEffect, useRef } from 'react';
+import { Plus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogClose,
+} from '@/components/ui/dialog';
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select';
+import { toast } from 'sonner';
+import { Switch } from '@/components/ui/switch';
+import type { Lead, LeadChannel, LeadWorkDirection } from '@/types/lead';
+import { CHANNEL_LABELS, WORK_DIRECTION_LABELS } from '@/types/lead';
+
+import { createLead } from '@/services/leads-data';
+import { searchContacts, type ContactSuggestion } from '@/services/contacts-data';
+
+interface NewLeadForm {
+  client_name: string;
+  client_phone: string;
+  client_email: string;
+  client_address: string;
+  client_inn: string;
+  client_comment: string;
+  channel: LeadChannel;
+  agent: string;
+  work_direction: LeadWorkDirection | '';
+  budget_amount: string;
+  target_deadline: string;
+  needs_survey: boolean;
+}
+
+const emptyForm: NewLeadForm = {
+  client_name: '',
+  client_phone: '',
+  client_email: '',
+  client_address: '',
+  client_inn: '',
+  client_comment: '',
+  channel: 'phone',
+  agent: '',
+  work_direction: '',
+  budget_amount: '',
+  target_deadline: '',
+  needs_survey: false,
+};
+
+
+interface NewLeadModalProps {
+  onCreated: (lead: Lead) => void;
+}
+
+export function NewLeadModal({ onCreated }: NewLeadModalProps) {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState<NewLeadForm>(emptyForm);
+  const [loading, setLoading] = useState(false);
+  const [contactSuggestions, setContactSuggestions] = useState<ContactSuggestion[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [contactSelected, setContactSelected] = useState(false);
+
+  const update = <K extends keyof NewLeadForm>(key: K, value: NewLeadForm[K]) => {
+    setForm(prev => ({ ...prev, [key]: value }));
+    if (key === 'client_name') setContactSelected(false);
+  };
+
+  // Contact name search with debounce
+  useEffect(() => {
+    if (contactSelected || form.client_name.length < 2) {
+      setContactSuggestions([]);
+      return;
+    }
+    setShowSuggestions(true);
+    const timer = setTimeout(async () => {
+      const results = await searchContacts(form.client_name);
+      setContactSuggestions(results);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [form.client_name, contactSelected]);
+
+  const selectContact = (contact: ContactSuggestion) => {
+    setForm(prev => ({
+      ...prev,
+      client_name: contact.name,
+      client_phone: contact.phone || prev.client_phone,
+      client_email: contact.email || prev.client_email,
+      client_address: contact.address || prev.client_address,
+      client_inn: contact.inn || prev.client_inn,
+    }));
+    setContactSelected(true);
+    setShowSuggestions(false);
+  };
+
+  const isValid = form.client_name.trim().length > 0;
+
+  const handleCreate = async () => {
+    if (!isValid) return;
+    setLoading(true);
+    try {
+      const lead = await createLead({
+        client_name: form.client_name.trim(),
+        client_phone: form.client_phone.trim() || undefined,
+        client_email: form.client_email.trim() || undefined,
+        client_address: form.client_address.trim() || undefined,
+        client_inn: form.client_inn.trim() || undefined,
+        client_comment: form.client_comment.trim() || undefined,
+        channel: form.channel,
+        agent: form.agent.trim() || undefined,
+        work_direction: form.work_direction || undefined,
+        budget_amount: form.budget_amount ? Number(form.budget_amount) : undefined,
+        target_deadline: form.target_deadline || undefined,
+        needs_survey: form.needs_survey,
+      });
+
+      onCreated(lead);
+      setForm(emptyForm);
+      setOpen(false);
+      toast.success('Лид создан', { description: `${lead.request_number || 'Новый лид'} — ${lead.client_name}` });
+    } catch (e) {
+      toast.error('Ошибка создания лида');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setForm(emptyForm); }}>
+      <DialogTrigger asChild>
+        <Button size="sm" className="h-9 gap-1.5">
+          <Plus size={16} />
+          Новый лид
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-[520px]">
+        <DialogHeader>
+          <DialogTitle className="typo-h2">Новый лид</DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-4 py-2">
+          {/* Client name with autocomplete */}
+          <div className="space-y-1.5 relative">
+            <Label className="typo-text font-medium">Контактное лицо <span className="text-destructive">*</span></Label>
+            <Input
+              placeholder="Начните вводить ФИО..."
+              value={form.client_name}
+              onChange={e => update('client_name', e.target.value)}
+              onFocus={() => { if (contactSuggestions.length > 0) setShowSuggestions(true); }}
+              onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+              autoComplete="off"
+            />
+            {showSuggestions && !contactSelected && form.client_name.length >= 2 && (
+              <div className="absolute top-full left-0 right-0 z-50 mt-1 bg-popover border border-border rounded-lg shadow-lg max-h-48 overflow-auto">
+                {contactSuggestions.length > 0 ? (
+                  contactSuggestions.map(c => (
+                    <button
+                      key={`${c.source}-${c.id}`}
+                      type="button"
+                      className="w-full text-left px-3 py-2 hover:bg-accent transition-colors text-sm"
+                      onMouseDown={e => e.preventDefault()}
+                      onClick={() => selectContact(c)}
+                    >
+                      <div className="font-medium">{c.name}</div>
+                      <div className="text-xs text-muted-foreground flex gap-2">
+                        {c.phone && <span>{c.phone}</span>}
+                        {c.email && <span>{c.email}</span>}
+                        {c.inn && <span>ИНН: {c.inn}</span>}
+                      </div>
+                    </button>
+                  ))
+                ) : (
+                  <div className="px-3 py-2 text-sm text-muted-foreground">
+                    Контакт не найден в базе
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Phone & Email */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label className="typo-text font-medium">Телефон</Label>
+              <Input
+                placeholder="+7 999 123 45 67"
+                value={form.client_phone}
+                onChange={e => update('client_phone', e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="typo-text font-medium">Email</Label>
+              <Input
+                placeholder="email@example.com"
+                value={form.client_email}
+                onChange={e => update('client_email', e.target.value)}
+              />
+            </div>
+          </div>
+
+          {/* Address & INN */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label className="typo-text font-medium">Адрес</Label>
+              <Input
+                placeholder="ул. Ленина, 42"
+                value={form.client_address}
+                onChange={e => update('client_address', e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="typo-text font-medium">ИНН</Label>
+              <Input
+                placeholder="1234567890"
+                value={form.client_inn}
+                onChange={e => update('client_inn', e.target.value)}
+              />
+            </div>
+          </div>
+
+          {/* Channel & Agent */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label className="typo-text font-medium">Канал</Label>
+              <Select value={form.channel} onValueChange={v => update('channel', v as LeadChannel)}>
+                <SelectTrigger className="h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.entries(CHANNEL_LABELS) as [LeadChannel, string][]).map(([k, v]) => (
+                    <SelectItem key={k} value={k}>{v}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="typo-text font-medium">Агент</Label>
+              <Input
+                placeholder="Имя агента"
+                value={form.agent}
+                onChange={e => update('agent', e.target.value)}
+              />
+            </div>
+          </div>
+
+          {/* Qualification */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label className="typo-text font-medium">Направление работ</Label>
+              <Select
+                value={form.work_direction}
+                onValueChange={v => update('work_direction', v as LeadWorkDirection)}
+              >
+                <SelectTrigger className="h-9">
+                  <SelectValue placeholder="Не выбрано" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.entries(WORK_DIRECTION_LABELS) as [LeadWorkDirection, string][]).map(([k, v]) => (
+                    <SelectItem key={k} value={k}>{v}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="typo-text font-medium">Бюджет, ₽</Label>
+              <Input
+                type="number"
+                placeholder="0"
+                value={form.budget_amount}
+                onChange={e => update('budget_amount', e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 items-end">
+            <div className="space-y-1.5">
+              <Label className="typo-text font-medium">Желаемый срок</Label>
+              <Input
+                type="date"
+                value={form.target_deadline}
+                onChange={e => update('target_deadline', e.target.value)}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3 h-9">
+              <Label className="typo-text font-medium">Нужно обследование</Label>
+              <Switch
+                checked={form.needs_survey}
+                onCheckedChange={v => update('needs_survey', v)}
+              />
+            </div>
+          </div>
+
+
+
+          {/* Comment */}
+          <div className="space-y-1.5">
+            <Label className="typo-text font-medium">Комментарий</Label>
+            <Textarea
+              placeholder="Дополнительная информация..."
+              value={form.client_comment}
+              onChange={e => update('client_comment', e.target.value)}
+              rows={3}
+            />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline">Отмена</Button>
+          </DialogClose>
+          <Button onClick={handleCreate} disabled={!isValid || loading}>
+            {loading ? 'Создание...' : 'Создать'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

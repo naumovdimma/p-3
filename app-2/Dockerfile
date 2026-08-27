@@ -1,35 +1,36 @@
 # syntax=docker/dockerfile:1.7
-FROM node:22-alpine AS development
+FROM php:8.1-cli AS base
 
-ENV HOME=/tmp/project-home
-ENV NODE_ENV=development
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    unzip \
+    libicu-dev \
+    libpq-dev \
+    libzip-dev \
+  && docker-php-ext-install -j"$(nproc)" pdo_pgsql intl zip opcache \
+  && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app
-
-RUN corepack enable
-
-USER 65532:65532
-
-CMD ["sh", "-c", "pnpm install --ignore-scripts --store-dir /tmp/pnpm-store && exec pnpm run dev"]
-
-FROM node:22-alpine AS production
-
-ENV COREPACK_HOME=/opt/corepack
-ENV NODE_ENV=production
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /app
 
-RUN mkdir -p "$COREPACK_HOME" \
-  && corepack enable \
-  && corepack prepare pnpm@11.7.0 --activate \
-  && chmod -R a=rX "$COREPACK_HOME"
+COPY docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
 
-COPY package.json ./
+FROM base AS development
 
-RUN pnpm install --prod --ignore-scripts --no-frozen-lockfile
+CMD ["sh", "-c", "composer install --no-interaction --prefer-dist && mkdir -p backend/runtime backend/web/assets backend/web/uploads console/runtime && exec php -S 0.0.0.0:${PORT:?PORT must be configured} -t backend/web backend/web/router.php"]
 
-COPY --chown=65532:65532 . .
+FROM base AS production
 
-USER 65532:65532
+COPY composer.json composer.lock ./
 
-CMD ["pnpm", "run", "dev"]
+RUN composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-scripts
+
+COPY . .
+
+RUN mkdir -p backend/runtime backend/web/assets backend/web/uploads console/runtime \
+  && chown -R www-data:www-data backend/runtime backend/web/assets backend/web/uploads console/runtime
+
+USER www-data
+
+CMD ["sh", "-c", "exec php -S 0.0.0.0:${PORT:?PORT must be configured} -t backend/web backend/web/router.php"]
