@@ -13,4 +13,4 @@ FROM nginx:1.27-alpine
 COPY docker/nginx/frontend.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 
-EXPOSE 80
+CMD ["sh", "-c", "sed -i \"s/__PORT__/${PORT:?PORT must be configured}/\" /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]
