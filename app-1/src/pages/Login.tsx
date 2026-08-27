@@ -6,7 +6,6 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { ShieldCheck, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
-import loginBg from '@/assets/login-bg.jpg.asset.json';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -41,7 +40,7 @@ export default function LoginPage() {
     <div
       className="min-h-screen flex items-center justify-center px-4 relative"
       style={{
-        backgroundImage: `url(${loginBg.url})`,
+        backgroundImage: 'url("/login-background.jpg")',
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       }}
