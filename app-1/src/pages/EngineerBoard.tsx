@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { TASK_ROLE_TO_ASSIGNEE } from '@/services/operational-analytics';
 import { projectsApi, filesApi, employeesApi } from '@/services/api';
 import { commentsApi, tasksApi } from '@/services/api-extended';
 import { useRole, UserRole, ROLE_LABELS } from '@/contexts/RoleContext';
@@ -7,6 +8,15 @@ import { Project, QuestionnaireData, ProjectWorkType, Employee } from '@/types/p
 import { generateAllProjectTasks, ProjectTask, ProjectSubTask, TaskStatus, TaskPriority, TaskAttachment, TASK_STATUS_LABEL } from '@/types/project-tasks';
 import { HardHat } from 'lucide-react';
 import { COLUMN_LABELS } from '@/types/kanban-guards';
+import { monthlyApi, monthlyFilesApi } from '@/services/monthly-projects';
+import { generateMonthlyProjectTasks } from '@/services/monthly-tasks';
+import type { MonthlyProject } from '@/types/monthly-project';
+import { OBJECT_STATUS_LABELS, type ObjectPassport } from '@/types/object-passport';
+import type { Lead } from '@/types/lead';
+import { STATUS_LABELS as LEAD_STATUS_LABELS } from '@/types/lead';
+import { objectsApi, openObjectPassport } from '@/services/object-passports';
+import { getLeads } from '@/services/leads-data';
+import { normAddr, monthlyStageLabel } from '@/services/object-links';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -44,18 +54,23 @@ type PriorityFilter = 'high' | 'medium' | 'low';
 interface BoardTask {
   task: ProjectTask;
   boardStatus: BoardTaskStatus;
+  /** ФИО сотрудника, на которого фактически ложится задача (по команде проекта) */
+  assigneeName?: string;
 }
 
 interface BoardFilters {
   search: string;
   priorities: PriorityFilter[];
   assigneeRole: string; // for director filter — empty means all
+  /** Фильтр по конкретному сотруднику (deep-link с дашборда) */
+  assigneeName: string;
 }
 
 const emptyFilters: BoardFilters = {
   search: '',
   priorities: [],
   assigneeRole: '',
+  assigneeName: '',
 };
 
 // ── Role → assignee_role mapping for task filtering ──
@@ -134,6 +149,7 @@ function applyFilters(tasks: BoardTask[], filters: BoardFilters): BoardTask[] {
     }
     if (filters.priorities.length > 0 && !filters.priorities.includes(getEffectivePriority(t))) return false;
     if (filters.assigneeRole && t.assignee_role !== filters.assigneeRole) return false;
+    if (filters.assigneeName && (bt.assigneeName || 'Не назначен') !== filters.assigneeName) return false;
     return true;
   });
 }
@@ -142,6 +158,7 @@ function countActiveFilters(filters: BoardFilters): number {
   let c = 0;
   if (filters.priorities.length) c++;
   if (filters.assigneeRole) c++;
+  if (filters.assigneeName) c++;
   return c;
 }
 
@@ -467,60 +484,17 @@ function ScheduleView({ tasks, onOpen }: { tasks: BoardTask[]; onOpen: (bt: Boar
   );
 }
 
-// ── Attachment helpers ──
-
-function getTaskAttachments(taskId: string): TaskAttachment[] {
-  try {
-    const stored = localStorage.getItem('task_attachments');
-    if (!stored) return [];
-    const all: Record<string, TaskAttachment[]> = JSON.parse(stored);
-    return all[taskId] || [];
-  } catch { return []; }
-}
-
-function saveTaskAttachments(taskId: string, attachments: TaskAttachment[]) {
-  try {
-    const stored = localStorage.getItem('task_attachments');
-    const all: Record<string, TaskAttachment[]> = stored ? JSON.parse(stored) : {};
-    all[taskId] = attachments;
-    localStorage.setItem('task_attachments', JSON.stringify(all));
-  } catch { /* ignore */ }
-}
-
-function getTaskDeadlineOverrides(): Record<string, string | null> {
-  try {
-    const stored = localStorage.getItem('task_deadline_overrides');
-    return stored ? JSON.parse(stored) : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveTaskDeadlineOverride(taskId: string, deadline: string | undefined) {
-  try {
-    const overrides = getTaskDeadlineOverrides();
-    overrides[taskId] = deadline ?? null;
-    localStorage.setItem('task_deadline_overrides', JSON.stringify(overrides));
-  } catch { /* ignore */ }
-}
-
-function getSubtaskOverrides(): Record<string, ProjectSubTask[]> {
-  try {
-    const stored = localStorage.getItem('task_subtask_overrides');
-    return stored ? JSON.parse(stored) : {};
-  } catch { return {}; }
-}
-
-function saveSubtaskOverrides(taskId: string, subtasks: ProjectSubTask[]) {
-  try {
-    const all = getSubtaskOverrides();
-    all[taskId] = subtasks;
-    localStorage.setItem('task_subtask_overrides', JSON.stringify(all));
-  } catch { /* ignore */ }
-}
-
-// ── Task status overrides (shared with WorkspaceTab) ──
-import { getTaskStatusOverrides, saveTaskStatusOverride as _saveTaskStatusOverride } from '@/services/task-status-overrides';
+// ── Task overrides (shared server-side store, see services/task-status-overrides) ──
+import {
+  getTaskStatusOverrides,
+  saveTaskStatusOverride as _saveTaskStatusOverride,
+  getTaskAttachments,
+  saveTaskAttachments,
+  getTaskDeadlineOverrides,
+  saveTaskDeadlineOverride,
+  getSubtaskOverrides,
+  saveSubtaskOverrides,
+} from '@/services/task-status-overrides';
 
 function saveTaskStatusOverride(taskId: string, status: TaskStatus | null) {
   _saveTaskStatusOverride(taskId, status);
@@ -635,6 +609,7 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
   onProjectChange?: () => void;
 }) {
   const { role } = useRole();
+  const navigate = useNavigate();
   const [attachments, setAttachments] = useState<TaskAttachment[]>([]);
   const [commentText, setCommentText] = useState('');
   const [deadline, setDeadline] = useState<Date | undefined>(undefined);
@@ -642,6 +617,48 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
 
   const project = bt ? projects.find(p => p.id === bt.task.project_id) : undefined;
   const t = bt?.task;
+
+  // ── Связанные сущности: лид, паспорт объекта, договор ТО ──
+  const [linkedObjects, setLinkedObjects] = useState<ObjectPassport[]>([]);
+  const [linkedLeads, setLinkedLeads] = useState<Lead[]>([]);
+  const [linkedMonthly, setLinkedMonthly] = useState<MonthlyProject[]>([]);
+  useEffect(() => {
+    if (!open) return;
+    objectsApi.refresh().then(setLinkedObjects).catch(() => setLinkedObjects(objectsApi.list()));
+    getLeads().then(setLinkedLeads).catch(() => setLinkedLeads([]));
+    monthlyApi.refresh().then(setLinkedMonthly).catch(() => setLinkedMonthly(monthlyApi.list()));
+  }, [open]);
+
+  const monthlyProject = useMemo(() => {
+    if (!t) return undefined;
+    const raw = Number(t.project_id);
+    const mid = t.monthly_project_id ?? (Number.isFinite(raw) && raw >= 9_000_000 ? String(raw - 9_000_000) : undefined);
+    return mid ? linkedMonthly.find(m => String(m.id) === String(mid)) : undefined;
+  }, [t?.project_id, t?.monthly_project_id, linkedMonthly]);
+
+  const relatedAddress = project?.address
+    || monthlyProject?.addresses?.[0]?.address
+    || undefined;
+
+  const relatedObject = useMemo(() => {
+    const target = normAddr(relatedAddress);
+    const pid = (project as any)?.object_id ?? (monthlyProject as any)?.object_id;
+    return linkedObjects.find(o =>
+      (pid && String(pid) === o.id) || (!!target && normAddr(o.address) === target));
+  }, [linkedObjects, relatedAddress, project?.id, monthlyProject?.id]);
+
+  const relatedLead = useMemo(() => {
+    const target = normAddr(relatedAddress);
+    const leadId = (project as any)?.lead_id;
+    const req = (project?.request_number || monthlyProject?.request_number || '').trim().toLowerCase();
+    return linkedLeads.find(l =>
+      (leadId && String(l.id) === String(leadId))
+      || (project && l.project_id && String(l.project_id) === String(project.id))
+      || (relatedObject && l.object_id && String(l.object_id) === relatedObject.id)
+      || (!!req && (l.request_number || '').trim().toLowerCase() === req)
+      || (!!target && normAddr(l.client_address) === target));
+  }, [linkedLeads, project?.id, monthlyProject?.id, relatedObject?.id, relatedAddress]);
+
 
   // Load project comments from backend (all comments for this project)
   const [projectComments, setProjectComments] = useState<Array<{ id: string; author_name: string; text: string; created_at: string; task_id?: number | string | null; task_title?: string | null }>>([]);
@@ -695,6 +712,18 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
     setAttachments(updated);
     saveTaskAttachments(t.id, updated);
     toast.success(`${files.length} файл(ов) прикреплено`);
+    // Задачи договоров ТО: файл уходит в слот карточки «Ежемесячные услуги»
+    if (t.monthly_project_id && t.monthly_doc_type) {
+      Array.from(files).forEach(f => {
+        monthlyFilesApi
+          .upload(t.monthly_project_id!, t.monthly_cycle_id ?? null, t.monthly_doc_type!, f)
+          .catch(e => {
+            console.warn('Monthly upload failed', e);
+            toast.error(`Не удалось отправить «${f.name}» в карточку договора`);
+          });
+      });
+      return;
+    }
     if (project) {
       Array.from(files).forEach(f => {
         filesApi.upload(project.id, f, 'other').catch(e => console.warn('Backend upload failed', e));
@@ -704,6 +733,7 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
       }, 1500);
     }
   };
+
 
   const handleFileUpload = () => {
     const input = document.createElement('input');
@@ -850,12 +880,7 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
 
           <div className="flex-1 overflow-y-auto px-5 py-4">
             <TabsContent value="task" className="mt-0 space-y-6">
-              {/* Info: source + deadline */}
-              {t.description && (
-                <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm text-foreground whitespace-pre-wrap">
-                  {t.description}
-                </div>
-              )}
+
 
               {/* Special interactive block: assign installer (task at2e) */}
               {t.id.endsWith('-at2e') && project && (
@@ -905,11 +930,20 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                 </div>
               </div>
 
+              {/* Описание задачи */}
+              {t.description && (
+                <div className="mb-4">
+                  <h4 className="typo-section-label mb-2">Описание</h4>
+                  <p className="text-sm text-muted-foreground whitespace-pre-line">{t.description}</p>
+                </div>
+              )}
+
               {/* Subtasks */}
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <h4 className="typo-section-label">Подзадачи ({t.subtasks.filter(s => s.done).length}/{t.subtasks.length})</h4>
                 </div>
+
                 {t.subtasks.length > 0 && (
                   <div className="space-y-2 mb-3">
                     {t.subtasks.map(st => (
@@ -1142,6 +1176,75 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
 
             {/* ── Project Info Tab ── */}
             <TabsContent value="project" className="mt-0 space-y-6">
+              {/* Связанные сущности */}
+              {(relatedLead || relatedObject || monthlyProject) && (
+                <div>
+                  <h4 className="typo-section-label mb-3">Связанные сущности</h4>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {relatedObject && (
+                      <button
+                        onClick={() => { onOpenChange(false); setTimeout(() => openObjectPassport({ id: relatedObject.id }), 300); }}
+                        className="text-left rounded-lg border border-border bg-background p-3 hover:bg-muted/50 transition-colors group"
+                      >
+                        <div className="flex items-center gap-2 typo-descriptor">
+                          <Building2 size={13} className="shrink-0" />
+                          <span>Паспорт объекта</span>
+                        </div>
+                        <p className="mt-1 text-sm font-medium text-foreground truncate group-hover:underline underline-offset-2">
+                          {relatedObject.address}
+                        </p>
+                        <p className="text-muted-foreground text-xs truncate">
+                          {OBJECT_STATUS_LABELS[relatedObject.status]}
+                        </p>
+                      </button>
+                    )}
+                    {relatedLead && (
+                      <button
+                        onClick={() => { onOpenChange(false); navigate(`/leads?lead=${relatedLead.id}`); }}
+                        className="text-left rounded-lg border border-border bg-background p-3 hover:bg-muted/50 transition-colors group"
+                      >
+                        <div className="flex items-center gap-2 typo-descriptor">
+                          <Users size={13} className="shrink-0" />
+                          <span>Заказчик · Лид {relatedLead.request_number || `#${relatedLead.id}`}</span>
+                        </div>
+                        <p className="mt-1 text-sm font-medium text-foreground truncate group-hover:underline underline-offset-2">
+                          {relatedLead.client_name || '—'}
+                        </p>
+                        <p className="text-muted-foreground text-xs truncate">
+                          {LEAD_STATUS_LABELS[relatedLead.status] ?? relatedLead.status}
+                        </p>
+                      </button>
+                    )}
+                    {project && (
+                      <div className="rounded-lg border border-border bg-background p-3">
+                        <div className="flex items-center gap-2 typo-descriptor">
+                          <Briefcase size={13} className="shrink-0" />
+                          <span>Проект</span>
+                        </div>
+                        <p className="mt-1 text-sm font-medium text-foreground truncate">{project.request_number}</p>
+                        <p className="text-muted-foreground text-xs truncate">{COLUMN_LABELS[project.column]}</p>
+                      </div>
+                    )}
+                    {monthlyProject && (
+                      <button
+                        onClick={() => { onOpenChange(false); navigate(`/monthly-services?monthly=${monthlyProject.id}`); }}
+                        className="text-left rounded-lg border border-border bg-background p-3 hover:bg-muted/50 transition-colors group"
+                      >
+                        <div className="flex items-center gap-2 typo-descriptor">
+                          <Wrench size={13} className="shrink-0" />
+                          <span>Договор ТО</span>
+                        </div>
+                        <p className="mt-1 text-sm font-medium text-foreground truncate group-hover:underline underline-offset-2">
+                          {monthlyProject.title}
+                        </p>
+                        <p className="text-muted-foreground text-xs truncate">{monthlyStageLabel(monthlyProject.status)}</p>
+                      </button>
+                    )}
+                  </div>
+
+                </div>
+              )}
+
               {project ? (
                 <>
                   {/* Client info */}
@@ -1492,6 +1595,18 @@ function BoardToolbar({ filters, onFiltersChange, viewMode, onViewModeChange, to
         )}
       </div>
 
+      {/* Фильтр по конкретному сотруднику (переход с дашборда) */}
+      {filters.assigneeName && (
+        <button
+          onClick={() => update({ assigneeName: '' })}
+          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-primary/10 text-primary typo-descriptor"
+        >
+          <Users size={14} />
+          {filters.assigneeName}
+          <X size={12} />
+        </button>
+      )}
+
       {/* Role filter for management */}
       {isManagement && (
         <Select value={filters.assigneeRole} onValueChange={v => update({ assigneeRole: v === '_all' ? '' : v })}>
@@ -1603,39 +1718,75 @@ export default function EngineerBoard() {
 
   const isManagement = role ? MANAGEMENT_ROLES.includes(role) : false;
 
+  // Deep-link с дашборда: /tasks?assignee=ФИО&role=Роль в задаче
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const assignee = searchParams.get('assignee');
+    const roleInTask = searchParams.get('role');
+    if (!assignee && !roleInTask) return;
+    setFilters(prev => ({
+      ...prev,
+      assigneeName: assignee || '',
+      assigneeRole: roleInTask || '',
+    }));
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
+
   // Load backend manual tasks + auto-generated tasks
   const loadAllTasks = useCallback(async () => {
     try {
-      const [loadedProjects, backendTasks] = await Promise.all([
+      const [loadedProjects, backendTasks, monthlyProjects] = await Promise.all([
         projectsApi.getAll(),
         tasksApi.getAll({}).catch(() => []),
+        monthlyApi.refresh().catch(() => monthlyApi.list()),
       ]);
       setProjects(loadedProjects);
 
       // Auto-generated tasks from project state
-      const projectTasks = generateAllProjectTasks(loadedProjects);
+      const projectTasks = [
+        ...generateAllProjectTasks(loadedProjects),
+        ...generateMonthlyProjectTasks(monthlyProjects),
+      ];
       const deadlineOverrides = getTaskDeadlineOverrides();
 
       // Map backend manual tasks to ProjectTask format
       const projectMap = new Map(loadedProjects.map((p: Project) => [String(p.id), p]));
-      const backendManual: ProjectTask[] = (backendTasks as any[]).map((t: any) => ({
-        id: `manual-${t.id}`,
-        _backendId: String(t.id),
-        project_id: String(t.project_id),
-        project_title: projectMap.get(String(t.project_id))?.title || `Проект #${t.project_id}`,
-        title: t.title,
-        assignee_role: t.assignee_role,
-        status: t.status || 'todo',
-        blocking: false,
-        stage: t.stage,
-        created_at: t.created_at,
-        completion_type: 'manual' as const,
-        source: 'manual' as const,
-        priority: t.priority || 'medium',
-        subtasks: [],
-        created_by: t.created_by || '',
-        deadline: t.deadline,
-      }));
+      const monthlyMap = new Map(monthlyProjects.map((p) => [String(p.id), p]));
+      const resolveTitle = (rawId: any): string => {
+        const id = Number(rawId);
+        if (Number.isFinite(id) && id >= 9_000_000) {
+          const m = monthlyMap.get(String(id - 9_000_000));
+          return m ? `ТО · ${m.title}` : `Договор ТО #${id - 9_000_000}`;
+        }
+        return projectMap.get(String(rawId))?.title || `Проект #${rawId}`;
+      };
+      const NAME_PREFIX = 'Исполнитель: ';
+      const backendManual: ProjectTask[] = (backendTasks as any[]).map((t: any) => {
+        const lines = String(t.description || '').split('\n');
+        const nameLine = lines.find((l: string) => l.startsWith(NAME_PREFIX));
+        const body = lines.filter((l: string) => !l.startsWith(NAME_PREFIX)).join('\n').trim();
+        return {
+          id: `manual-${t.id}`,
+          _backendId: String(t.id),
+          project_id: String(t.project_id),
+          project_title: resolveTitle(t.project_id),
+          title: t.title,
+          description: body || undefined,
+          assignee_name: nameLine ? nameLine.slice(NAME_PREFIX.length).trim() : undefined,
+          assignee_role: t.assignee_role,
+          status: t.status || 'todo',
+          blocking: false,
+          stage: t.stage,
+          created_at: t.created_at,
+          completion_type: 'manual' as const,
+          source: 'manual' as const,
+          priority: t.priority || 'medium',
+          subtasks: [],
+          created_by: t.created_by || '',
+          deadline: t.deadline,
+        } as ProjectTask;
+      });
+
 
       // Also load localStorage manual tasks as fallback
       let localManual: ProjectTask[] = [];
@@ -1674,7 +1825,22 @@ export default function EngineerBoard() {
         };
       });
 
-      setAllTasks(combined.map(t => ({ task: t, boardStatus: toBoardStatus(t.status) })));
+      // ФИО фактического исполнителя: роль задачи → слот команды проекта → сотрудник.
+      // Для договоров ТО инженерные роли берём из инженера договора (как на дашборде).
+      const projectById = new Map(loadedProjects.map((p: Project) => [String(p.id), p]));
+      const monthlyByTaskProject = new Map(monthlyProjects.map(m => [`monthly:${m.id}`, m]));
+      const resolveAssigneeName = (t: ProjectTask): string => {
+        const slot = TASK_ROLE_TO_ASSIGNEE[t.assignee_role];
+        const emp = slot ? projectById.get(String(t.project_id))?.assignees?.[slot] : undefined;
+        const mp = monthlyByTaskProject.get(String(t.project_id));
+        return emp?.name || (slot === 'engineer' ? mp?.engineer_name : undefined) || 'Не назначен';
+      };
+
+      setAllTasks(combined.map(t => ({
+        task: t,
+        boardStatus: toBoardStatus(t.status),
+        assigneeName: resolveAssigneeName(t),
+      })));
     } catch (e) {
       console.error('[EngineerBoard] Failed to load tasks', e);
     }

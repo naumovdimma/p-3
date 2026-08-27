@@ -215,6 +215,7 @@ function backendToProject(raw: any): Project {
 
   return {
     id: String(raw.id),
+    lead_id: raw.lead_id != null ? String(raw.lead_id) : undefined,
     request_number: raw.request_number || '',
     title: raw.title || '',
     client_name: raw.client_name || '',
@@ -414,6 +415,7 @@ export const employeesApi = {
           id: String(e.id),
           name: e.name,
           role: e.role || e.primary_role || 'engineer',
+          position: e.position || '',
           email: e.email || '',
           phone: e.phone || '',
           avatar: e.avatar,

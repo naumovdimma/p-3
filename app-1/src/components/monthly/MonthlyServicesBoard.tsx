@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useRole } from '@/contexts/RoleContext';
 import { monthlyApi, subscribeMonthly, isCurrentCycleDone, getNextBillingDate } from '@/services/monthly-projects';
 import type { MonthlyProject, MonthlyServiceCycle } from '@/types/monthly-project';
-import { MONTHLY_COLUMNS } from '@/types/monthly-project';
+import { MONTHLY_COLUMNS, MONTHLY_LIFECYCLE_LABELS } from '@/types/monthly-project';
+import { seedMonthlyTestCards } from '@/services/monthly-seed-test-data';
+import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
-import { Plus, AlertTriangle, Search, Trash2 } from 'lucide-react';
+import { Plus, AlertTriangle, Search, Trash2, PauseCircle } from 'lucide-react';
 import { MonthlyProjectWizard } from '@/components/monthly/MonthlyProjectWizard';
 import { MonthlyProjectSheet } from '@/components/monthly/MonthlyProjectSheet';
 import { EngineerShortSurveyModal, EngineerFullSurveyModal } from '@/components/monthly/EngineerSurveyModals';
+import { monthlyManualTasksApi, subscribeMonthlyManualTasks } from '@/services/monthly-manual-tasks';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
@@ -27,6 +31,8 @@ function daysUntil(iso: string): number {
 
 export function MonthlyServicesBoard() {
   const { role } = useRole();
+  const { user } = useAuth();
+  const userName = user?.name || user?.username;
   const isEngineer = role === 'engineer';
   const canManage = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin', 'chief_accountant', 'accountant'].includes(role ?? '');
 
@@ -36,13 +42,28 @@ export function MonthlyServicesBoard() {
   const [shortSurvey, setShortSurvey] = useState<{ p: MonthlyProject; c: MonthlyServiceCycle } | null>(null);
   const [fullSurvey, setFullSurvey] = useState<MonthlyProject | null>(null);
   const [sheetId, setSheetId] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   // Run tick on mount + subscribe.
   useEffect(() => {
     monthlyApi.tick();
+    void monthlyManualTasksApi.refresh();
     const unsub = subscribeMonthly(() => setTick((n) => n + 1));
-    return unsub;
+    const unsubTasks = subscribeMonthlyManualTasks(() => setTick((n) => n + 1));
+    return () => { unsub(); unsubTasks(); };
   }, []);
+
+
+  // Открытие договора ТО по deep-link ?monthly=ID
+  useEffect(() => {
+    const id = searchParams.get('monthly');
+    if (!id) return;
+    void monthlyApi.refresh().finally(() => {
+      if (monthlyApi.list().some((p) => p.id === id)) setSheetId(id);
+      setSearchParams({}, { replace: true });
+    });
+  }, [searchParams, setSearchParams]);
+
 
   const projects = useMemo(() => {
     const list = monthlyApi.list();
@@ -62,6 +83,8 @@ export function MonthlyServicesBoard() {
     for (const p of projects) (map[p.status] ??= []).push(p);
     return map;
   }, [projects]);
+
+  const [seeding, setSeeding] = useState(false);
 
   const seedDemo = () => {
     if (monthlyApi.list().length > 0) return;
@@ -96,6 +119,24 @@ export function MonthlyServicesBoard() {
             {projects.length === 0 && (
               <Button variant="ghost" size="sm" onClick={seedDemo}>Demo</Button>
             )}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={seeding}
+              onClick={async () => {
+                setSeeding(true);
+                try {
+                  const n = await seedMonthlyTestCards(userName);
+                  toast.success(n > 0 ? `Создано тестовых карточек: ${n}` : 'Тестовые карточки уже созданы');
+                } catch {
+                  toast.error('Не удалось создать тестовые карточки');
+                } finally {
+                  setSeeding(false);
+                }
+              }}
+            >
+              Тестовые карточки
+            </Button>
             <Button size="sm" onClick={() => setFormOpen(true)}>
               <Plus className="h-3.5 w-3.5 mr-1.5" /> Новый договор
             </Button>
@@ -136,6 +177,7 @@ export function MonthlyServicesBoard() {
                   const isDraft = ['cp', 'contract_draft', 'draft'].includes(p.status);
                   const last = p.cycles[p.cycles.length - 1];
                   const cycleDone = p.status === 'recurring' && isCurrentCycleDone(p);
+                  const hasCritical = monthlyManualTasksApi.hasCritical(p.id);
                   const nextBillingLabel = cycleDone
                     ? getNextBillingDate(p).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })
                     : null;
@@ -158,17 +200,19 @@ export function MonthlyServicesBoard() {
                         'hover:border-kanban-card-hover transition-colors select-none',
                         'flex overflow-hidden',
                         cycleDone && 'opacity-80',
+                        hasCritical && 'border-status-error/60 ring-1 ring-status-error/30',
                       )}
                     >
-                      {/* Left stripe: force-majeure = red, otherwise primary/40 (hidden on terminal) */}
+                      {/* Left stripe: force-majeure / критическая задача = red, otherwise primary/40 */}
                       {!isTerminal && (
                         <div
                           className={cn(
                             'w-1 shrink-0 rounded-l-xl',
-                            p.force_majeure ? 'bg-status-error' : 'bg-primary/40',
+                            p.force_majeure || hasCritical ? 'bg-status-error' : 'bg-primary/40',
                           )}
                         />
                       )}
+
 
                       <div className="flex-1 p-3.5 min-w-0">
                         {/* Progress bar */}
@@ -212,12 +256,36 @@ export function MonthlyServicesBoard() {
                                   : 'ов'}{' '}
                               · {new Intl.NumberFormat('ru-RU').format(p.monthly_amount)} ₽/мес
                             </div>
-                            <div className="mb-3">
+                            <div className="mb-3 flex flex-wrap items-center gap-1.5">
                               {paymentBadge(p.payment_status)}
+                              
                             </div>
                           </>
                         )}
 
+
+                        {/* Приостановка / расторжение договора */}
+                        {(p.lifecycle_state ?? 'active') !== 'active' && (
+                          <div className={cn(
+                            'flex items-center gap-1.5 mb-3 px-2 py-1.5 rounded-lg typo-descriptor font-medium',
+                            p.lifecycle_state === 'suspended'
+                              ? 'bg-status-warning-bg text-status-warning'
+                              : 'bg-status-error/10 text-status-error',
+                          )}>
+                            <PauseCircle size={13} className="shrink-0" />
+                            <span className="truncate">
+                              {MONTHLY_LIFECYCLE_LABELS[p.lifecycle_state ?? 'active']}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Критическая задача */}
+                        {hasCritical && !p.force_majeure && (
+                          <div className="flex items-center gap-1.5 mb-3 px-2 py-1.5 rounded-lg bg-status-error/10 text-status-error typo-descriptor font-medium">
+                            <AlertTriangle size={13} className="shrink-0" />
+                            <span className="truncate">Критическая задача</span>
+                          </div>
+                        )}
 
                         {/* Force-majeure banner */}
                         {p.force_majeure && (

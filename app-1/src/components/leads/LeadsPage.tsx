@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
@@ -21,8 +22,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getLeads, getManagers } from '@/services/leads-data';
-import type { Lead, LeadChannel, LeadStatus } from '@/types/lead';
-import { CHANNEL_LABELS, STATUS_LABELS } from '@/types/lead';
+import type { Lead, LeadChannel } from '@/types/lead';
+import { CHANNEL_LABELS, STATUS_LABELS, LEAD_STATUS_COLORS, PIPELINE_STAGES, isActiveLeadStage } from '@/types/lead';
 import { LeadDetailSheet } from './LeadDetailSheet';
 import { NewLeadModal } from './NewLeadModal';
 import { ProjectSheet } from '@/components/project/ProjectSheet';
@@ -40,12 +41,7 @@ const channelIcons: Record<LeadChannel, React.ReactNode> = {
   website_form: <Globe size={14} />,
 };
 
-const statusColors: Record<LeadStatus, string> = {
-  new: 'bg-blue-500/10 text-blue-700 border-blue-200',
-  in_progress: 'bg-amber-500/10 text-amber-700 border-amber-200',
-  converted: 'bg-emerald-500/10 text-emerald-700 border-emerald-200',
-  rejected: 'bg-red-500/10 text-red-700 border-red-200',
-};
+const statusColors = LEAD_STATUS_COLORS;
 
 type SortField = 'created_at' | 'client_name' | 'status';
 
@@ -60,11 +56,22 @@ export function LeadsPage() {
   const [assignDialogLead, setAssignDialogLead] = useState<Lead | null>(null);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [openProject, setOpenProject] = useState<Project | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
     getLeads().then(setLeads);
     getManagers().then(setManagersList);
   }, []);
+
+  // Открытие лида по deep-link ?lead=ID
+  useEffect(() => {
+    const id = searchParams.get('lead');
+    if (!id || leads.length === 0) return;
+    const lead = leads.find(l => String(l.id) === id);
+    if (lead) setSelectedLead(lead);
+    setSearchParams({}, { replace: true });
+  }, [leads, searchParams, setSearchParams]);
+
 
   const handleOpenProject = useCallback(async (projectId: string) => {
     const project = await projectsApi.getById(projectId);
@@ -104,7 +111,7 @@ export function LeadsPage() {
     if (!mgr) return;
     setLeads(prev => prev.map(l =>
       l.id === lead.id
-        ? { ...l, assigned_manager_id: mgr.id, assigned_manager_name: mgr.name, status: l.status === 'new' ? 'in_progress' as const : l.status, updated_at: new Date().toISOString() }
+        ? { ...l, assigned_manager_id: mgr.id, assigned_manager_name: mgr.name, status: l.status === 'new' ? 'called' : l.status, updated_at: new Date().toISOString() }
         : l
     ));
     setAssignDialogLead(null);
@@ -123,9 +130,18 @@ export function LeadsPage() {
   const stats = useMemo(() => ({
     total: leads.length,
     new: leads.filter(l => l.status === 'new').length,
-    in_progress: leads.filter(l => l.status === 'in_progress').length,
+    active: leads.filter(l => isActiveLeadStage(l.status) && l.status !== 'new').length,
     converted: leads.filter(l => l.status === 'converted').length,
   }), [leads]);
+
+  // Распределение по этапам воронки (для мини-визуализации).
+  const funnel = useMemo(() =>
+    PIPELINE_STAGES.map(stage => ({
+      stage,
+      label: STATUS_LABELS[stage],
+      count: leads.filter(l => l.status === stage).length,
+    })),
+  [leads]);
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
@@ -134,7 +150,7 @@ export function LeadsPage() {
         {[
           { label: 'Всего лидов', value: stats.total, icon: Users, iconColor: 'text-primary', bg: 'bg-primary/10' },
           { label: 'Новые', value: stats.new, icon: Inbox, iconColor: 'text-[hsl(var(--status-info))]', bg: 'bg-[hsl(var(--status-info-bg))]' },
-          { label: 'В работе', value: stats.in_progress, icon: RefreshCw, iconColor: 'text-[hsl(var(--status-error))]', bg: 'bg-[hsl(var(--status-error-bg))]' },
+          { label: 'В работе', value: stats.active, icon: RefreshCw, iconColor: 'text-[hsl(var(--status-warning))]', bg: 'bg-[hsl(var(--status-warning-bg))]' },
           { label: 'Сконвертированы', value: stats.converted, icon: CheckCircle, iconColor: 'text-[hsl(var(--status-success))]', bg: 'bg-[hsl(var(--status-success-bg))]' },
         ].map(s => (
           <Card key={s.label} className="shadow-none">
@@ -149,6 +165,22 @@ export function LeadsPage() {
             </CardContent>
           </Card>
         ))}
+      </div>
+
+      {/* Funnel breakdown */}
+      <div className="px-6 pb-3 shrink-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="typo-descriptor text-muted-foreground mr-1">Воронка:</span>
+          {funnel.map((f, i) => (
+            <div key={f.stage} className="flex items-center gap-2">
+              <span className={cn('inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs', LEAD_STATUS_COLORS[f.stage])}>
+                {f.label}
+                <span className="font-semibold">{f.count}</span>
+              </span>
+              {i < funnel.length - 1 && <span className="text-muted-foreground/50 text-xs">→</span>}
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Toolbar */}

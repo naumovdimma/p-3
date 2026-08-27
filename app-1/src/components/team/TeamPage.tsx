@@ -18,6 +18,10 @@ const roleLabels: Record<EmployeeRole, string> = {
   designer: 'Проектировщик',
   supply: 'Снабжение',
   accountant: 'Бухгалтер',
+  tender_specialist: 'Тендерный специалист',
+  commissioning_engineer: 'Инженер ПНР',
+  service_engineer: 'Сервисная служба',
+  installation_team: 'Монтажная бригада',
 };
 
 const roleColors: Record<EmployeeRole, string> = {
@@ -27,9 +31,13 @@ const roleColors: Record<EmployeeRole, string> = {
   designer: 'bg-[hsl(var(--status-info-bg))] text-[hsl(var(--status-info))]',
   supply: 'bg-[hsl(var(--status-error-bg))] text-[hsl(var(--status-error))]',
   accountant: 'bg-[hsl(var(--status-warning-bg))] text-[hsl(var(--status-warning))]',
+  tender_specialist: 'bg-[hsl(var(--status-info-bg))] text-[hsl(var(--status-info))]',
+  commissioning_engineer: 'bg-[hsl(var(--status-warning-bg))] text-[hsl(var(--status-warning))]',
+  service_engineer: 'bg-[hsl(var(--status-info-bg))] text-[hsl(var(--status-info))]',
+  installation_team: 'bg-[hsl(var(--status-success-bg))] text-[hsl(var(--status-success))]',
 };
 
-type SortField = 'name' | 'role' | 'email';
+type SortField = 'name' | 'role' | 'position' | 'email';
 type SortDir = 'asc' | 'desc';
 
 export function TeamPage() {
@@ -67,6 +75,7 @@ export function TeamPage() {
       let cmp = 0;
       if (sortField === 'name') cmp = a.name.localeCompare(b.name);
       if (sortField === 'role') cmp = roleLabels[a.role].localeCompare(roleLabels[b.role]);
+      if (sortField === 'position') cmp = (a.position || '').localeCompare(b.position || '');
       if (sortField === 'email') cmp = a.email.localeCompare(b.email);
       return sortDir === 'asc' ? cmp : -cmp;
     });
@@ -124,6 +133,7 @@ export function TeamPage() {
             <TableHead className="w-[60px]">Аватар</TableHead>
             <TableHead><SortButton field="name">ФИО</SortButton></TableHead>
             <TableHead><SortButton field="role">Роль</SortButton></TableHead>
+            <TableHead><SortButton field="position">Должность</SortButton></TableHead>
             <TableHead><SortButton field="email">Почта</SortButton></TableHead>
             <TableHead>Телефон</TableHead>
             <TableHead className="text-right w-[80px]">Действия</TableHead>
@@ -143,6 +153,7 @@ export function TeamPage() {
                   {roleLabels[emp.role]}
                 </Badge>
               </TableCell>
+              <TableCell className="font-medium">{emp.position || '—'}</TableCell>
               <TableCell className="typo-descriptor">{emp.email}</TableCell>
               <TableCell className="typo-descriptor">{emp.phone}</TableCell>
               <TableCell className="text-right">

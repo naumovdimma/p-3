@@ -12,7 +12,11 @@ import type {
   MonthlyPrimarySurvey,
   MonthlyDocument,
   MonthlyAddress,
+  MonthlyTariffEntry,
+  MonthlyBillingPeriod,
+  MonthlyCycleExtra,
 } from '@/types/monthly-project';
+import { MONTHLY_BILLING_PERIOD_MONTHS } from '@/types/monthly-project';
 
 // ─── Listeners ──────────────────────────────────────────────────────────
 type Listener = () => void;
@@ -50,7 +54,14 @@ interface ServerDoc {
 }
 
 type DocType = MonthlyDocument['type'];
-const VALID_TYPES: DocType[] = ['act', 'invoice', 'warning_letter', 'upload', 'cp', 'engineer_report', 'contract', 'survey_form', 'to_journal', 'photo_fix', 'protocol'];
+const VALID_TYPES: DocType[] = [
+  'act', 'invoice', 'warning_letter', 'upload', 'cp', 'engineer_report', 'contract',
+  'survey_form', 'to_journal', 'photo_fix', 'protocol',
+  // Слоты «Начало работ» (первый месяц)
+  'ws_photo', 'ws_journal', 'ws_scheme', 'ws_protocol',
+  // Подтверждения исполнителя внутри цикла
+  'visit_confirm', 'to_confirm',
+];
 
 /** Этапы «Настройка каналов» и «Начало производства» объединены в «Начало работ». */
 function normalizeStatus(s?: MonthlyServiceStatus): MonthlyServiceStatus {
@@ -88,11 +99,24 @@ interface ServerCycle {
   period_month: number;
   billing_date: string;
   amount: number | string;
+  period_months?: number | string;
+  extras?: MonthlyCycleExtra[] | string | null;
   docs_generated: boolean | number;
   paid: boolean | number;
   paid_at?: string | null;
   is_first: boolean | number;
   survey?: MonthlyCycleSurvey | null;
+}
+
+function parseExtras(raw: MonthlyCycleExtra[] | string | null | undefined): MonthlyCycleExtra[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  try {
+    const d = JSON.parse(raw);
+    return Array.isArray(d) ? d : [];
+  } catch {
+    return [];
+  }
 }
 
 function mapCycle(c: ServerCycle, projectId: string): MonthlyServiceCycle {
@@ -103,6 +127,8 @@ function mapCycle(c: ServerCycle, projectId: string): MonthlyServiceCycle {
     period_month: Number(c.period_month),
     billing_date: c.billing_date,
     amount: Number(c.amount) || 0,
+    period_months: Number(c.period_months) || 1,
+    extras: parseExtras(c.extras),
     docs_generated: !!c.docs_generated,
     paid: !!c.paid,
     paid_at: c.paid_at || undefined,
@@ -130,11 +156,19 @@ interface ServerProject {
   contract_end_date?: string | null;
   billing_day?: number;
   monthly_amount?: number | string;
+  billing_period?: MonthlyBillingPeriod;
+  tariff_history?: MonthlyTariffEntry[] | string | null;
   payment_deadline_days?: number;
   payment_status?: MonthlyProject['payment_status'];
   status?: MonthlyServiceStatus;
   engineer_id?: number | string | null;
   engineer_name?: string | null;
+  lifecycle_state?: MonthlyProject['lifecycle_state'];
+  suspended_at?: string | null;
+  suspend_reason?: string | null;
+  terminated_at?: string | null;
+  termination_date?: string | null;
+  termination_reason?: string | null;
   force_majeure?: boolean | number;
   renewal_notified?: boolean | number;
   primary_survey?: MonthlyPrimarySurvey | null;
@@ -147,6 +181,17 @@ interface ServerProject {
   addresses?: Array<{ id: number | string; address: string; object_type?: string | null }>;
   cycles?: ServerCycle[];
   documents?: ServerDoc[];
+}
+
+function parseTariffHistory(raw: MonthlyTariffEntry[] | string | null | undefined): MonthlyTariffEntry[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  try {
+    const d = JSON.parse(raw);
+    return Array.isArray(d) ? d : [];
+  } catch {
+    return [];
+  }
 }
 
 function mapProjectRaw(sp: ServerProject): MonthlyProject {
@@ -187,11 +232,19 @@ function mapProjectRaw(sp: ServerProject): MonthlyProject {
     contract_end_date: sp.contract_end_date ?? '',
     billing_day: Number(sp.billing_day) || 30,
     monthly_amount: Number(sp.monthly_amount) || 0,
+    billing_period: sp.billing_period ?? 'month',
+    tariff_history: parseTariffHistory(sp.tariff_history),
     payment_deadline_days: Number(sp.payment_deadline_days) || 10,
     payment_status: sp.payment_status ?? 'unpaid',
     status: normalizeStatus(sp.status),
     engineer_id: sp.engineer_id != null ? String(sp.engineer_id) : undefined,
     engineer_name: sp.engineer_name ?? undefined,
+    lifecycle_state: sp.lifecycle_state ?? 'active',
+    suspended_at: sp.suspended_at ?? undefined,
+    suspend_reason: sp.suspend_reason ?? undefined,
+    terminated_at: sp.terminated_at ?? undefined,
+    termination_date: sp.termination_date ?? undefined,
+    termination_reason: sp.termination_reason ?? undefined,
     force_majeure: !!sp.force_majeure,
     renewal_notified: !!sp.renewal_notified,
     primary_survey: sp.primary_survey ?? undefined,
@@ -206,41 +259,152 @@ function mapProjectRaw(sp: ServerProject): MonthlyProject {
   };
 }
 
+
 function mapProject(sp: ServerProject): MonthlyProject {
-  return applyEngineerOverride(mapProjectRaw(sp));
+  const p = mapProjectRaw(sp);
+  // Пока миграция lifecycle не применена, бэкенд не возвращает эти поля —
+  // подмешиваем локально сохранённое состояние, чтобы приостановка работала.
+  if (sp.lifecycle_state == null) {
+    const overlay = readLifecycleOverlay()[p.id];
+    if (overlay) return { ...p, ...overlay };
+  }
+  return p;
 }
 
-// ─── Engineer fallback store ────────────────────────────────────────────
-// Пока бэкенд не обновлён (колонки engineer_id / engineer_name), сервер
-// возвращает ответ без инженера и перезаписывает локальные данные. Держим
-// локальный оверрайд, чтобы выбор не терялся.
-const ENGINEER_LS_KEY = 'monthly-engineer-overrides';
+// ─── Локальный оверлей состояния договора (фолбэк до миграции) ───────────
+type LifecyclePatch = Pick<
+  MonthlyProject,
+  'lifecycle_state' | 'suspended_at' | 'suspend_reason'
+  | 'terminated_at' | 'termination_date' | 'termination_reason'
+>;
 
-function readEngineerOverrides(): Record<string, { id?: string; name?: string }> {
+const LIFECYCLE_LS = 'monthly-lifecycle-fallback';
+
+function readLifecycleOverlay(): Record<string, Partial<LifecyclePatch>> {
   try {
-    const raw = localStorage.getItem(ENGINEER_LS_KEY);
-    return raw ? JSON.parse(raw) : {};
+    return JSON.parse(localStorage.getItem(LIFECYCLE_LS) || '{}') as Record<string, Partial<LifecyclePatch>>;
   } catch {
     return {};
   }
 }
 
-function writeEngineerOverride(id: string, value: { id?: string; name?: string }): void {
+function writeLifecycleOverlay(id: string, patch: Partial<LifecyclePatch> | null): void {
   try {
-    const all = readEngineerOverrides();
-    if (!value.id && !value.name) delete all[id];
-    else all[id] = value;
-    localStorage.setItem(ENGINEER_LS_KEY, JSON.stringify(all));
+    const all = readLifecycleOverlay();
+    if (patch === null) delete all[id];
+    else all[id] = patch;
+    localStorage.setItem(LIFECYCLE_LS, JSON.stringify(all));
   } catch {
-    /* ignore */
+    /* storage unavailable */
   }
 }
 
-function applyEngineerOverride(p: MonthlyProject): MonthlyProject {
-  if (p.engineer_id || p.engineer_name) return p;
-  const o = readEngineerOverrides()[p.id];
-  if (!o) return p;
-  return { ...p, engineer_id: o.id, engineer_name: o.name };
+/** Применяет состояние договора: сначала локально, затем на сервер (если поля есть). */
+async function applyLifecycle(id: string, patch: Partial<LifecyclePatch> & Partial<MonthlyProject>): Promise<void> {
+  const { lifecycle_state, suspended_at, suspend_reason, terminated_at, termination_date, termination_reason } = patch;
+  writeLifecycleOverlay(
+    id,
+    lifecycle_state === 'active'
+      ? { lifecycle_state: 'active' }
+      : { lifecycle_state, suspended_at, suspend_reason, terminated_at, termination_date, termination_reason },
+  );
+  const existing = cache.find((p) => p.id === id);
+  if (existing) {
+    upsert({ ...existing, ...patch });
+    notify();
+  }
+  try {
+    await monthlyApi.update(id, patch);
+  } catch (e) {
+    console.warn('[monthly] lifecycle update not persisted on server (миграция не применена?)', e);
+  }
+}
+
+// ─── Журнал событий (переиспользуем project_timeline со смещением id) ────
+/** Смещение id, чтобы ТО-договоры не пересекались с обычными проектами. */
+export const MONTHLY_ID_OFFSET = 9_000_000;
+
+export const monthlyTimelineId = (id: string) => MONTHLY_ID_OFFSET + Number(id);
+
+export interface MonthlyEvent {
+  id: string;
+  action: string;
+  user_name: string;
+  timestamp: string;
+  from_column?: string;
+  to_column?: string;
+}
+
+/** Локальный фолбэк журнала: используется, если backend-таймлайн недоступен. */
+const MONTHLY_EVENTS_LS = 'monthly-events-fallback';
+
+function readLocalEvents(): Record<string, MonthlyEvent[]> {
+  try {
+    return JSON.parse(localStorage.getItem(MONTHLY_EVENTS_LS) || '{}') as Record<string, MonthlyEvent[]>;
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalEvent(projectId: string, e: MonthlyEvent): void {
+  try {
+    const all = readLocalEvents();
+    all[projectId] = [e, ...(all[projectId] ?? [])].slice(0, 200);
+    localStorage.setItem(MONTHLY_EVENTS_LS, JSON.stringify(all));
+  } catch {
+    /* storage unavailable — журнал просто не сохранится локально */
+  }
+}
+
+/** Пишет событие в историю договора ТО. Ошибки не мешают основному действию. */
+export async function logMonthlyEvent(
+  projectId: string,
+  action: string,
+  userName?: string,
+  columns?: { from?: string; to?: string },
+): Promise<void> {
+  const local: MonthlyEvent = {
+    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    action,
+    user_name: userName || 'Система',
+    timestamp: new Date().toISOString(),
+    from_column: columns?.from,
+    to_column: columns?.to,
+  };
+  try {
+    await http.post('/project-timeline', {
+      project_id: monthlyTimelineId(projectId),
+      action,
+      user_name: userName || 'Система',
+      from_column: columns?.from,
+      to_column: columns?.to,
+    });
+  } catch (e) {
+    console.warn('[monthly] timeline log failed, using local fallback', e);
+    writeLocalEvent(projectId, local);
+  }
+}
+
+/** История событий договора ТО (новые сверху). */
+export async function getMonthlyEvents(projectId: string): Promise<MonthlyEvent[]> {
+  const local = readLocalEvents()[projectId] ?? [];
+  let server: MonthlyEvent[] = [];
+  try {
+    const rows = await http.get<Array<Record<string, unknown>>>('/project-timeline', {
+      project_id: monthlyTimelineId(projectId),
+    });
+    server = rows.map((t) => ({
+      id: String(t.id),
+      action: String(t.action ?? ''),
+      user_name: String(t.user_name ?? ''),
+      timestamp: String(t.created_at ?? t.timestamp ?? ''),
+      from_column: (t.from_column as string) ?? undefined,
+      to_column: (t.to_column as string) ?? undefined,
+    }));
+  } catch (e) {
+    console.warn('[monthly] timeline load failed', e);
+  }
+  return [...server, ...local].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
 }
 
 // ─── Frontend → Server payloads ─────────────────────────────────────────
@@ -250,9 +414,12 @@ function toServerPayload(patch: Partial<MonthlyProject>): Record<string, unknown
     'title', 'client_name', 'client_inn', 'client_bik', 'client_account',
     'client_email', 'client_phone', 'services', 'is_channel_only',
     'no_channels_provided', 'contract_start_date', 'contract_end_date',
-    'billing_day', 'monthly_amount', 'payment_deadline_days',
+    'billing_day', 'monthly_amount', 'billing_period', 'tariff_history',
+    'payment_deadline_days',
     'payment_status', 'status', 'force_majeure', 'renewal_notified',
     'engineer_id', 'engineer_name',
+    'lifecycle_state', 'suspended_at', 'suspend_reason',
+    'terminated_at', 'termination_date', 'termination_reason',
     'primary_survey', 'questionnaire_data', 'sites', 'cp', 'notes',
     'request_number',
   ];
@@ -314,6 +481,51 @@ export function getNextBillingDate(p: MonthlyProject, now: Date = new Date()): D
   const ny = m === 12 ? y + 1 : y;
   const dimNext = new Date(ny, nm, 0).getDate();
   return new Date(ny, nm - 1, Math.min(p.billing_day || 30, dimNext));
+}
+
+
+// ─── Тариф и периодичность (Очередь B) ──────────────────────────────────
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Тариф, действовавший на указанную дату. Без истории — текущий monthly_amount. */
+export function getTariffAt(p: MonthlyProject, date: string | Date = new Date()): number {
+  const day = typeof date === 'string' ? date.slice(0, 10) : ymd(date);
+  const history = (p.tariff_history ?? []).filter((t) => t.effective_from);
+  if (history.length === 0) return p.monthly_amount || 0;
+  const sorted = [...history].sort((a, b) => a.effective_from.localeCompare(b.effective_from));
+  const applicable = sorted.filter((t) => t.effective_from <= day);
+  const chosen = applicable.length > 0 ? applicable[applicable.length - 1] : sorted[0];
+  return Number(chosen.amount) || 0;
+}
+
+/** Действующий сейчас тариф + дата, с которой он применяется. */
+export function getCurrentTariff(p: MonthlyProject): { amount: number; since?: string } {
+  const history = [...(p.tariff_history ?? [])]
+    .filter((t) => t.effective_from)
+    .sort((a, b) => a.effective_from.localeCompare(b.effective_from));
+  const today = ymd(new Date());
+  const applicable = history.filter((t) => t.effective_from <= today);
+  const current = applicable[applicable.length - 1];
+  if (current) return { amount: Number(current.amount) || 0, since: current.effective_from };
+  return { amount: p.monthly_amount || 0, since: p.contract_start_date || undefined };
+}
+
+/** Число месяцев в одном цикле выставления. */
+export function getPeriodMonths(p: MonthlyProject): number {
+  return MONTHLY_BILLING_PERIOD_MONTHS[p.billing_period ?? 'month'] ?? 1;
+}
+
+/** Сумма доп. работ цикла (только позиции, включённые в УПД). */
+export function getExtrasTotal(c?: MonthlyServiceCycle, onlyUpd = true): number {
+  return (c?.extras ?? [])
+    .filter((e) => (onlyUpd ? e.in_upd : true))
+    .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+}
+
+/** Итог к оплате за цикл: абонплата + доп. работы в УПД. */
+export function getCycleTotal(c?: MonthlyServiceCycle): number {
+  if (!c) return 0;
+  return (Number(c.amount) || 0) + getExtrasTotal(c);
 }
 
 // ─── HTTP wrapper helpers ───────────────────────────────────────────────
@@ -403,6 +615,43 @@ export const monthlyApi = {
 
   refresh: refreshMonthly,
 
+  /** Приостановить обслуживание (за неоплату или по заявлению заказчика). */
+  async suspend(id: string, reason: string, userName?: string): Promise<void> {
+    await applyLifecycle(id, {
+      lifecycle_state: 'suspended',
+      suspended_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+      suspend_reason: reason,
+    });
+    await logMonthlyEvent(id, `Обслуживание приостановлено: ${reason}`, userName);
+  },
+
+  /** Возобновить обслуживание после приостановки. */
+  async resume(id: string, userName?: string): Promise<void> {
+    await applyLifecycle(id, {
+      lifecycle_state: 'active',
+      suspended_at: undefined,
+      suspend_reason: undefined,
+    });
+    await logMonthlyEvent(id, 'Обслуживание возобновлено', userName);
+  },
+
+  /** Досрочное расторжение договора ТО. */
+  async terminate(id: string, reason: string, date: string, userName?: string): Promise<void> {
+    await applyLifecycle(id, {
+      lifecycle_state: 'terminated',
+      terminated_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+      termination_date: date,
+      termination_reason: reason,
+      status: 'completed',
+    });
+    await logMonthlyEvent(id, `Договор расторгнут (${date}): ${reason}`, userName);
+  },
+
+
+  /** Запись в журнал событий договора ТО. */
+  log: logMonthlyEvent,
+
+
   async create(input: Partial<MonthlyProject>): Promise<MonthlyProject> {
     const payload = toServerPayload({ status: 'cp', ...input });
     let sp: ServerProject;
@@ -425,9 +674,6 @@ export const monthlyApi = {
   },
 
   async update(id: string, patch: Partial<MonthlyProject>): Promise<MonthlyProject | undefined> {
-    if (patch.engineer_id !== undefined || patch.engineer_name !== undefined) {
-      writeEngineerOverride(id, { id: patch.engineer_id, name: patch.engineer_name });
-    }
     // Optimistic local update for most fields (except cycles/documents, which
     // are managed by dedicated endpoints).
     const existing = cache.find((p) => p.id === id);
@@ -544,6 +790,108 @@ export const monthlyApi = {
     await refreshOne(projectId);
   },
 
+
+  /** Изменение тарифа с датой вступления в силу — пишет историю и лог событий. */
+  async changeTariff(
+    id: string,
+    entry: { amount: number; effective_from: string; reason?: MonthlyTariffEntry['reason']; comment?: string },
+    userName?: string,
+  ): Promise<void> {
+    const p = cache.find((x) => x.id === id);
+    if (!p) return;
+    const history: MonthlyTariffEntry[] = [...(p.tariff_history ?? [])];
+    // Первая запись фиксирует изначальный тариф, чтобы прошлые циклы не переоценились.
+    if (history.length === 0 && (p.monthly_amount || 0) > 0) {
+      history.push({
+        id: `t-${Date.now()}-0`,
+        amount: p.monthly_amount,
+        effective_from: (p.contract_start_date || p.created_at || '').slice(0, 10) || entry.effective_from,
+        reason: 'other',
+        comment: 'Изначальный тариф по договору',
+        created_at: new Date().toISOString(),
+      });
+    }
+    history.push({
+      id: `t-${Date.now()}`,
+      amount: Number(entry.amount) || 0,
+      effective_from: entry.effective_from,
+      reason: entry.reason,
+      comment: entry.comment,
+      author: userName,
+      created_at: new Date().toISOString(),
+    });
+    history.sort((a, b) => a.effective_from.localeCompare(b.effective_from));
+    // monthly_amount держим равным последнему действующему тарифу.
+    const today = new Date().toISOString().slice(0, 10);
+    const active = history.filter((t) => t.effective_from <= today);
+    const current = active[active.length - 1] ?? history[0];
+    await this.update(id, { tariff_history: history, monthly_amount: current.amount });
+    await logMonthlyEvent(
+      id,
+      `Тариф изменён на ${new Intl.NumberFormat('ru-RU').format(entry.amount)} ₽/мес с ${entry.effective_from}`
+        + (entry.comment ? ` — ${entry.comment}` : ''),
+      userName,
+    );
+  },
+
+  /** Периодичность выставления счетов. */
+  async setBillingPeriod(id: string, period: MonthlyBillingPeriod, userName?: string): Promise<void> {
+    await this.update(id, { billing_period: period });
+    await logMonthlyEvent(id, 'Периодичность выставления: месяц', userName);
+  },
+
+  /** Добавить доп. работу в цикл. */
+  async addCycleExtra(
+    projectId: string,
+    cycleId: string,
+    extra: { description: string; amount: number; in_upd?: boolean },
+    userName?: string,
+  ): Promise<void> {
+    const p = cache.find((x) => x.id === projectId);
+    const cycle = p?.cycles.find((c) => c.id === cycleId);
+    if (!p || !cycle) return;
+    const row: MonthlyCycleExtra = {
+      id: `e-${Date.now()}`,
+      description: extra.description,
+      amount: Number(extra.amount) || 0,
+      in_upd: extra.in_upd !== false,
+      created_at: new Date().toISOString(),
+      author: userName,
+    };
+    await this.saveCycleExtras(projectId, cycleId, [...(cycle.extras ?? []), row]);
+    await logMonthlyEvent(
+      projectId,
+      `Добавлены доп. работы за период ${cycle.period_month}.${cycle.period_year}: ${row.description} — ${new Intl.NumberFormat('ru-RU').format(row.amount)} ₽`,
+      userName,
+    );
+  },
+
+  /** Удалить доп. работу из цикла. */
+  async removeCycleExtra(projectId: string, cycleId: string, extraId: string, userName?: string): Promise<void> {
+    const p = cache.find((x) => x.id === projectId);
+    const cycle = p?.cycles.find((c) => c.id === cycleId);
+    if (!p || !cycle) return;
+    const removed = (cycle.extras ?? []).find((e) => e.id === extraId);
+    await this.saveCycleExtras(projectId, cycleId, (cycle.extras ?? []).filter((e) => e.id !== extraId));
+    if (removed) {
+      await logMonthlyEvent(projectId, `Удалены доп. работы: ${removed.description}`, userName);
+    }
+  },
+
+  /** Сохранить список доп. работ цикла (optimistic + PUT). */
+  async saveCycleExtras(projectId: string, cycleId: string, extras: MonthlyCycleExtra[]): Promise<void> {
+    const p = cache.find((x) => x.id === projectId);
+    if (p) {
+      upsert({ ...p, cycles: p.cycles.map((c) => (c.id === cycleId ? { ...c, extras } : c)) });
+      notify();
+    }
+    try {
+      await http.put(`/monthly-service-cycle/${cycleId}`, { extras });
+    } catch (e) {
+      console.warn('[monthly] saveCycleExtras failed', e);
+    }
+    await refreshOne(projectId);
+  },
 
   async markPaid(projectId: string, cycleId: string): Promise<void> {
     await http.post(`/monthly-service-cycle/${cycleId}/mark-paid`);

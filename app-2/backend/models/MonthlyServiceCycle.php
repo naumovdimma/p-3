@@ -20,14 +20,18 @@ class MonthlyServiceCycle extends ActiveRecord
             ['billing_date', 'date', 'format' => 'php:Y-m-d'],
             [['docs_generated', 'paid', 'is_first'], 'boolean'],
             ['survey', 'safe'],
+            ['extras', 'safe'],
+            ['period_months', 'integer'],
             ['paid_at', 'safe'],
         ];
     }
 
     public function beforeSave($insert): bool
     {
-        if (is_array($this->survey)) {
-            $this->survey = json_encode($this->survey, JSON_UNESCAPED_UNICODE);
+        foreach (['survey', 'extras'] as $f) {
+            if (is_array($this->$f)) {
+                $this->$f = json_encode($this->$f, JSON_UNESCAPED_UNICODE);
+            }
         }
         return parent::beforeSave($insert);
     }
@@ -35,10 +39,12 @@ class MonthlyServiceCycle extends ActiveRecord
     public function afterFind(): void
     {
         parent::afterFind();
-        if (is_string($this->survey) && $this->survey !== '') {
-            $decoded = json_decode($this->survey, true);
-            if (is_array($decoded)) {
-                $this->survey = $decoded;
+        foreach (['survey', 'extras'] as $f) {
+            if (is_string($this->$f) && $this->$f !== '') {
+                $decoded = json_decode($this->$f, true);
+                if (is_array($decoded)) {
+                    $this->$f = $decoded;
+                }
             }
         }
     }

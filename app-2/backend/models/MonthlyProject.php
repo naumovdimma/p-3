@@ -7,7 +7,7 @@ use yii\db\ActiveQuery;
 
 class MonthlyProject extends ActiveRecord
 {
-    private const JSON_FIELDS = ['services', 'primary_survey', 'questionnaire_data', 'sites', 'cp'];
+    private const JSON_FIELDS = ['services', 'primary_survey', 'questionnaire_data', 'sites', 'cp', 'tariff_history'];
 
     public static function tableName(): string
     {
@@ -33,8 +33,13 @@ class MonthlyProject extends ActiveRecord
             [['contract_start_date', 'contract_end_date'], 'date', 'format' => 'php:Y-m-d'],
             ['payment_status', 'in', 'range' => ['paid', 'unpaid', 'overdue']],
             ['status', 'in', 'range' => ['cp', 'contract_draft', 'draft', 'work_start', 'setup', 'first_month', 'recurring', 'payment', 'completed']],
-            [['services', 'primary_survey', 'questionnaire_data', 'sites', 'cp'], 'safe'],
+            [['services', 'primary_survey', 'questionnaire_data', 'sites', 'cp', 'tariff_history'], 'safe'],
+            ['billing_period', 'in', 'range' => ['month', 'quarter', 'year']],
             ['notes', 'string'],
+            ['lifecycle_state', 'in', 'range' => ['active', 'suspended', 'terminated']],
+            [['suspend_reason', 'termination_reason'], 'string', 'max' => 500],
+            ['termination_date', 'date', 'format' => 'php:Y-m-d'],
+            [['suspended_at', 'terminated_at'], 'safe'],
         ];
     }
 
@@ -133,6 +138,39 @@ class MonthlyProject extends ActiveRecord
             $candidate = $prefix . str_pad((string) $max, 4, '0', STR_PAD_LEFT);
         } while (isset($existing[$candidate]));
         return $candidate;
+    }
+
+    /** Сколько месяцев покрывает один цикл выставления. */
+    public function periodMonths(): int
+    {
+        return match ((string) $this->billing_period) {
+            'quarter' => 3,
+            'year' => 12,
+            default => 1,
+        };
+    }
+
+    /**
+     * Тариф, действовавший на указанную дату (Y-m-d).
+     * Берём последнюю запись истории с effective_from <= даты, иначе monthly_amount.
+     */
+    public function tariffAt(string $date): float
+    {
+        $history = $this->tariff_history;
+        if (is_string($history) && $history !== '') {
+            $history = json_decode($history, true);
+        }
+        if (!is_array($history) || $history === []) {
+            return (float) $this->monthly_amount;
+        }
+        $rows = array_filter($history, fn($r) => is_array($r) && !empty($r['effective_from']) && $r['effective_from'] <= $date);
+        if ($rows === []) {
+            // Дата раньше первой записи — берём самую раннюю ставку.
+            usort($history, fn($a, $b) => strcmp((string) ($a['effective_from'] ?? ''), (string) ($b['effective_from'] ?? '')));
+            return (float) ($history[0]['amount'] ?? $this->monthly_amount);
+        }
+        usort($rows, fn($a, $b) => strcmp((string) $a['effective_from'], (string) $b['effective_from']));
+        return (float) (end($rows)['amount'] ?? $this->monthly_amount);
     }
 
     public function getAddresses(): ActiveQuery

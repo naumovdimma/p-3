@@ -11,25 +11,32 @@ interface Props {
   project: Project;
 }
 
+/** Обобщённая привязка сущности (проект / договор ТО) к паспортам объектов. */
+export interface ObjectLinkage {
+  objectIds?: (string | number | null | undefined)[];
+  addresses?: (string | undefined)[];
+  clientInn?: string;
+}
+
 function norm(v?: string) {
   return (v || '').trim().toLowerCase();
 }
 
-function matchObjects(project: Project, all: ObjectPassport[]): ObjectPassport[] {
+function matchLinkage(link: ObjectLinkage, all: ObjectPassport[]): ObjectPassport[] {
   const ids = new Set<string>();
-  if (project.object_id) ids.add(String(project.object_id));
-  (project.sites || []).forEach(s => { if (s.object_id) ids.add(String(s.object_id)); });
+  (link.objectIds || []).forEach(id => { if (id) ids.add(String(id)); });
 
   const byId = all.filter(o => ids.has(String(o.id)));
   if (byId.length > 0) return byId;
 
-  const addresses = new Set<string>([norm(project.address), ...(project.sites || []).map(s => norm(s.address))].filter(Boolean));
-  const inn = norm(project.client_inn);
+  const addresses = new Set<string>((link.addresses || []).map(norm).filter(Boolean));
+  const inn = norm(link.clientInn);
   return all.filter(o =>
     (addresses.size > 0 && addresses.has(norm(o.address))) ||
     (!!inn && norm(o.client_inn) === inn)
   );
 }
+
 
 function PassportRow({ object }: { object: ObjectPassport }) {
   const net = object.network_details;
@@ -84,7 +91,8 @@ function PassportRow({ object }: { object: ObjectPassport }) {
   );
 }
 
-export function ProjectObjectPassportCard({ project }: Props) {
+/** Карточка привязанных паспортов объекта — работает и для проектов, и для договоров ТО. */
+export function ObjectPassportLinkCard({ link, emptyHint }: { link: ObjectLinkage; emptyHint?: string }) {
   const [objects, setObjects] = useState<ObjectPassport[]>(() => objectsApi.list());
 
   useEffect(() => {
@@ -92,7 +100,7 @@ export function ProjectObjectPassportCard({ project }: Props) {
     return subscribeObjects(() => setObjects([...objectsApi.list()]));
   }, []);
 
-  const linked = useMemo(() => matchObjects(project, objects), [project, objects]);
+  const linked = useMemo(() => matchLinkage(link, objects), [link, objects]);
 
   return (
     <div className="rounded-xl border border-border bg-card p-4">
@@ -105,7 +113,7 @@ export function ProjectObjectPassportCard({ project }: Props) {
       </div>
 
       {linked.length === 0 ? (
-        <p className="typo-descriptor">Объект не привязан. Укажите объект в адресах проекта.</p>
+        <p className="typo-descriptor">{emptyHint || 'Объект не привязан. Укажите объект в адресах проекта.'}</p>
       ) : (
         <div className="space-y-2">
           {linked.map(o => <PassportRow key={o.id} object={o} />)}
@@ -114,3 +122,14 @@ export function ProjectObjectPassportCard({ project }: Props) {
     </div>
   );
 }
+
+export function ProjectObjectPassportCard({ project }: Props) {
+  const link = useMemo<ObjectLinkage>(() => ({
+    objectIds: [project.object_id, ...(project.sites || []).map(s => s.object_id)],
+    addresses: [project.address, ...(project.sites || []).map(s => s.address)],
+    clientInn: project.client_inn,
+  }), [project]);
+
+  return <ObjectPassportLinkCard link={link} />;
+}
+

@@ -1,6 +1,6 @@
-import { Project, KanbanColumn } from '@/types/project';
+import { Project, KanbanColumn, PNR_CHECKLIST_DEFAULT } from '@/types/project';
 import { getColumnIndex } from '@/types/kanban-guards';
-import { taskPatternsApi } from '@/services/task-patterns';
+import { taskPatternsApi, applyBuiltinPatternSettings } from '@/services/task-patterns';
 
 export type TaskStatus = 'todo' | 'in_progress' | 'done';
 export type TaskCompletionType = 'auto' | 'manual';
@@ -28,6 +28,8 @@ export interface ProjectTask {
   title: string;
   description?: string;
   assignee_role: string;
+  /** Конкретный сотрудник-исполнитель (если выбран при постановке) */
+  assignee_name?: string;
   status: TaskStatus;
   blocking: boolean;
   stage: KanbanColumn;
@@ -48,6 +50,10 @@ export interface ProjectTask {
   attachments?: TaskAttachment[];
   /** Deadline for the task */
   deadline?: string;
+  /** Договор ТО: файлы задачи попадают в слот карточки «Ежемесячные услуги» */
+  monthly_project_id?: string;
+  monthly_cycle_id?: string;
+  monthly_doc_type?: string;
 }
 
 const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
@@ -65,40 +71,9 @@ function inferPriority(project: Project): TaskPriority {
   return 'low';
 }
 
-export function generateStageTasks(project: Project): ProjectTask[] {
-  // ── If user defined patterns for this stage in References, fully replace built-in tasks ──
-  const stagePatterns = taskPatternsApi.getCachedByStage(project.column);
-  if (stagePatterns.length > 0) {
-    const now = new Date().toISOString();
-    return stagePatterns
-      .slice()
-      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-      .map<ProjectTask>(p => {
-        let deadline: string | undefined;
-        if (p.days_offset != null) {
-          const d = new Date();
-          d.setDate(d.getDate() + p.days_offset);
-          deadline = d.toISOString().slice(0, 10);
-        }
-        return {
-          id: `pattern-${p.id}`,
-          project_id: project.id,
-          project_title: project.title,
-          title: p.title,
-          description: p.description || undefined,
-          assignee_role: p.assignee_role,
-          status: 'todo',
-          blocking: !!p.blocking,
-          stage: p.stage,
-          created_at: now,
-          completion_type: p.completion_type,
-          source: 'auto',
-          priority: p.priority,
-          subtasks: [],
-          deadline,
-        };
-      });
-  }
+/** Задачи, зашитые в коде (их настройки редактируются в Справочнике) */
+function buildBuiltinStageTasks(project: Project): ProjectTask[] {
+
 
   const tasks: ProjectTask[] = [];
   const now = new Date().toISOString();
@@ -212,6 +187,72 @@ export function generateStageTasks(project: Project): ProjectTask[] {
       });
     }
 
+    // ── Банковская гарантия: воронка статусов рождает задачи ──
+    if (sales.bg_required) {
+      const bgStatus = sales.bg_status || 'none';
+      const bgBase = { ...base, blocking: true, stage: 'supply' as KanbanColumn };
+
+      if (bgStatus === 'none') {
+        tasks.push({
+          ...bgBase, id: 'at4bg1', title: 'Запросить банковскую гарантию', assignee_role: 'Бухгалтер',
+          description: 'Сформировать заявку на выдачу БГ и направить в банк. Комплект: карточка предприятия, отчётность, проект контракта.',
+          status: 'todo', completion_type: 'manual',
+        });
+      } else if (bgStatus === 'requested') {
+        tasks.push({
+          ...bgBase, id: 'at4bg2', title: 'Проверить готовность БГ в банке', assignee_role: 'Бухгалтер',
+          description: 'Уточнить статус заявки в банке, при задержке — эскалировать директору.',
+          status: 'todo', completion_type: 'manual',
+        });
+      } else if (bgStatus === 'rejected') {
+        tasks.push({
+          ...bgBase, id: 'at4bg3', title: 'Банк отказал в БГ — подобрать другой банк', assignee_role: 'Директор',
+          description: 'Отказ банка ставит под угрозу подписание контракта. Срочно проработать альтернативный банк или внести обеспечение деньгами.',
+          status: 'todo', completion_type: 'manual', priority: 'high',
+        });
+      } else if (bgStatus === 'received') {
+        tasks.push({
+          ...bgBase, id: 'at4bg4', title: 'Загрузить скан банковской гарантии', assignee_role: 'Бухгалтер',
+          status: sales.bg_file_uploaded ? 'done' : 'todo', completion_type: 'auto',
+          requires_attachment: true, attachment_label: 'Банковская гарантия',
+          attachment_hint: 'Загрузите БГ, выданную банком (PDF с ЭЦП или скан). Проверьте, что гарантия зарегистрирована в реестре БГ на zakupki.gov.ru.',
+        });
+        tasks.push({
+          ...bgBase, id: 'at4bg5', title: 'Приложить БГ к контракту и направить заказчику', assignee_role: 'Тендерный специалист',
+          status: 'todo', completion_type: 'manual', blocking: false,
+        });
+      } else if (bgStatus === 'expired') {
+        tasks.push({
+          ...bgBase, id: 'at4bg6', title: 'Продлить банковскую гарантию', assignee_role: 'Бухгалтер',
+          description: 'Срок действия БГ истёк — требуется продление или новая гарантия.',
+          status: 'todo', completion_type: 'manual', priority: 'high',
+        });
+      }
+
+      // Напоминание о продлении за 30 дней до истечения
+      if (sales.bg_valid_until && bgStatus === 'received') {
+        const left = Math.ceil((new Date(sales.bg_valid_until).getTime() - Date.now()) / 86_400_000);
+        if (left <= 30 && left >= 0) {
+          tasks.push({
+            ...base, id: 'at4bg7', title: `Продлить БГ или закрыть — осталось ${left} дн.`, assignee_role: 'Бухгалтер',
+            status: 'todo', blocking: false, stage: 'supply', completion_type: 'manual',
+            priority: 'high',
+            deadline: sales.bg_valid_until,
+          });
+        }
+      }
+    }
+
+    // Возврат обеспечения заявки после торгов
+    if (sales.tender_bid_security && sales.tender_result && sales.tender_result !== 'pending') {
+      tasks.push({
+        ...base, id: 'at4bg8', title: 'Вернуть обеспечение заявки', assignee_role: 'Бухгалтер',
+        description: 'Торги завершены — проконтролировать возврат обеспечения заявки со специального счёта.',
+        status: sales.tender_bid_security_returned ? 'done' : 'todo', blocking: false, stage: 'supply', completion_type: 'auto',
+      });
+    }
+
+
     tasks.push({
       ...base, id: 'at4g', title: 'Указать документы для следующего этапа', assignee_role: 'Менеджер',
       status: (sales.required_next_stage_docs || []).length > 0 ? 'done' : 'todo', blocking: false, stage: 'supply', completion_type: 'auto',
@@ -253,7 +294,20 @@ export function generateStageTasks(project: Project): ProjectTask[] {
         attachment_hint: 'Загрузите документы производства согласно списку из предыдущего этапа: проектная документация, спецификации оборудования, лицензии подрядчика, допуски СРО.',
       });
     }
+
+    // ── Пусконаладочные работы (ПНР): каждый пункт чек-листа = задача инженеру ПНР ──
+    const pnrList = (prod.pnr_checklist && prod.pnr_checklist.length > 0)
+      ? prod.pnr_checklist
+      : PNR_CHECKLIST_DEFAULT;
+    pnrList.forEach(item => {
+      tasks.push({
+        ...base, id: `at5-${item.id}`, title: `ПНР: ${item.label}`, assignee_role: 'Инженер ПНР',
+        description: item.note || 'Пусконаладочные работы на объекте',
+        status: item.done ? 'done' : 'todo', blocking: false, stage: 'installation', completion_type: 'auto',
+      });
+    });
   }
+
 
   if (project.column === 'mounting') {
     tasks.push({
@@ -414,9 +468,44 @@ export function generateStageTasks(project: Project): ProjectTask[] {
 
 
 
+  return tasks;
+}
+
+export function generateStageTasks(project: Project): ProjectTask[] {
+  // 1. Задачи из кода + применённые настройки из Справочника (Паттерны задач проектов)
+  const builtin = applyBuiltinPatternSettings(buildBuiltinStageTasks(project), project.column);
+
+  // 2. Дополнительные пользовательские паттерны этапа
+  const now = new Date().toISOString();
+  const custom = taskPatternsApi.getCustomByStage(project.column).map<ProjectTask>(p => {
+    let deadline: string | undefined;
+    if (p.days_offset != null) {
+      const d = new Date();
+      d.setDate(d.getDate() + p.days_offset);
+      deadline = d.toISOString().slice(0, 10);
+    }
+    return {
+      id: `pattern-${p.id}`,
+      project_id: project.id,
+      project_title: project.title,
+      title: p.title,
+      description: p.description || undefined,
+      assignee_role: p.assignee_role,
+      status: 'todo',
+      blocking: !!p.blocking,
+      stage: project.column,
+      created_at: now,
+      completion_type: p.completion_type,
+      source: 'auto',
+      priority: p.priority,
+      subtasks: [],
+      deadline,
+    };
+  });
+
   // Prefix task IDs with project ID — guarantees stable, unique keys across screens
   // so that task_status_overrides сохранённые в /tasks применяются и в карточке проекта.
-  return tasks.map(t => ({ ...t, id: `${project.id}-${t.id}` }));
+  return [...builtin, ...custom].map(t => ({ ...t, id: `${project.id}-${t.id}` }));
 }
 
 /** Generate tasks from ALL projects at once (for /tasks screen) */

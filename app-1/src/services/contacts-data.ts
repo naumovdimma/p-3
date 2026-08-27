@@ -32,7 +32,7 @@ export async function searchContacts(query: string): Promise<ContactSuggestion[]
         inn: c.inn || c.client_inn || undefined,
         bik: c.bik || c.client_bik || undefined,
         account: c.account || c.client_account || undefined,
-        source: (c.source || 'contact') as ContactSuggestion['source'],
+        source: (['lead', 'project', 'contact'].includes(c.source) ? c.source : 'lead') as ContactSuggestion['source'],
       }));
     } catch (e) {
       console.warn('[searchContacts] Backend error, falling back to local', e);

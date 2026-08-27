@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,11 +22,15 @@ import {
   Trash2,
   Wallet,
   ArrowRight,
+  ArrowLeft,
+  FileSignature,
   Upload,
   Loader2,
   Download,
   ExternalLink,
   HardHat,
+  Plus,
+  CalendarDays,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getTaskStatusOverrides, saveTaskStatusOverride } from '@/services/task-status-overrides';
@@ -44,13 +49,27 @@ import type {
   MonthlyCPVersion,
   MonthlyCPOutcomeEntry,
 } from '@/types/monthly-project';
-import { MONTHLY_COLUMNS } from '@/types/monthly-project';
+import { MONTHLY_COLUMNS, MONTHLY_LIFECYCLE_LABELS } from '@/types/monthly-project';
+import { MonthlyLifecycleCard } from '@/components/monthly/MonthlyLifecycleCard';
+import { MonthlyHistoryTab } from '@/components/monthly/MonthlyHistoryTab';
+import { useAuth } from '@/contexts/AuthContext';
 import { EngineerShortSurveyModal, EngineerFullSurveyModal } from './EngineerSurveyModals';
 import { useRole } from '@/contexts/RoleContext';
 import { ProjectComments } from '@/components/project/ProjectComments';
+import { ObjectPassportLinkCard } from '@/components/project/ProjectObjectPassportCard';
 import { BillingDaySelect, formatBillingDay } from '@/components/monthly/BillingDaySelect';
 import { MonthlyCPModal } from '@/components/monthly/MonthlyCPModal';
 import { MonthlyCycleTab } from '@/components/monthly/MonthlyCycleTab';
+import { MonthlyTariffCard } from '@/components/monthly/MonthlyTariffCard';
+import { ContractModal } from '@/components/documents/ContractModal';
+import { buildStageTasks, ROLE, type StageTask, type ManualCtl } from '@/services/monthly-tasks';
+import { TaskCreateDialog } from '@/components/tasks/TaskCreateDialog';
+import {
+  monthlyManualTasksApi,
+  subscribeMonthlyManualTasks,
+  MONTHLY_PRIORITY_LABEL,
+  type MonthlyManualTask,
+} from '@/services/monthly-manual-tasks';
 
 
 
@@ -91,249 +110,14 @@ const NEXT_STATUS: Partial<Record<MonthlyServiceStatus, MonthlyServiceStatus>> =
   payment: 'recurring',
 };
 
-interface StageTask {
-  id: string;
-  title: string;
-  done: boolean;
-  assignee: string;
-  hint?: string;
-  toggleable?: boolean;
-  onToggle?: () => void;
-}
+/** Возврат карточки на предыдущий этап (например, договор нужно переделать). */
+const PREV_STATUS: Partial<Record<MonthlyServiceStatus, MonthlyServiceStatus>> = {
+  contract_draft: 'cp',
+  draft: 'contract_draft',
+  work_start: 'draft',
+};
 
-/** Роли-исполнители (из регламента отделов) */
-const ROLE = {
-  manager: 'Менеджер',
-  adminHead: 'Нач. админ. отдела',
-  techHead: 'Нач. тех. отдела',
-  engineer: 'Инженер',
-  accountant: 'Пом. бухгалтера',
-  system: 'Система',
-} as const;
 
-interface ManualCtl {
-  isDone: (key: string) => boolean;
-  toggle: (key: string) => void;
-  canEdit: boolean;
-}
-
-function buildStageTasks(p: MonthlyProject, canManage: boolean, m: ManualCtl): StageTask[] {
-  const lastCycle = p.cycles[p.cycles.length - 1];
-  /** Ручная задача-чеклист (нет автоматического источника истины) */
-  const manual = (id: string, title: string, assignee: string, hint?: string): StageTask => ({
-    id,
-    title,
-    assignee,
-    hint,
-    done: m.isDone(id),
-    toggleable: m.canEdit,
-    onToggle: () => m.toggle(id),
-  });
-
-  switch (p.status) {
-    case 'cp':
-      return [
-        {
-          id: 'cp-build',
-          title: 'Подготовить КП на ежемесячные услуги',
-          done: !!p.cp?.generated_at || p.documents.some((d) => d.type === 'cp'),
-          assignee: ROLE.manager,
-        },
-        manual('cp-path', 'Определить путь: прямой договор / аукцион', ROLE.manager),
-        {
-          id: 'cp-approve',
-          title: 'Согласовать КП с заказчиком',
-          done: p.cp?.outcome === 'approved',
-          assignee: ROLE.manager,
-          hint: p.cp?.outcome && p.cp.outcome !== 'approved'
-            ? `Текущий итог: ${CP_OUTCOME_LABELS[p.cp.outcome]}`
-            : 'Зафиксируйте итог согласования ниже',
-        },
-
-      ];
-    case 'contract_draft':
-      return [
-        manual('ct-draft', 'Подготовить проект договора по согласованному КП', ROLE.manager),
-        {
-          id: 'ct-requisites',
-          title: 'Заполнить реквизиты заказчика (ИНН, БИК, счёт)',
-          done: !!p.client_inn && !!p.client_bik && !!p.client_account,
-          assignee: ROLE.manager,
-        },
-        manual('ct-agree', 'Согласование договора / подготовка аукциона', ROLE.adminHead),
-        manual('ct-auction', 'Аукцион: подача, игра, проверка контракта', ROLE.adminHead,
-          'Только для аукционного пути'),
-      ];
-    case 'draft':
-      return [
-        manual('sign-contract', 'Подписание контракта (ЭДО или бумага)', ROLE.adminHead),
-        {
-          id: 'sign-upload',
-          title: 'Загрузить подписанный договор',
-          done: p.documents.some((d) => d.type === 'contract'),
-          assignee: ROLE.manager,
-        },
-        {
-          id: 'sign-dates',
-          title: 'Зафиксировать срок действия договора',
-          done: !!p.contract_start_date && !!p.contract_end_date,
-          assignee: ROLE.manager,
-        },
-      ];
-    case 'work_start':
-      return [
-        {
-          id: 'ws-engineer',
-          title: 'Назначить ответственного инженера',
-          done: !!p.engineer_id,
-          assignee: ROLE.techHead,
-          hint: p.engineer_name ? `Назначен: ${p.engineer_name}` : 'Выберите инженера ниже',
-        },
-        manual('setup-ip', 'Внести IP в базу и подключить канал связи', ROLE.techHead,
-          p.no_channels_provided ? 'Каналы не предоставляем' : undefined),
-        manual('setup-to-base', 'Если ТО входит — внести объект в базу «Тех. обслуживание»', ROLE.techHead),
-        manual('setup-docs', 'Подготовить пакет документов по договору, распечатать журналы', ROLE.manager),
-        manual('setup-assign', 'Распределить адреса по объектам', ROLE.adminHead),
-        {
-          id: 'setup-addresses',
-          title: 'Добавить адреса объектов',
-          done: p.addresses.length > 0,
-          assignee: ROLE.manager,
-        },
-        manual('fm-journals', 'Забрать журналы, подписанные контракты и закрывающие в офисе', ROLE.engineer),
-        manual('fm-call', 'Позвонить безопаснику, познакомиться, согласовать дату выезда', ROLE.engineer),
-        {
-          id: 'primary-survey',
-          title: 'Выезд на объект: ТО, журнал, испытания (фото/видео)',
-          done: !!p.primary_survey?.filled_at,
-          assignee: ROLE.engineer,
-          hint: p.is_channel_only ? 'Только каналы — выезд не требуется' : undefined,
-        },
-        {
-          id: 'ws-survey-file',
-          title: 'Прикрепить анкету выезда (файл таблицы)',
-          done: p.documents.some((d) => d.type === 'survey_form'),
-          assignee: ROLE.engineer,
-          hint: 'Загрузите заполненную анкету в формате XLS/XLSX/CSV ниже',
-        },
-        {
-          id: 'first-cycle',
-          title: 'Открыть первый расчётный цикл',
-          done: !!lastCycle?.is_first,
-          assignee: ROLE.system,
-          hint: 'Создаётся автоматически по дню закрытия',
-        },
-        manual('fm-closing', 'Подготовить закрывающие документы', ROLE.manager),
-        {
-          id: 'first-docs',
-          title: 'Выставить счёт и акт за первый месяц',
-          done: !!lastCycle?.docs_generated,
-          assignee: ROLE.accountant,
-          toggleable: canManage && !!lastCycle && !lastCycle.docs_generated,
-          onToggle: () => {
-            if (!lastCycle) return;
-            monthlyApi.generateDocs(p.id, lastCycle.id);
-            toast.success('Акт и счёт сгенерированы');
-          },
-        },
-        {
-          id: 'first-paid',
-          title: 'Оплата первого месяца',
-          done: !!lastCycle?.paid,
-          assignee: ROLE.accountant,
-          toggleable: canManage && !!lastCycle && !lastCycle.paid,
-          onToggle: () => {
-            if (!lastCycle) return;
-            monthlyApi.markPaid(p.id, lastCycle.id);
-            toast.success('Отмечена оплата');
-          },
-        },
-      ];
-    case 'recurring': {
-      const cy = lastCycle ? `${String(lastCycle.period_month).padStart(2, '0')}.${lastCycle.period_year}` : '';
-      return [
-        {
-          id: 'cycle-open',
-          title: lastCycle ? `Цикл ${cy} открыт` : 'Цикл будет открыт по дню закрытия',
-          done: !!lastCycle,
-          assignee: ROLE.system,
-        },
-        manual(`rc-pickup-${cy}`, 'Забрать документы перед выездом (при ЭДО — электронно)', ROLE.engineer),
-        {
-          id: 'survey',
-          title: 'Выезд: ТО, заполнение журнала, испытания (фото журнала, видео)',
-          done: !!lastCycle?.survey?.submitted_at,
-          assignee: ROLE.engineer,
-          hint: p.is_channel_only ? 'Только каналы — ТО не требуется' : undefined,
-        },
-        manual(`rc-closing-${cy}`, 'Подготовить закрывающие документы', ROLE.manager),
-        {
-          id: 'docs',
-          title: 'Выставить счёт (последний день месяца или дата по договору)',
-          done: !!lastCycle?.docs_generated,
-          assignee: ROLE.accountant,
-          toggleable: canManage && !!lastCycle && !lastCycle.docs_generated,
-          onToggle: () => {
-            if (!lastCycle) return;
-            monthlyApi.generateDocs(p.id, lastCycle.id);
-            toast.success('Акт и счёт сгенерированы');
-          },
-        },
-        {
-          id: 'paid',
-          title: 'Отметить оплату',
-          done: !!lastCycle?.paid,
-          assignee: ROLE.accountant,
-          toggleable: canManage && !!lastCycle && !lastCycle.paid,
-          onToggle: () => {
-            if (!lastCycle) return;
-            monthlyApi.markPaid(p.id, lastCycle.id);
-            toast.success('Отмечена оплата');
-          },
-        },
-      ];
-    }
-    case 'payment': {
-      const cy = lastCycle ? `${String(lastCycle.period_month).padStart(2, '0')}.${lastCycle.period_year}` : '';
-      const tasks: StageTask[] = [
-        {
-          id: 'invoice',
-          title: 'Счёт и закрывающие направлены заказчику',
-          done: !!lastCycle?.docs_generated,
-          assignee: ROLE.accountant,
-        },
-        manual(`pm-check-${cy}`, 'Контроль получения счёта и закрывающих, проверка правильности', ROLE.manager),
-        {
-          id: 'paid',
-          title: 'Оплата поступила',
-          done: !!lastCycle?.paid,
-          assignee: ROLE.accountant,
-          toggleable: canManage && !!lastCycle && !lastCycle.paid,
-          onToggle: () => {
-            if (!lastCycle) return;
-            monthlyApi.markPaid(p.id, lastCycle.id);
-            toast.success('Отмечена оплата');
-          },
-        },
-      ];
-      if (p.payment_status === 'overdue') {
-        tasks.push({
-          id: 'warning-letter',
-          title: 'Просрочка: письмо с предупреждением об отключении',
-          done: p.documents.some((d) => d.type === 'warning_letter'),
-          assignee: ROLE.manager,
-          hint: 'Через 2 недели просрочки или по условиям договора',
-        });
-      }
-      return tasks;
-    }
-    case 'completed':
-    case 'archived':
-      return [{ id: 'completed', title: 'Проект завершён', done: true, assignee: ROLE.system }];
-    default:
-      return [];
-  }
-}
 
 
 const paymentBadge = (s: MonthlyProject['payment_status']) => {
@@ -482,6 +266,10 @@ function ProjectAttachSlot({
 
 export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
   const { role } = useRole();
+  const { user } = useAuth();
+  const userName = user?.name || user?.username;
+  const [historyTick, setHistoryTick] = useState(0);
+  const bumpHistory = () => setHistoryTick((n) => n + 1);
   const canManage = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin', 'chief_accountant', 'accountant'].includes(role ?? '');
   const isEngineer = role === 'engineer';
 
@@ -491,6 +279,11 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
   const [draft, setDraft] = useState<Partial<MonthlyProject>>({});
   const [showCloseForm, setShowCloseForm] = useState(false);
   const [cpEdit, setCpEdit] = useState(false);
+  const [contractOpen, setContractOpen] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(false);
+  const [returnReason, setReturnReason] = useState('');
+
+
 
   const [engineers, setEngineers] = useState<Employee[]>([]);
   useEffect(() => {
@@ -532,6 +325,19 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
     [project, canManage, manualCtl],
   );
   const doneCount = tasks.filter((t) => t.done).length;
+
+  // Ручные задачи по договору ТО (роль + сотрудник + дедлайн + приоритет)
+  const [taskDialogOpen, setTaskDialogOpen] = useState(false);
+  const [manualTasksTick, setManualTasksTick] = useState(0);
+  useEffect(() => subscribeMonthlyManualTasks(() => setManualTasksTick((n) => n + 1)), []);
+  useEffect(() => {
+    if (open) void monthlyManualTasksApi.refresh();
+  }, [open]);
+  const customTasks: MonthlyManualTask[] = useMemo(
+    () => (project ? monthlyManualTasksApi.byProject(project.id) : []),
+    [project?.id, manualTasksTick],
+  );
+
 
 
   if (!project) return null;
@@ -575,6 +381,9 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
     setEditing(false);
   };
 
+  /** Подписание договора подтверждено вручную ответственным */
+  const signed = manualCtl.isDone('sign-contract');
+
   const moveNext = () => {
     const next = NEXT_STATUS[project.status];
     if (!next) return;
@@ -582,9 +391,37 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
       toast.error('Сначала зафиксируйте итог согласования КП: «Согласовано»');
       return;
     }
+    if (project.status === 'draft' && !signed) {
+      toast.error('Сначала подтвердите подписание договора');
+      return;
+    }
+    const from = project.status;
     monthlyApi.update(project.id, { status: next });
+    void monthlyApi.log(
+      project.id,
+      `Перемещён из «${statusLabel(from)}» в «${statusLabel(next)}»`,
+      userName,
+      { from, to: next },
+    ).then(bumpHistory);
     toast.success(`Проект перемещён в «${statusLabel(next)}»`);
   };
+
+  const movePrev = () => {
+    const prev = PREV_STATUS[project.status];
+    if (!prev) return;
+    const from = project.status;
+    monthlyApi.update(project.id, { status: prev });
+    void monthlyApi.log(
+      project.id,
+      `Возвращён из «${statusLabel(from)}» в «${statusLabel(prev)}»${returnReason.trim() ? `: ${returnReason.trim()}` : ''}`,
+      userName,
+      { from, to: prev },
+    ).then(bumpHistory);
+    setReturnOpen(false);
+    setReturnReason('');
+    toast.success(`Возвращён в «${statusLabel(prev)}»`);
+  };
+
 
   return (
     <>
@@ -612,6 +449,17 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
               {project.force_majeure && (
                 <span className="status-chip bg-status-error-bg text-status-error inline-flex items-center gap-1">
                   <AlertTriangle size={12} /> Форс-мажор
+                </span>
+              )}
+              {(project.lifecycle_state ?? 'active') !== 'active' && (
+                <span
+                  className={
+                    project.lifecycle_state === 'suspended'
+                      ? 'status-chip bg-status-warning-bg text-status-warning'
+                      : 'status-chip bg-status-error-bg text-status-error'
+                  }
+                >
+                  {MONTHLY_LIFECYCLE_LABELS[project.lifecycle_state ?? 'active']}
                 </span>
               )}
               {project.engineer_name && (
@@ -647,7 +495,7 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
 
           <Tabs defaultValue="workspace" className="flex-1 flex flex-col min-h-0">
             <div className="px-5 pt-3 pb-1 shrink-0">
-              <TabsList className="w-full grid grid-cols-4 h-10">
+              <TabsList className="w-full grid grid-cols-5 h-10">
                 <TabsTrigger value="workspace" className="gap-1.5 py-2 text-xs sm:text-sm">
                   <Briefcase size={14} /> <span className="hidden xs:inline">Рабочий стол</span><span className="xs:hidden">Стол</span>
                 </TabsTrigger>
@@ -660,12 +508,23 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
                 <TabsTrigger value="services" className="gap-1.5 py-2 text-xs sm:text-sm">
                   <Layers size={14} /> Услуги
                 </TabsTrigger>
+                <TabsTrigger value="history" className="gap-1.5 py-2 text-xs sm:text-sm">
+                  <Clock size={14} /> История
+                </TabsTrigger>
               </TabsList>
             </div>
 
             <div className="flex-1 overflow-y-auto px-5 py-4">
               {/* WORKSPACE */}
               <TabsContent value="workspace" className="mt-0 space-y-4">
+                {(canManage || isEngineer) && (
+                  <div className="flex justify-end">
+                    <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setTaskDialogOpen(true)}>
+                      <Plus size={14} />
+                      Поставить задачу
+                    </Button>
+                  </div>
+                )}
                 {/* Stage task list — same shape as ProjectSheet */}
                 <section className="rounded-lg border border-border bg-card p-4">
                   <div className="flex items-center justify-between mb-3">
@@ -682,13 +541,146 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
                       </div>
                     )}
                   </div>
+
+                  {/* Поставленные задачи */}
+                  <div className="mt-4 pt-3 border-t border-border">
+                    <div className="flex items-center justify-between mb-2">
+                      <h4 className="typo-section-label">Поставленные задачи ({customTasks.length})</h4>
+                    </div>
+
+                    <div className="space-y-1">
+                      {customTasks.map((t) => {
+                        const isDone = t.status === 'done';
+                        return (
+                          <div
+                            key={t.id}
+                            className={cn(
+                              'flex items-center gap-2.5 py-2 px-2.5 rounded-lg typo-text border',
+                              isDone
+                                ? 'border-border/50 bg-transparent'
+                                : t.priority === 'critical'
+                                  ? 'border-status-error/50 bg-status-error/5'
+                                  : 'border-border bg-card',
+                            )}
+                          >
+                            <button
+                              className="shrink-0 hover:text-primary transition-colors"
+                              onClick={() => void monthlyManualTasksApi.setStatus(t.id, isDone ? 'todo' : 'done')}
+                            >
+                              {isDone
+                                ? <CheckSquare size={14} className="text-status-success" />
+                                : <Square size={14} className="text-muted-foreground" />}
+                            </button>
+                            <div className="flex-1 min-w-0">
+                              <span className={cn(isDone ? 'text-muted-foreground line-through' : 'text-foreground')}>
+                                {t.title}
+                              </span>
+                              {t.description && (
+                                <p className="typo-descriptor text-[13px] text-muted-foreground mt-1 whitespace-pre-line">
+                                  {t.description}
+                                </p>
+                              )}
+                              <div className="typo-descriptor text-[12px] text-muted-foreground mt-0.5 flex items-center gap-2 flex-wrap">
+
+                                {t.assignee_name && <span>{t.assignee_name}</span>}
+                                {t.deadline && (
+                                  <span className="inline-flex items-center gap-0.5">
+                                    <CalendarDays size={11} />
+                                    {new Date(t.deadline).toLocaleDateString('ru-RU')}
+                                  </span>
+                                )}
+                                {t.priority === 'critical' && !isDone && (
+                                  <span className="inline-flex items-center gap-0.5 text-status-error font-medium">
+                                    <AlertTriangle size={11} /> {MONTHLY_PRIORITY_LABEL.critical}
+                                  </span>
+                                )}
+                                {t.priority !== 'critical' && <span>{MONTHLY_PRIORITY_LABEL[t.priority]}</span>}
+                              </div>
+                            </div>
+                            <Badge variant={isDone ? 'secondary' : 'outline'} className="shrink-0">{t.assignee_role}</Badge>
+                            {canManage && (
+                              <button
+                                className="shrink-0 text-muted-foreground hover:text-destructive"
+                                onClick={() => void monthlyManualTasksApi.remove(t.id)}
+                                title="Удалить задачу"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {customTasks.length === 0 && (
+                        <div className="text-sm text-muted-foreground py-3">Задач не поставлено</div>
+                      )}
+                    </div>
+                  </div>
+
                   {canManage && NEXT_STATUS[project.status] && (
                     <Button className="w-full mt-4 gap-2" onClick={moveNext}>
                       Дальше: {MONTHLY_COLUMNS.find((c) => c.key === NEXT_STATUS[project.status])?.title}
                       <ArrowRight size={16} />
                     </Button>
                   )}
+                  {canManage && PREV_STATUS[project.status] && (
+                    <Button
+                      variant="ghost"
+                      className="w-full mt-2 gap-2 text-muted-foreground"
+                      onClick={() => setReturnOpen(true)}
+                    >
+                      <ArrowLeft size={14} />
+                      Вернуть в «{statusLabel(PREV_STATUS[project.status]!)}»
+                    </Button>
+                  )}
                 </section>
+
+                {/* Этап «Подписание договора»: подтверждение подписания */}
+                {project.status === 'draft' && (
+                  <section className="rounded-lg border border-border bg-card p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h4 className="typo-section-label flex items-center gap-1.5">
+                        <FileSignature size={14} /> Подписание договора
+                      </h4>
+                      {signed ? (
+                        <span className="status-chip bg-status-success/10 text-status-success">Подписан</span>
+                      ) : (
+                        <span className="status-chip bg-secondary text-secondary-foreground">Не подтверждён</span>
+                      )}
+                    </div>
+
+                    <ProjectAttachSlot
+                      project={project}
+                      label="Подписанный договор"
+                      docType="contract"
+                      accept="application/pdf,image/*,.doc,.docx"
+                      hint="Скан или PDF с подписями обеих сторон"
+                      disabled={!canManage}
+                    />
+
+                    {canManage && (
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          variant={signed ? 'outline' : 'default'}
+                          className="gap-1.5"
+                          onClick={() => {
+                            manualCtl.toggle('sign-contract');
+                            void monthlyApi.log(
+                              project.id,
+                              signed ? 'Отметка о подписании договора снята' : 'Подписание договора подтверждено',
+                              userName,
+                            ).then(bumpHistory);
+                            toast.success(signed ? 'Отметка снята' : 'Подписание подтверждено');
+                          }}
+                        >
+                          <CheckSquare size={14} />
+                          {signed ? 'Снять подтверждение' : 'Подтвердить подписание'}
+                        </Button>
+                      </div>
+                    )}
+                  </section>
+                )}
+
 
                 {/* Этап «Формирование КП»: версии КП и согласование с заказчиком */}
                 {project.status === 'cp' && (
@@ -707,6 +699,29 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
                   </>
                 )}
 
+                {/* Этап «Формирование договора»: генерация договора на ТО */}
+                {project.status === 'contract_draft' && (
+                  <section className="rounded-lg border border-border bg-card p-4">
+                    <h4 className="typo-section-label mb-2 flex items-center gap-1.5">
+                      <FileText size={14} /> Договор на ежемесячные услуги
+                    </h4>
+                    <p className="typo-descriptor mb-3">
+                      Формируется на бланке ООО «Р-3 ГРУП» по согласованному КП. PDF сохраняется в документы проекта.
+                    </p>
+                    {canManage ? (
+                      <Button className="gap-2" onClick={() => setContractOpen(true)}>
+                        <FileText size={14} /> Сформировать договор
+                      </Button>
+                    ) : (
+                      <div className="typo-descriptor">Нет прав на формирование договора</div>
+                    )}
+                    {project.documents.some((d) => d.type === 'contract') && (
+                      <div className="typo-descriptor mt-2 text-emerald-700">
+                        Договор уже прикреплён — см. вкладку «Документы»
+                      </div>
+                    )}
+                  </section>
+                )}
 
 
                 {/* Начало работ и далее: ответственный инженер + анкета выезда */}
@@ -725,6 +740,11 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
                               engineer_id: val,
                               engineer_name: emp?.name,
                             });
+                            void monthlyApi.log(
+                              project.id,
+                              `Назначен ответственный инженер: ${emp?.name ?? val}`,
+                              userName,
+                            ).then(bumpHistory);
                             toast.success(`Назначен инженер: ${emp?.name ?? ''}`);
                           }}
                         >
@@ -749,17 +769,51 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
                       )}
                     </section>
 
-                    <section className="rounded-lg border border-border bg-card p-4">
-                      <h4 className="typo-section-label mb-3">Анкета выезда</h4>
+                    <section className="rounded-lg border border-border bg-card p-4 space-y-2">
+                      <h4 className="typo-section-label mb-1">Материалы первого месяца</h4>
+                      <p className="typo-descriptor mb-2">
+                        Файлы могут прикрепить и сотрудники — через свои задачи в разделе «Задачи».
+                      </p>
                       <ProjectAttachSlot
                         project={project}
-                        label="Заполненная анкета (таблица)"
+                        label="Анкета выезда (таблица)"
                         docType="survey_form"
                         accept=".xls,.xlsx,.csv,application/pdf"
                         hint="XLS / XLSX / CSV — прикрепляется инженером после выезда"
                         disabled={!canManage && !isEngineer}
                       />
+                      <ProjectAttachSlot
+                        project={project}
+                        label="Фотофиксация оборудования"
+                        docType="ws_photo"
+                        accept="image/*,application/pdf"
+                        hint="Фото шкафов, приборов, колодцев при первичном осмотре"
+                        disabled={!canManage && !isEngineer}
+                      />
+                      <ProjectAttachSlot
+                        project={project}
+                        label="Журнал ТО"
+                        docType="ws_journal"
+                        accept="image/*,application/pdf"
+                        hint="Скан или фото журнала, подписанного заказчиком"
+                        disabled={!canManage && !isEngineer}
+                      />
+                      <ProjectAttachSlot
+                        project={project}
+                        label="Схема подключения и IP-адреса"
+                        docType="ws_scheme"
+                        hint="Схема / таблица адресов после настройки каналов"
+                        disabled={!canManage && !isEngineer}
+                      />
+                      <ProjectAttachSlot
+                        project={project}
+                        label="Протоколы испытаний и ПНР"
+                        docType="ws_protocol"
+                        hint="Выгрузки приборов, протоколы измерений"
+                        disabled={!canManage && !isEngineer}
+                      />
                     </section>
+
                   </>
                 )}
 
@@ -781,10 +835,37 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
                   </section>
                 )}
 
+                {/* Состояние договора: приостановка / расторжение */}
+                <MonthlyLifecycleCard project={project} canManage={canManage} userName={userName} />
+
+                {/* Связь с паспортом объекта */}
+                <ObjectPassportLinkCard
+                  link={{
+                    objectIds: [project.object_id, ...project.addresses.map((a) => a.object_id)],
+                    addresses: project.addresses.map((a) => a.address),
+                    clientInn: project.client_inn,
+                  }}
+                  emptyHint="Объект не привязан. Укажите объект в адресах договора."
+                />
+
+
+
                 {/* Force majeure toggle */}
                 {canManage && (
                   <div className="pt-1">
-                    <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => monthlyApi.toggleForceMajeure(project.id)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-muted-foreground"
+                      onClick={() => {
+                        monthlyApi.toggleForceMajeure(project.id);
+                        void monthlyApi.log(
+                          project.id,
+                          project.force_majeure ? 'Форс-мажор снят' : 'Объявлен форс-мажор',
+                          userName,
+                        ).then(bumpHistory);
+                      }}
+                    >
                       <AlertTriangle size={14} className="mr-1" />
                       {project.force_majeure ? 'Снять форс-мажор' : 'Форс-мажор'}
                     </Button>
@@ -985,6 +1066,11 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
                 )}
 
                 <section>
+                  <h4 className="typo-section-label mb-2">Тариф и периодичность</h4>
+                  <MonthlyTariffCard project={project} canManage={canManage} userName={userName} />
+                </section>
+
+                <section>
                   <div className="flex items-center justify-between mb-2">
                     <h4 className="typo-section-label">Сроки и оплата</h4>
                     {canManage && !editing && (
@@ -996,7 +1082,6 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
                       <FieldRow label="Начало" value={project.contract_start_date} />
                       <FieldRow label="Окончание" value={project.contract_end_date} />
                       <FieldRow label="День закрытия" value={formatBillingDay(project.billing_day)} />
-                      <FieldRow label="Сумма" value={`${new Intl.NumberFormat('ru-RU').format(project.monthly_amount)} ₽/мес`} />
                       <FieldRow label="Дедлайн оплаты" value={`${project.payment_deadline_days} дн.`} />
                     </div>
                   ) : (
@@ -1004,11 +1089,11 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
                       <Field label="Начало"><Input type="date" value={draft.contract_start_date ?? ''} onChange={(e) => setDraft({ ...draft, contract_start_date: e.target.value })} /></Field>
                       <Field label="Окончание"><Input type="date" value={draft.contract_end_date ?? ''} onChange={(e) => setDraft({ ...draft, contract_end_date: e.target.value })} /></Field>
                       <Field label="День закрытия"><BillingDaySelect value={draft.billing_day ?? 30} onChange={(v) => setDraft({ ...draft, billing_day: v })} className="w-full" /></Field>
-                      <Field label="Сумма, ₽"><Input type="number" min={0} value={draft.monthly_amount ?? 0} onChange={(e) => setDraft({ ...draft, monthly_amount: Number(e.target.value) || 0 })} /></Field>
                       <Field label="Дедлайн оплаты, дней"><Input type="number" min={1} value={draft.payment_deadline_days ?? 10} onChange={(e) => setDraft({ ...draft, payment_deadline_days: Number(e.target.value) || 10 })} /></Field>
                     </div>
                   )}
                 </section>
+
 
                 <section>
                   <div className="flex items-center justify-between mb-2">
@@ -1055,6 +1140,11 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
                 )}
               </TabsContent>
 
+              {/* HISTORY — аудит действий по договору ТО */}
+              <TabsContent value="history" className="mt-0">
+                <MonthlyHistoryTab projectId={project.id} refreshKey={historyTick} />
+              </TabsContent>
+
               {/* Comments — namespaced with a large offset so monthly project IDs don't collide with regular project IDs on the shared comment table */}
               <div className="mt-6 pt-4 border-t border-border">
                 <ProjectComments projectId={`${9_000_000 + Number(project.id)}`} readOnly={!canManage && !isEngineer} />
@@ -1091,6 +1181,88 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
           )}
         </SheetContent>
       </Sheet>
+
+      <Dialog open={returnOpen} onOpenChange={setReturnOpen}>
+        <DialogContent className="sm:max-w-[440px]">
+          <DialogHeader>
+            <DialogTitle className="typo-h3">
+              Вернуть в «{statusLabel(PREV_STATUS[project.status] ?? project.status)}»
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label className="typo-descriptor">Причина возврата</Label>
+            <Textarea
+              rows={3}
+              value={returnReason}
+              onChange={(e) => setReturnReason(e.target.value)}
+              placeholder="Например: заказчик просит изменить условия договора"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReturnOpen(false)}>Отмена</Button>
+            <Button onClick={movePrev}>Вернуть этап</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <TaskCreateDialog
+        open={taskDialogOpen}
+        onOpenChange={setTaskDialogOpen}
+        contextTitle={project.title}
+        defaultStage={project.status}
+        stageOptions={MONTHLY_COLUMNS.map((c) => ({ value: c.key, label: c.title }))}
+        onSubmit={async (p) => {
+          await monthlyManualTasksApi.create({
+            monthly_project_id: project.id,
+            stage: p.stage,
+            title: p.title,
+            description: p.description,
+            assignee_role: p.assignee_role,
+            assignee_name: p.assignee_name,
+            priority: p.priority,
+            deadline: p.deadline,
+            created_by: p.created_by,
+          });
+        }}
+      />
+
+
+      <ContractModal
+        open={contractOpen}
+        onOpenChange={setContractOpen}
+        titleText="Договор на ежемесячные услуги — ООО «Р-3 ГРУП»"
+        prefill={{
+          number: String(project.request_number || ''),
+          object_name: project.title || '',
+          object_address: project.addresses?.[0]?.address || '',
+          customer: {
+            name: project.client_name || '',
+            inn: project.client_inn || '',
+            address: project.addresses?.[0]?.address || '',
+            phone: project.client_phone || '',
+            email: project.client_email || '',
+            account: project.client_account || '',
+            bik: project.client_bik || '',
+          },
+          estimate: [
+            {
+              id: 'monthly-1',
+              name: 'Техническое обслуживание и услуги связи (в месяц)',
+              unit: 'мес.',
+              qty: 1,
+              price: Number(project.monthly_amount) || 0,
+            },
+          ],
+        }}
+        onGenerated={async (blob, fileName) => {
+          await monthlyFilesApi.upload(
+            project.id,
+            null,
+            'contract',
+            new File([blob], fileName, { type: 'application/pdf' }),
+          );
+        }}
+      />
 
       {cpEdit && (
         <MonthlyCPModal

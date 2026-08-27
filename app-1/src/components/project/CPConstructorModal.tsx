@@ -676,6 +676,13 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                   total_one_time: finalOneTime,
                   total_monthly: finalMonthly,
                   files: generated.map(g => g.fileName),
+                  items: enrichedItems.map(e => ({
+                    name: e.item.name,
+                    unit: e.item.unit,
+                    qty: e.qty,
+                    price: e.item.price,
+                    is_monthly: e.isMonthly,
+                  })),
                 };
                 updateSales({
                   cp_generated: true,

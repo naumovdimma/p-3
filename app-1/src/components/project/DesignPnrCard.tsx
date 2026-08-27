@@ -133,6 +133,9 @@ export function DesignPnrCard({ project, onProjectUpdate }: Props) {
           <Badge variant="outline" className="ml-auto">{doneCount} из {checklist.length}</Badge>
         </div>
 
+        <p className="typo-descriptor mb-2">Каждый пункт — задача инженеру ПНР в разделе «Задачи»</p>
+
+
         <div className="space-y-1.5">
           {checklist.map(item => (
             <button

@@ -20,8 +20,10 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { monthlyApi } from '@/services/monthly-projects';
+import { monthlyApi, getCycleTotal, getExtrasTotal } from '@/services/monthly-projects';
 import { CycleAttachSlot } from './CycleAttachSlot';
+import { MonthlyCycleExtras } from './MonthlyCycleExtras';
+import { useAuth } from '@/contexts/AuthContext';
 import { monthlyFilesApi } from '@/services/monthly-projects';
 import { generateMonthlyClaimPdf } from '@/services/monthly-claim-pdf-generator';
 import type {
@@ -82,6 +84,8 @@ interface Props {
 }
 
 export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
+  const { user } = useAuth();
+  const userName = user?.name || user?.username;
   const now = new Date();
   const [contour, setContour] = useState<'tech' | 'admin'>('tech');
 
@@ -197,7 +201,7 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
         clientInn: project.client_inn,
         addresses: project.addresses.map((a) => a.address),
         periodLabel: `${MONTH_NAMES[period.m - 1].toLowerCase()} ${period.y}`,
-        amount: cycle.amount,
+        amount: getCycleTotal(cycle),
         dueDate: due,
         overdueDays,
       });
@@ -232,7 +236,10 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
             {MONTH_NAMES[period.m - 1]} {period.y}
           </div>
           <div className="typo-descriptor text-[12px] text-muted-foreground">
-            {cycle ? `Закрытие ${billingDate.getDate()} ${MONTH_GEN[billingDate.getMonth()]} · ${fmtMoney(cycle.amount)}` : 'Цикл не открыт'}
+            {cycle
+              ? `Закрытие ${billingDate.getDate()} ${MONTH_GEN[billingDate.getMonth()]} · ${fmtMoney(getCycleTotal(cycle))}`
+                + ((cycle.period_months ?? 1) > 1 ? ` · за ${cycle.period_months} мес.` : '')
+              : 'Цикл не открыт'}
           </div>
         </div>
         <Button
@@ -353,7 +360,29 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
                 <Badge variant="outline" className="font-normal">Не подтверждено</Badge>
               )}
             </div>
+            <p className="text-xs text-muted-foreground">
+              Подтверждения ниже может прикрепить и исполнитель — через свою задачу в разделе «Задачи».
+            </p>
+            <CycleAttachSlot
+              project={project}
+              cycle={cycle}
+              label="Подтверждение выезда"
+              hint="Фото с объекта / отметка о прибытии"
+              docType="visit_confirm"
+              accept="image/*,application/pdf"
+              disabled={!canEditTech}
+            />
+            <CycleAttachSlot
+              project={project}
+              cycle={cycle}
+              label="Подтверждение проведения ТО"
+              hint="Журнал с подписью, протоколы измерений"
+              docType="to_confirm"
+              accept="image/*,application/pdf,.xls,.xlsx"
+              disabled={!canEditTech}
+            />
             {objects.length === 0 && <div className="text-xs text-muted-foreground">Адреса не заданы</div>}
+
             {objects.map((o) => (
               <div key={o.address_id} className="rounded-md border border-border bg-muted/10 p-2.5 space-y-2">
                 <div className="flex items-center gap-2">
@@ -536,7 +565,14 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
               <div className="text-[13px] text-muted-foreground flex items-center gap-1.5">
                 <Clock size={13} /> Дата закрытия
               </div>
-              <div className="text-[14px] font-medium">{fmtMoney(cycle.amount)}</div>
+              <div className="text-right">
+                <div className="text-[14px] font-medium">{fmtMoney(getCycleTotal(cycle))}</div>
+                {getExtrasTotal(cycle) > 0 && (
+                  <div className="typo-descriptor text-muted-foreground">
+                    абонплата {fmtMoney(cycle.amount)} + доп. {fmtMoney(getExtrasTotal(cycle))}
+                  </div>
+                )}
+              </div>
             </div>
             <div className="text-[14px] font-medium">
               {billingDate.getDate()} {MONTH_GEN[billingDate.getMonth()]} {billingDate.getFullYear()}
@@ -551,6 +587,8 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
                     : `Ожидаем оплату (${project.payment_deadline_days} дн. по договору)`}
             </div>
           </section>
+
+          <MonthlyCycleExtras project={project} cycle={cycle} canManage={canManage} userName={userName} />
 
           {/* Docs generator */}
           <section className="rounded-md border border-border p-3 space-y-2">
@@ -569,6 +607,7 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
                 disabled={cycle.docs_generated || (!toDone && !project.is_channel_only)}
                 onClick={() => {
                   void monthlyApi.generateDocs(project.id, cycle.id);
+                  void monthlyApi.log(project.id, `Сформированы УПД / Акт за период ${cycle.period_month}.${cycle.period_year}`);
                   toast.success('УПД / Акт и счёт сформированы');
                 }}
               >
@@ -601,11 +640,14 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
                 size="sm"
                 variant="outline"
                 onClick={() => {
+                  const period = `${cycle.period_month}.${cycle.period_year}`;
                   if (cycle.paid) {
                     void monthlyApi.unmarkPaid(project.id, cycle.id);
+                    void monthlyApi.log(project.id, `Отменена отметка об оплате за период ${period}`);
                     toast.success('Оплата отменена');
                   } else {
                     void monthlyApi.markPaid(project.id, cycle.id);
+                    void monthlyApi.log(project.id, `Подтверждена оплата за период ${period}`);
                     toast.success('Отмечена оплата');
                   }
                 }}

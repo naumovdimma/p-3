@@ -2,23 +2,29 @@ import { Navigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { ObjectPassportPortal } from "@/components/objects/ObjectPassportPortal";
+import AgentLeadForm from "@/pages/AgentLeadForm";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRole, type UserRole } from "@/contexts/RoleContext";
 
 export const ACCESS: Record<string, UserRole[]> = {
-  "/": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "agent"],
-  "/tasks": ["director", "deputy_director", "tech_director", "engineer", "designer", "chief_accountant", "accountant", "supply"],
-  "/finance": ["director", "deputy_director", "chief_accountant", "accountant"],
+  "/": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "agent", "tender_specialist"],
+  "/tasks": ["director", "deputy_director", "tech_director", "engineer", "designer", "chief_accountant", "accountant", "supply", "commissioning_engineer", "service_engineer", "installation_team", "tender_specialist"],
+  "/finance": ["director", "deputy_director", "chief_accountant", "accountant", "admin"],
   "/leads": ["director", "deputy_director", "head_manager", "agent"],
-  "/documents": ["director", "deputy_director", "chief_accountant", "accountant"],
+  "/documents": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "chief_accountant", "accountant", "admin"],
   "/team": ["director", "deputy_director"],
   "/warehouse": ["director", "deputy_director", "supply", "engineer", "designer"],
-  "/references": ["director", "deputy_director"],
-  "/chat": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "engineer", "designer", "chief_accountant", "accountant", "supply"],
-  "/monthly": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "engineer", "chief_accountant", "accountant", "admin"],
-  "/objects": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "engineer", "designer", "supply", "admin"],
-  "/settings": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "engineer", "designer", "chief_accountant", "accountant", "supply", "agent"],
+  "/references": ["admin", "director"],
+  "/chat": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "engineer", "designer", "chief_accountant", "accountant", "supply", "tender_specialist", "commissioning_engineer", "service_engineer", "installation_team"],
+  "/monthly": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "engineer", "chief_accountant", "accountant", "admin", "service_engineer"],
+  "/objects": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "engineer", "designer", "supply", "admin", "commissioning_engineer", "service_engineer", "installation_team"],
+  "/settings": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "engineer", "designer", "chief_accountant", "accountant", "supply", "agent", "tender_specialist", "commissioning_engineer", "service_engineer", "installation_team"],
 };
+
+const TASK_BOARD_ROLES: UserRole[] = [
+  "engineer", "designer", "chief_accountant", "accountant", "supply",
+  "commissioning_engineer", "service_engineer", "installation_team",
+];
 
 export function Protected({ path, children }: { path: string; children: ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
@@ -26,14 +32,20 @@ export function Protected({ path, children }: { path: string; children: ReactNod
 
   if (isLoading) return <div className="min-h-screen flex items-center justify-center bg-background"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" /></div>;
   if (!isAuthenticated || !role) return <Navigate to="/login" replace />;
-  if (role === "agent") return <>{path === "/leads" ? children : <Navigate to="/leads" replace />}</>;
-  if (!ACCESS[path]?.includes(role)) return <Navigate to="/settings" replace />;
+  if (role === "agent") return <AgentLeadForm />;
+  if (!ACCESS[path]?.includes(role)) {
+    const defaultRoute = TASK_BOARD_ROLES.includes(role)
+      ? "/tasks"
+      : ACCESS["/"]?.includes(role) ? "/" : "/settings";
+    return <Navigate to={defaultRoute} replace />;
+  }
 
   return <AppLayout>{children}<ObjectPassportPortal /></AppLayout>;
 }
 
 export function Guest({ children }: { children: ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
+  const { role } = useRole();
   if (isLoading) return null;
-  return isAuthenticated ? <Navigate to="/" replace /> : <>{children}</>;
+  return isAuthenticated && role ? <Navigate to="/" replace /> : <>{children}</>;
 }

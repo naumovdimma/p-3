@@ -13,10 +13,13 @@ import { cn } from '@/lib/utils';
 import {
   User, Hash, Mail, Phone, MessageCircle, Send, Globe, Copy, Clock, MapPin,
   Pencil, Check, FileText, Upload, Shield, Sparkles, Plus, X, CheckCircle2,
-  DollarSign, ListChecks, Gavel, Store, Handshake, RefreshCw,
+  DollarSign, ListChecks, ClipboardList, Gavel, Store, Handshake, RefreshCw, FileSignature, AlertTriangle,
 } from 'lucide-react';
 import { FileAttachmentRow } from './FileAttachmentRow';
+import { ContractModal, type ContractPrefill } from '@/components/documents/ContractModal';
+import { TzAiAnalysisCard } from './TzAiAnalysisCard';
 import { lookupEisProcurement } from '@/services/eis';
+
 
 
 const TENDER_PLATFORMS = ['ЕИС (zakupki.gov.ru)', 'ТЭК-Торг', 'Росэлторг', 'РТС-тендер', 'Сбербанк-АСТ', 'B2B-Center', 'Другая'];
@@ -41,6 +44,7 @@ const BG_STATUS_LABELS: Record<BankGuaranteeStatus, string> = {
   none: 'Не запрошена',
   requested: 'Запрошена в банке',
   received: 'Получена',
+  rejected: 'Отказ банка',
   expired: 'Истекла',
 };
 
@@ -105,7 +109,9 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
   const minutesAgo = Math.floor((now.getTime() - createdDate.getTime()) / (1000 * 60));
   const timeLabel = minutesAgo < 60 ? `${minutesAgo} мин. назад` : minutesAgo < 1440 ? `${Math.floor(minutesAgo / 60)} ч. назад` : `${Math.floor(minutesAgo / 1440)} дн. назад`;
 
+  const [contractOpen, setContractOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+
   const [editData, setEditData] = useState({
     client_name: project.client_name,
     client_phone: project.client_phone || '',
@@ -161,6 +167,78 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
   const bgDaysLeft = sales.bg_required && sales.bg_valid_until
     ? Math.ceil((new Date(sales.bg_valid_until).getTime() - Date.now()) / 86400000)
     : null;
+
+  /** Комиссия банка за выдачу БГ — расход проекта */
+  const bgCommission = (sales.bg_amount || 0) * ((sales.bg_commission_percent || 0) / 100);
+
+  /** Срок БГ должен покрывать срок контракта + 1 месяц */
+  const contractEnd = project.stage_deadlines?.maintenance || project.deadline;
+  const bgRequiredUntil = contractEnd
+    ? (() => { const d = new Date(contractEnd); d.setMonth(d.getMonth() + 1); return d.toISOString(); })()
+    : undefined;
+  const bgCoverageShortfall = !!(
+    sales.bg_required && sales.bg_valid_until && bgRequiredUntil &&
+    new Date(sales.bg_valid_until).getTime() < new Date(bgRequiredUntil).getTime()
+  );
+
+  const handleBgRequiredToggle = (v: boolean) => {
+    patch({
+      bg_required: v,
+      // подтягиваем обеспечение контракта из данных ЕИС
+      bg_amount: v && !sales.bg_amount ? (sales.tender_contract_security ?? sales.bg_amount) : sales.bg_amount,
+      bg_status: v ? (sales.bg_status || 'none') : sales.bg_status,
+    });
+    if (v && sales.tender_contract_security) {
+      toast.info('Сумма БГ подставлена из обеспечения контракта (ЕИС)');
+    }
+  };
+
+  const handleBgStatusChange = (status: BankGuaranteeStatus) => {
+    const now = new Date().toISOString();
+    patch({
+      bg_status: status,
+      bg_requested_at: status === 'requested' && !sales.bg_requested_at ? now : sales.bg_requested_at,
+      bg_received_at: status === 'received' && !sales.bg_received_at ? now : sales.bg_received_at,
+    });
+    const msg: Partial<Record<BankGuaranteeStatus, string>> = {
+      requested: 'Создана задача бухгалтеру: проверить готовность БГ в банке',
+      received: 'Создана задача: загрузить скан БГ и приложить к контракту',
+      rejected: 'Отказ банка — создана критичная задача директору',
+      expired: 'Создана задача: продлить банковскую гарантию',
+    };
+    if (msg[status]) toast.success(msg[status]!);
+  };
+
+  const handleBgApplication = async () => {
+    try {
+      const { generateBgApplicationPdf } = await import('@/services/bg-application-pdf-generator');
+      const { blob, fileName } = generateBgApplicationPdf({
+        requestNumber: project.request_number || project.id,
+        bankName: sales.bg_bank,
+        bgAmount: sales.bg_amount,
+        bgValidUntil: sales.bg_valid_until || bgRequiredUntil,
+        tenderNumber: sales.tender_number,
+        tenderSubject: sales.tender_subject,
+        customerName: sales.tender_customer || project.client_name,
+        customerInn: sales.tender_customer_inn || project.client_inn,
+        contractPrice: sales.tender_price_final ?? sales.tender_price_target ?? sales.tender_price_start,
+        objectTitle: project.title,
+        address: project.address,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      URL.revokeObjectURL(url);
+      patch({ bg_application_generated: true });
+      toast.success('Заявка на выдачу БГ сформирована');
+    } catch {
+      toast.error('Не удалось сформировать заявку');
+    }
+  };
+
+
 
 
 
@@ -243,8 +321,42 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
     }
   };
 
+  // Автозаполнение договора из данных проекта и последней версии КП
+  const lastCp = (sales.cp_versions ?? []).slice().sort((a, b) => b.version - a.version)[0];
+  const qd = sales.questionnaire_data;
+  const contractPrefill: ContractPrefill = {
+    number: String(project.request_number || ''),
+    object_name: qd?.object_name || project.title || '',
+    object_address: qd?.object_address || project.address || '',
+    advance_percent: sales.advance_is_percent && sales.advance_amount ? sales.advance_amount : 100,
+    customer: {
+      name: qd?.full_name || project.client_name || '',
+      inn: project.client_inn || qd?.inn || '',
+      address: qd?.object_address || project.address || '',
+      phone: project.client_phone || qd?.contact_phone || '',
+      email: project.client_email || qd?.contact_email || '',
+      account: project.client_account || '',
+      bik: project.client_bik || '',
+    },
+    estimate: (lastCp?.items ?? [])
+      .filter((it) => !it.is_monthly)
+      .map((it, i) => ({ id: `cp-${i}`, name: it.name, unit: it.unit, qty: it.qty, price: it.price })),
+  };
+
   return (
     <div className="space-y-4">
+      <ContractModal
+        open={contractOpen}
+        onOpenChange={setContractOpen}
+        projectId={project.id}
+        prefill={contractPrefill}
+      />
+
+      <SectionCard title="Техническое задание заказчика" icon={<ClipboardList size={14} className="text-muted-foreground" />}>
+        <TzAiAnalysisCard projectId={project.id} />
+      </SectionCard>
+
+
       <SectionCard title="Параметры договора" icon={<FileText size={14} className="text-muted-foreground" />}>
         <div className="space-y-4">
           <div className="flex items-center justify-between">
@@ -396,11 +508,20 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
             </div>
           </SectionCard>
 
-          <SectionCard title="Банковская гарантия" icon={<Shield size={14} className="text-muted-foreground" />}>
+          <SectionCard
+            title="Банковская гарантия"
+            icon={<Shield size={14} className="text-muted-foreground" />}
+            actions={sales.bg_required ? (
+              <Button size="sm" variant="outline" className="h-7 text-xs gap-1.5" onClick={handleBgApplication}>
+                <FileSignature size={12} />
+                Заявка в банк
+              </Button>
+            ) : undefined}
+          >
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <Label htmlFor="bg-required" className="text-sm text-foreground">Требуется БГ</Label>
-                <Switch id="bg-required" checked={!!sales.bg_required} onCheckedChange={(v) => patch({ bg_required: v })} />
+                <Switch id="bg-required" checked={!!sales.bg_required} onCheckedChange={(v) => handleBgRequiredToggle(v)} />
               </div>
               {sales.bg_required && (
                 <>
@@ -410,8 +531,16 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
                       <Input className="h-8 text-sm" value={sales.bg_bank || ''} onChange={(e) => patch({ bg_bank: e.target.value })} placeholder="Сбербанк" />
                     </div>
                     <div className="space-y-1">
+                      <Label className="typo-descriptor">Номер БГ</Label>
+                      <Input className="h-8 text-sm" value={sales.bg_number || ''} onChange={(e) => patch({ bg_number: e.target.value })} placeholder="№ гарантии" />
+                    </div>
+                    <div className="space-y-1">
                       <Label className="typo-descriptor">Сумма БГ, ₽</Label>
                       <Input className="h-8 text-sm text-right" value={sales.bg_amount ?? ''} onChange={(e) => patch({ bg_amount: parseFloat(e.target.value) || 0 })} placeholder="0 ₽" />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="typo-descriptor">Комиссия банка, %</Label>
+                      <Input className="h-8 text-sm text-right" value={sales.bg_commission_percent ?? ''} onChange={(e) => patch({ bg_commission_percent: parseFloat(e.target.value) || 0 })} placeholder="3" />
                     </div>
                     <div className="space-y-1">
                       <Label className="typo-descriptor">Действует до</Label>
@@ -419,7 +548,7 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
                     </div>
                     <div className="space-y-1">
                       <Label className="typo-descriptor">Статус</Label>
-                      <Select value={sales.bg_status || 'none'} onValueChange={(v) => patch({ bg_status: v as BankGuaranteeStatus })}>
+                      <Select value={sales.bg_status || 'none'} onValueChange={(v) => handleBgStatusChange(v as BankGuaranteeStatus)}>
                         <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           {Object.entries(BG_STATUS_LABELS).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}
@@ -427,6 +556,37 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
                       </Select>
                     </div>
                   </div>
+
+                  {/* Подстановка суммы из обеспечения контракта по данным ЕИС */}
+                  {sales.tender_contract_security != null && sales.bg_amount !== sales.tender_contract_security && (
+                    <button
+                      type="button"
+                      className="w-full text-left rounded-lg border border-primary/20 bg-primary/5 p-2 typo-descriptor text-primary"
+                      onClick={() => patch({ bg_amount: sales.tender_contract_security })}
+                    >
+                      По данным ЕИС обеспечение контракта — {sales.tender_contract_security.toLocaleString('ru-RU')} ₽. Подставить в сумму БГ
+                    </button>
+                  )}
+
+                  {/* Комиссия банка — расход проекта */}
+                  {bgCommission > 0 && (
+                    <div className="flex items-center gap-2 p-2 rounded-lg border border-border bg-muted/40">
+                      <DollarSign size={14} className="text-muted-foreground" />
+                      <span className="typo-text text-foreground">
+                        Комиссия банка: {bgCommission.toLocaleString('ru-RU', { maximumFractionDigits: 0 })} ₽ — учтена в расходах проекта
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Проверка достаточности срока: контракт + 1 месяц */}
+                  {bgCoverageShortfall && (
+                    <div className="flex items-center gap-2 p-2 rounded-lg border border-destructive/20 bg-destructive/10 text-destructive">
+                      <AlertTriangle size={14} />
+                      <span className="typo-text">
+                        Срок БГ должен покрывать срок контракта + 1 месяц (до {new Date(bgRequiredUntil!).toLocaleDateString('ru-RU')})
+                      </span>
+                    </div>
+                  )}
 
                   {bgDaysLeft !== null && (
                     <div className={cn(
@@ -449,15 +609,30 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
                   <FileAttachmentRow
                     name="Банковская гарантия"
                     uploaded={!!sales.bg_file_uploaded}
-                    onUpload={(res) => { if (res) patch({ bg_file_uploaded: true, bg_status: 'received' }); }}
+                    onUpload={(res) => { if (res) patch({ bg_file_uploaded: true, bg_status: 'received', bg_received_at: sales.bg_received_at || new Date().toISOString() }); }}
                     projectId={project.id}
                     category="bank_guarantee"
                     accept="application/pdf,image/*"
                   />
+
+                  <label className="flex items-center gap-2 py-1 cursor-pointer">
+                    <Checkbox checked={!!sales.bg_returned} onCheckedChange={(v) => patch({ bg_returned: !!v })} />
+                    <span className="typo-text text-foreground">Гарантия закрыта / обеспечение возвращено</span>
+                  </label>
                 </>
+              )}
+
+              {sales.tender_bid_security != null && sales.tender_bid_security > 0 && (
+                <label className="flex items-center gap-2 py-1 cursor-pointer border-t border-border pt-2">
+                  <Checkbox checked={!!sales.tender_bid_security_returned} onCheckedChange={(v) => patch({ tender_bid_security_returned: !!v })} />
+                  <span className="typo-text text-foreground">
+                    Обеспечение заявки возвращено ({sales.tender_bid_security.toLocaleString('ru-RU')} ₽)
+                  </span>
+                </label>
               )}
             </div>
           </SectionCard>
+
 
           <SectionCard title="Протокол разногласий" icon={<Store size={14} className="text-muted-foreground" />}>
             <div className="space-y-3">
@@ -548,6 +723,13 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
       ) : (
         <SectionCard title="Формирование договора" icon={<FileText size={14} className="text-muted-foreground" />}>
           <div className="space-y-3">
+            <Button variant="outline" className="w-full gap-2" onClick={() => setContractOpen(true)}>
+              <FileSignature size={14} /> Сформировать договор по КП
+            </Button>
+            <p className="typo-descriptor">
+              Типовой договор Р-3 ГРУП с редактируемыми пунктами: Приложение № 1 — смета из состава КП, Приложение № 2 — ТЗ.
+            </p>
+
             <FileAttachmentRow
               name="Проект договора"
               uploaded={false}

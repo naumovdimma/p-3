@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,7 +15,7 @@ import { Switch } from '@/components/ui/switch';
 import type { Lead, LeadChannel, LeadWorkDirection } from '@/types/lead';
 import { CHANNEL_LABELS, WORK_DIRECTION_LABELS } from '@/types/lead';
 
-import { createLead } from '@/services/leads-data';
+import { createLead, findLeadDuplicates, type LeadDuplicate } from '@/services/leads-data';
 import { searchContacts, type ContactSuggestion } from '@/services/contacts-data';
 
 interface NewLeadForm {
@@ -60,6 +60,8 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
   const [contactSuggestions, setContactSuggestions] = useState<ContactSuggestion[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [contactSelected, setContactSelected] = useState(false);
+  const [duplicates, setDuplicates] = useState<LeadDuplicate[]>([]);
+  const [dupAcknowledged, setDupAcknowledged] = useState(false);
 
   const update = <K extends keyof NewLeadForm>(key: K, value: NewLeadForm[K]) => {
     setForm(prev => ({ ...prev, [key]: value }));
@@ -80,6 +82,31 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
     return () => clearTimeout(timer);
   }, [form.client_name, contactSelected]);
 
+  // Проверка на дубли по ИНН / телефону / email / названию
+  useEffect(() => {
+    if (!open) return;
+    const timer = setTimeout(async () => {
+      const hasSignal =
+        form.client_inn.replace(/\D/g, '').length >= 10 ||
+        form.client_phone.replace(/\D/g, '').length >= 10 ||
+        form.client_email.includes('@') ||
+        form.client_name.trim().length > 3;
+      if (!hasSignal) {
+        setDuplicates([]);
+        return;
+      }
+      const found = await findLeadDuplicates({
+        client_inn: form.client_inn,
+        client_phone: form.client_phone,
+        client_email: form.client_email,
+        client_name: form.client_name,
+      });
+      setDuplicates(found);
+      setDupAcknowledged(false);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [open, form.client_inn, form.client_phone, form.client_email, form.client_name]);
+
   const selectContact = (contact: ContactSuggestion) => {
     setForm(prev => ({
       ...prev,
@@ -93,7 +120,7 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
     setShowSuggestions(false);
   };
 
-  const isValid = form.client_name.trim().length > 0;
+  const isValid = form.client_name.trim().length > 0 && (duplicates.length === 0 || dupAcknowledged);
 
   const handleCreate = async () => {
     if (!isValid) return;
@@ -126,7 +153,7 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setForm(emptyForm); }}>
+    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setForm(emptyForm); setDuplicates([]); setDupAcknowledged(false); } }}>
       <DialogTrigger asChild>
         <Button size="sm" className="h-9 gap-1.5">
           <Plus size={16} />
@@ -139,6 +166,33 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          {duplicates.length > 0 && (
+            <div className="rounded-lg border border-[hsl(var(--status-warning)/.3)] bg-[hsl(var(--status-warning-bg))] p-3 space-y-2">
+              <div className="flex items-center gap-2 text-sm font-medium text-[hsl(var(--status-warning))]">
+                <AlertTriangle size={16} />
+                Похоже, такой клиент уже есть ({duplicates.length})
+              </div>
+              <div className="space-y-1">
+                {duplicates.slice(0, 4).map(d => (
+                  <div key={d.lead.id} className="text-sm text-foreground">
+                    <span className="font-mono text-xs text-muted-foreground mr-2">{d.lead.request_number}</span>
+                    {d.lead.client_name}
+                    <span className="text-xs text-muted-foreground"> — совпадение: {d.matches.join(', ')}</span>
+                  </div>
+                ))}
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8"
+                onClick={() => setDupAcknowledged(true)}
+                disabled={dupAcknowledged}
+              >
+                {dupAcknowledged ? 'Дубль подтверждён — можно создавать' : 'Всё равно создать новый лид'}
+              </Button>
+            </div>
+          )}
           {/* Client name with autocomplete */}
           <div className="space-y-1.5 relative">
             <Label className="typo-text font-medium">Контактное лицо <span className="text-destructive">*</span></Label>

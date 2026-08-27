@@ -23,6 +23,7 @@ class Lead extends ActiveRecord
             ['source', 'string', 'max' => 50],
             ['channel', 'string', 'max' => 50],
             ['status', 'string', 'max' => 50],
+            ['status', 'in', 'range' => ['new', 'called', 'survey_scheduled', 'survey_done', 'cp_issued', 'converted', 'rejected']],
             ['comment', 'string'],
             ['is_agent', 'boolean'],
             ['agent_user_id', 'integer'],

@@ -164,21 +164,20 @@ class MonthlyProjectController extends BaseApiController
         }
         $y = (int) date('Y');
         $mm = (int) date('n');
-        $existing = MonthlyServiceCycle::findOne([
-            'monthly_project_id' => $m->id, 'period_year' => $y, 'period_month' => $mm,
-        ]);
-        if ($existing) {
+        if (self::cycleCovering($m, $y, $mm)) {
             Yii::$app->response->statusCode = 409;
-            return ['message' => 'Цикл за этот месяц уже создан'];
+            return ['message' => 'Цикл за этот период уже создан'];
         }
         $isFirst = !MonthlyServiceCycle::find()->where(['monthly_project_id' => $m->id])->exists();
+        $months = $m->periodMonths();
 
         $c = new MonthlyServiceCycle();
         $c->monthly_project_id = (int) $m->id;
         $c->period_year = $y;
         $c->period_month = $mm;
+        $c->period_months = $months;
         $c->billing_date = date('Y-m-d');
-        $c->amount = $m->monthly_amount;
+        $c->amount = $m->tariffAt(date('Y-m-d')) * $months;
         $c->is_first = $isFirst;
         $c->save(false);
 
@@ -191,6 +190,25 @@ class MonthlyProjectController extends BaseApiController
     }
 
     // ─── Helpers ─────────────────────────────────────────────────────
+
+    /**
+     * Есть ли цикл, покрывающий указанный месяц (с учётом периодичности:
+     * квартальный цикл покрывает 3 месяца от своего начала).
+     */
+    public static function cycleCovering(MonthlyProject $p, int $year, int $month): ?MonthlyServiceCycle
+    {
+        $target = $year * 12 + $month;
+        /** @var MonthlyServiceCycle[] $cycles */
+        $cycles = MonthlyServiceCycle::find()->where(['monthly_project_id' => $p->id])->all();
+        foreach ($cycles as $c) {
+            $start = ((int) $c->period_year) * 12 + (int) $c->period_month;
+            $len = max(1, (int) ($c->period_months ?: 1));
+            if ($target >= $start && $target < $start + $len) {
+                return $c;
+            }
+        }
+        return null;
+    }
 
     private function findModel(int $id): MonthlyProject
     {

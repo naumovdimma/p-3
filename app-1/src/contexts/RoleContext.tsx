@@ -12,10 +12,10 @@ export type UserRole =
   | 'object_manager'
   | 'designer'
   | 'supply'
-  | 'supply_manager'
-  | 'installer'
-  | 'warehouse_manager'
-  | 'logistics_manager'
+  | 'tender_specialist'
+  | 'commissioning_engineer'
+  | 'service_engineer'
+  | 'installation_team'
   | 'admin'
   | 'agent';
 
@@ -30,10 +30,10 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   object_manager: 'Менеджер объекта',
   designer: 'Проектировщик',
   supply: 'Снабжение и склад',
-  supply_manager: 'Менеджер снабжения',
-  installer: 'Монтажник',
-  warehouse_manager: 'Кладовщик',
-  logistics_manager: 'Логист',
+  tender_specialist: 'Тендерный специалист',
+  commissioning_engineer: 'Инженер ПНР',
+  service_engineer: 'Сервисная служба',
+  installation_team: 'Монтажная бригада',
   admin: 'Администратор',
   agent: 'Агент',
 };
@@ -49,13 +49,14 @@ export const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
   object_manager: 'Ведение договора, общение с заказчиком',
   designer: 'Проектирование, сметы, ИД',
   supply: 'Закупки, склад, контроль наличия',
-  supply_manager: 'Управление закупками и поставщиками',
-  installer: 'Монтажные работы на объектах',
-  warehouse_manager: 'Приём, хранение, отгрузка ТМЦ',
-  logistics_manager: 'Доставка, маршруты, транспорт',
+  tender_specialist: 'Торги, ЕИС, банковские гарантии, НМЦК',
+  commissioning_engineer: 'Пусконаладка, сдача 112, ПНР',
+  service_engineer: 'Гарантийные обращения, ТО, сервисные выезды',
+  installation_team: 'Монтаж на объекте, чек-листы, фотоотчёты',
   admin: 'Системное администрирование',
   agent: 'Продажи, только лиды',
 };
+
 
 interface RoleContextType {
   role: UserRole | null;

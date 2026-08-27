@@ -2,24 +2,20 @@ import { useState, useEffect, useCallback } from 'react';
 import { format, isPast, differenceInDays } from 'date-fns';
 import { ru } from 'date-fns/locale';
 import { Project, KanbanColumn } from '@/types/project';
-import { generateStageTasks, ProjectTask, TaskPriority, TASK_STATUS_LABEL } from '@/types/project-tasks';
+import { generateStageTasks, ProjectTask } from '@/types/project-tasks';
 import { COLUMN_LABELS } from '@/types/kanban-guards';
 import { useRole } from '@/contexts/RoleContext';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Calendar } from '@/components/ui/calendar';
 import { cn } from '@/lib/utils';
 import {
-  Circle, Loader2, CheckSquare, Square, AlertTriangle, ArrowRight, Plus, CalendarIcon,
+  Circle, CheckSquare, Square, ArrowRight, Plus, CalendarIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { tasksApi } from '@/services/api-extended';
+import { TaskCreateDialog } from '@/components/tasks/TaskCreateDialog';
 import { getTaskStatusOverrides, saveTaskStatusOverride } from '@/services/task-status-overrides';
+
 
 import { IncomingStageDetail } from './IncomingStageDetail';
 import { SalesQuizStageDetail } from './SalesQuizStageDetail';
@@ -87,9 +83,10 @@ function TaskCard({ task, onManualComplete, onManualUncomplete }: {
 
   return (
     <div className={cn(
-      'flex items-center gap-2.5 py-2 px-2.5 rounded-lg typo-text border',
+      'flex items-start gap-2.5 py-2 px-2.5 rounded-lg typo-text border',
       isDone ? 'border-border/50 bg-transparent' : 'border-border bg-card',
     )}>
+      <div className="pt-0.5">
       {isDone && canToggle ? (
         <button onClick={() => onManualUncomplete?.(task.id)} className="shrink-0 hover:text-primary transition-colors">
           <CheckSquare size={14} className="text-status-success" />
@@ -103,8 +100,12 @@ function TaskCard({ task, onManualComplete, onManualUncomplete }: {
       ) : (
         <Circle size={14} className="text-muted-foreground shrink-0" />
       )}
+      </div>
       <div className="flex-1 min-w-0">
         <span className={cn(isDone ? 'text-muted-foreground line-through' : 'text-foreground')}>{task.title}</span>
+        {task.description && (
+          <p className="typo-descriptor text-[13px] text-muted-foreground mt-1 whitespace-pre-line">{task.description}</p>
+        )}
         {task.deadline && !isDone && (() => {
           const deadlineDate = new Date(task.deadline);
           const overdue = isPast(deadlineDate);
@@ -124,6 +125,7 @@ function TaskCard({ task, onManualComplete, onManualUncomplete }: {
     </div>
   );
 }
+
 
 function TaskList({ tasks, onManualComplete, onManualUncomplete }: {
   tasks: ProjectTask[];
@@ -192,24 +194,32 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
         project_id: project.id,
         stage: project.column,
       });
-      const mapped: ProjectTask[] = backendTasks.map((t: any) => ({
-        id: `manual-${t.id}`,
-        _backendId: String(t.id),
-        project_id: String(t.project_id),
-        project_title: project.title,
-        title: t.title,
-        assignee_role: t.assignee_role,
-        status: t.status || 'todo',
-        blocking: false,
-        stage: t.stage,
-        created_at: t.created_at,
-        completion_type: 'manual' as const,
-        source: 'manual' as const,
-        priority: t.priority || 'medium',
-        subtasks: [],
-        created_by: t.created_by || '',
-        deadline: t.deadline,
-      }));
+      const mapped: ProjectTask[] = backendTasks.map((t: any) => {
+        const lines = String(t.description || '').split('\n');
+        const nameLine = lines.find((l: string) => l.startsWith('Исполнитель: '));
+        const body = lines.filter((l: string) => !l.startsWith('Исполнитель: ')).join('\n').trim();
+        return {
+          id: `manual-${t.id}`,
+          _backendId: String(t.id),
+          project_id: String(t.project_id),
+          project_title: project.title,
+          title: t.title,
+          description: body || undefined,
+          assignee_name: nameLine ? nameLine.slice('Исполнитель: '.length).trim() : undefined,
+          assignee_role: t.assignee_role,
+          status: t.status || 'todo',
+          blocking: false,
+          stage: t.stage,
+          created_at: t.created_at,
+          completion_type: 'manual' as const,
+          source: 'manual' as const,
+          priority: t.priority || 'medium',
+          subtasks: [],
+          created_by: t.created_by || '',
+          deadline: t.deadline,
+        } as ProjectTask;
+      });
+
       setManualTasks(mapped);
     } catch (e) {
       console.warn('[WorkspaceTab] Failed to load tasks', e);
@@ -239,13 +249,8 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
 
   const tasks = [...autoTasks, ...manualTasks];
 
-  const ASSIGNEE_ROLES = ['Менеджер', 'Гл. менеджер', 'Инженер', 'Бухгалтер', 'Гл. бухгалтер', 'Снабжение', 'Проектировщик'];
   const STAGE_OPTIONS: KanbanColumn[] = ['incoming', 'sales_quiz', 'cp_approval', 'supply', 'installation', 'mounting', 'commissioning', 'handover_112', 'documents', 'maintenance'];
-  const [newTitle, setNewTitle] = useState('');
-  const [newAssignee, setNewAssignee] = useState('');
-  const [newPriority, setNewPriority] = useState<TaskPriority>('medium');
-  const [newDeadline, setNewDeadline] = useState<Date | undefined>(undefined);
-  const [newStage, setNewStage] = useState<KanbanColumn>(project.column);
+
 
   const handleManualComplete = async (taskId: string) => {
     if (taskId.endsWith('-at3b') || taskId === 'at3b') {
@@ -301,36 +306,8 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
     toast.success('Задача возвращена в работу');
   };
 
-  const handleCreateTask = async () => {
-    if (!newTitle || !newAssignee) {
-      toast.error('Заполните все поля');
-      return;
-    }
-    try {
-      await tasksApi.create({
-        project_id: Number(project.id),
-        title: newTitle,
-        assignee_role: newAssignee,
-        status: 'todo',
-        priority: newPriority,
-        stage: newStage,
-        is_manual: true,
-        created_by: 'Директор',
-        deadline: newDeadline ? format(newDeadline, 'yyyy-MM-dd') : undefined,
-      });
-      toast.success('Задача создана');
-      setNewTitle('');
-      setNewAssignee('');
-      setNewPriority('medium');
-      setNewDeadline(undefined);
-      setNewStage(project.column);
-      setCreateOpen(false);
-      loadManualTasks();
-    } catch (e) {
-      console.warn('Failed to create task', e);
-      toast.error('Ошибка создания задачи');
-    }
-  };
+
+
 
   return (
     <div>
@@ -361,83 +338,34 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
       </div>
 
       {isManagement && !readOnly && (
-        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-          <DialogContent className="sm:max-w-[420px]">
-            <DialogHeader>
-              <DialogTitle>Новая задача для «{project.title}»</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 py-2">
-              <div>
-                <Label className="mb-1.5 block">Название *</Label>
-                <Input value={newTitle} onChange={e => setNewTitle(e.target.value)} placeholder="Описание задачи…" />
-              </div>
-              <div>
-                <Label className="mb-1.5 block">Исполнитель (роль) *</Label>
-                <Select value={newAssignee} onValueChange={setNewAssignee}>
-                  <SelectTrigger><SelectValue placeholder="Выберите роль" /></SelectTrigger>
-                  <SelectContent>
-                    {ASSIGNEE_ROLES.map(r => (
-                      <SelectItem key={r} value={r}>{r}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label className="mb-1.5 block">Этап</Label>
-                <Select value={newStage} onValueChange={v => setNewStage(v as KanbanColumn)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {STAGE_OPTIONS.map(s => (
-                      <SelectItem key={s} value={s}>{COLUMN_LABELS[s]}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label className="mb-1.5 block">Приоритет</Label>
-                <Select value={newPriority} onValueChange={v => setNewPriority(v as TaskPriority)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="high">Высокий</SelectItem>
-                    <SelectItem value="medium">Средний</SelectItem>
-                    <SelectItem value="low">Низкий</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label className="mb-1.5 block">Дедлайн</Label>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className={cn(
-                        'w-full justify-start text-left font-normal',
-                        !newDeadline && 'text-muted-foreground'
-                      )}
-                    >
-                      <CalendarIcon size={14} className="mr-2" />
-                      {newDeadline ? format(newDeadline, 'd MMMM yyyy', { locale: ru }) : 'Выберите дату'}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0" align="start">
-                    <Calendar
-                      mode="single"
-                      selected={newDeadline}
-                      onSelect={setNewDeadline}
-                      initialFocus
-                      className={cn("p-3 pointer-events-auto")}
-                    />
-                  </PopoverContent>
-                </Popover>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setCreateOpen(false)}>Отмена</Button>
-              <Button onClick={handleCreateTask}>Создать</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <TaskCreateDialog
+          open={createOpen}
+          onOpenChange={setCreateOpen}
+          contextTitle={project.title}
+          defaultStage={project.column}
+          stageOptions={STAGE_OPTIONS.map(s => ({ value: s, label: COLUMN_LABELS[s] }))}
+          onSubmit={async (p) => {
+            const description = [
+              p.assignee_name ? `Исполнитель: ${p.assignee_name}` : '',
+              p.description || '',
+            ].filter(Boolean).join('\n') || undefined;
+            await tasksApi.create({
+              project_id: Number(project.id),
+              title: p.title,
+              description,
+              assignee_role: p.assignee_role,
+              status: 'todo',
+              priority: p.priority,
+              stage: p.stage,
+              is_manual: true,
+              created_by: p.created_by || 'Директор',
+              deadline: p.deadline || undefined,
+            });
+            loadManualTasks();
+          }}
+        />
       )}
+
     </div>
   );
 }

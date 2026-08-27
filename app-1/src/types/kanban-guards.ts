@@ -52,7 +52,27 @@ export function checkMoveGuard(project: Project, target: KanbanColumn): GuardRes
         { label: 'Аванс получен', passed: project.sales.advance_payment_confirmed, field: 'advance_payment_confirmed' },
       );
     }
+    // Банковская гарантия — обязательное условие подписания контракта
+    if (project.sales.bg_required) {
+      const bgOk = project.sales.bg_status === 'received' && !!project.sales.bg_file_uploaded;
+      checks.push(
+        { label: 'Банковская гарантия получена и загружена', passed: bgOk, field: 'bg_status' },
+      );
+      const bgValid = project.sales.bg_valid_until;
+      const contractEnd = project.stage_deadlines?.maintenance || project.deadline;
+      if (bgValid && contractEnd) {
+        // Срок БГ должен покрывать срок контракта + 1 месяц (44-ФЗ)
+        const needUntil = new Date(contractEnd);
+        needUntil.setMonth(needUntil.getMonth() + 1);
+        checks.push({
+          label: 'Срок БГ покрывает срок контракта + 1 месяц',
+          passed: new Date(bgValid).getTime() >= needUntil.getTime(),
+          field: 'bg_valid_until',
+        });
+      }
+    }
   }
+
 
   // Installation (Документы производства) → Mounting (Производство и монтаж)
   if (target === 'mounting') {

@@ -14,12 +14,12 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/dialog';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { COLUMN_LABELS } from '@/types/kanban-guards';
 import type { KanbanColumn } from '@/types/project';
 import type { TaskPriority, TaskCompletionType } from '@/types/project-tasks';
-import { taskPatternsApi, type TaskPattern } from '@/services/task-patterns';
+import { taskPatternsApi, isBuiltinPattern, type TaskPattern } from '@/services/task-patterns';
 
 const STAGES: KanbanColumn[] = [
   'incoming', 'sales_quiz', 'cp_approval', 'supply',
@@ -73,8 +73,8 @@ export function TaskPatternsSection() {
   const load = async () => {
     setLoading(true);
     try {
-      const data = await taskPatternsApi.loadAll();
-      setPatterns(data);
+      await taskPatternsApi.loadAll();
+      setPatterns(taskPatternsApi.getProjectPatterns());
     } finally {
       setLoading(false);
     }
@@ -95,7 +95,7 @@ export function TaskPatternsSection() {
   const openEdit = (p: TaskPattern) => {
     setEditing(p);
     setForm({
-      stage: p.stage,
+      stage: p.stage as KanbanColumn,
       title: p.title,
       description: p.description || '',
       assignee_role: p.assignee_role,
@@ -144,13 +144,17 @@ export function TaskPatternsSection() {
   };
 
   const remove = async (p: TaskPattern) => {
-    if (!confirm(`Удалить паттерн «${p.title}»?`)) return;
+    const builtin = isBuiltinPattern(p);
+    const question = builtin
+      ? `Сбросить настройки задачи «${p.title}» к значениям по умолчанию?`
+      : `Удалить паттерн «${p.title}»?`;
+    if (!confirm(question)) return;
     try {
       await taskPatternsApi.remove(p.id);
-      toast.success('Паттерн удалён');
+      toast.success(builtin ? 'Настройки сброшены' : 'Паттерн удалён');
       load();
     } catch {
-      toast.error('Ошибка удаления');
+      toast.error('Ошибка');
     }
   };
 
@@ -163,9 +167,10 @@ export function TaskPatternsSection() {
     <div>
       <div className="flex items-start justify-between mb-4 gap-4">
         <div>
-          <h2 className="typo-h2">Паттерны автоматических задач</h2>
+          <h2 className="typo-h2">Паттерны задач проектов</h2>
           <p className="typo-descriptor mt-0.5">
-            Управление пулом задач, которые создаются автоматически на каждом этапе проекта
+            Все задачи этапов проекта, включая зашитые в процессе. Можно переименовать,
+            сменить исполнителя, приоритет, дедлайн или отключить
           </p>
         </div>
         <Button size="sm" onClick={openCreate}>
@@ -217,9 +222,18 @@ export function TaskPatternsSection() {
             <TableRow key={p.id} className={!p.is_active ? 'opacity-50' : ''}>
               <TableCell className="text-muted-foreground">{idx + 1}</TableCell>
               <TableCell>
-                <Badge variant="secondary" className="font-normal">{COLUMN_LABELS[p.stage]}</Badge>
+                <Badge variant="secondary" className="font-normal">{COLUMN_LABELS[p.stage as KanbanColumn]}</Badge>
               </TableCell>
-              <TableCell className="font-medium max-w-md">{p.title}</TableCell>
+              <TableCell className="font-medium max-w-md">
+                <div className="flex items-center gap-2">
+                  <span>{p.title}</span>
+                  {isBuiltinPattern(p) && (
+                    <Badge variant="outline" className="font-normal text-muted-foreground shrink-0">
+                      Из процесса
+                    </Badge>
+                  )}
+                </div>
+              </TableCell>
               <TableCell>
                 <Badge variant="outline">{p.assignee_role}</Badge>
               </TableCell>
@@ -235,8 +249,16 @@ export function TaskPatternsSection() {
                   <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(p)}>
                     <Pencil size={13} />
                   </Button>
-                  <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => remove(p)}>
-                    <Trash2 size={13} className="text-destructive" />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    onClick={() => remove(p)}
+                    title={isBuiltinPattern(p) ? 'Сбросить к значениям по умолчанию' : 'Удалить'}
+                  >
+                    {isBuiltinPattern(p)
+                      ? <RotateCcw size={13} className="text-muted-foreground" />
+                      : <Trash2 size={13} className="text-destructive" />}
                   </Button>
                 </div>
               </TableCell>
@@ -254,13 +276,17 @@ export function TaskPatternsSection() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[480px]">
           <DialogHeader>
-            <DialogTitle>{editing ? 'Редактировать паттерн' : 'Новый паттерн задачи'}</DialogTitle>
+            <DialogTitle>
+              {editing
+                ? (isBuiltinPattern(editing) ? 'Настройка задачи процесса' : 'Редактировать паттерн')
+                : 'Новый паттерн задачи'}
+            </DialogTitle>
           </DialogHeader>
 
           <div className="space-y-3 py-2">
             <div>
               <Label className="mb-1.5 block">Этап *</Label>
-              <Select value={form.stage} onValueChange={v => setForm({ ...form, stage: v as KanbanColumn })}>
+              <Select disabled={!!editing && isBuiltinPattern(editing)} value={form.stage} onValueChange={v => setForm({ ...form, stage: v as KanbanColumn })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {STAGES.map(s => <SelectItem key={s} value={s}>{COLUMN_LABELS[s]}</SelectItem>)}
@@ -307,6 +333,7 @@ export function TaskPatternsSection() {
               <div>
                 <Label className="mb-1.5 block">Тип завершения</Label>
                 <Select
+                  disabled={!!editing && isBuiltinPattern(editing)}
                   value={form.completion_type}
                   onValueChange={v => setForm({ ...form, completion_type: v as TaskCompletionType })}
                 >

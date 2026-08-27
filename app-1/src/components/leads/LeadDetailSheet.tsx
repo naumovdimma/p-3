@@ -10,11 +10,15 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import {
-  Mail, Phone, MessageCircle, Send, Globe, ExternalLink, Save, X, User, Building2, Hash, Loader2, Target,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+} from '@/components/ui/dialog';
+import {
+  Mail, Phone, MessageCircle, Send, Globe, ExternalLink, Save, X, User, Building2, Hash, Loader2, Target, ArrowRight,
 } from 'lucide-react';
+
 import { cn } from '@/lib/utils';
-import type { Lead, LeadChannel, LeadStatus, LeadWorkDirection, LeadQualification } from '@/types/lead';
-import { CHANNEL_LABELS, STATUS_LABELS, WORK_DIRECTION_LABELS, QUALIFICATION_LABELS } from '@/types/lead';
+import type { Lead, LeadChannel, LeadStatus, LeadWorkDirection, LeadQualification, LeadRejectReason } from '@/types/lead';
+import { CHANNEL_LABELS, STATUS_LABELS, WORK_DIRECTION_LABELS, QUALIFICATION_LABELS, REJECT_REASON_LABELS, LEAD_STATUS_COLORS, PIPELINE_STAGES } from '@/types/lead';
 
 import { COLUMN_LABELS } from '@/types/kanban-guards';
 import { projectsApi } from '@/services/api';
@@ -35,11 +39,43 @@ const channelIcons: Record<LeadChannel, React.ReactNode> = {
   website_form: <Globe size={16} />,
 };
 
-const statusColors: Record<LeadStatus, string> = {
-  new: 'bg-[hsl(var(--status-info-bg))] text-[hsl(var(--status-info))] border-[hsl(var(--status-info)/.2)]',
-  in_progress: 'bg-[hsl(var(--status-warning-bg))] text-[hsl(var(--status-warning))] border-[hsl(var(--status-warning)/.2)]',
-  converted: 'bg-[hsl(var(--status-success-bg))] text-[hsl(var(--status-success))] border-[hsl(var(--status-success)/.2)]',
-  rejected: 'bg-[hsl(var(--status-error-bg))] text-[hsl(var(--status-error))] border-[hsl(var(--status-error)/.2)]',
+const statusColors = LEAD_STATUS_COLORS;
+
+const normText = (value?: string) => (value || '').toLowerCase().replace(/[«»"'.,]/g, '').replace(/\s+/g, ' ').trim();
+const normDigits = (value?: string) => (value || '').replace(/\D/g, '');
+
+const isProjectLinkedToLead = (project: Project, lead: Lead): boolean => {
+  if (lead.project_id && String(lead.project_id) === String(project.id)) return true;
+  if (project.lead_id && String(project.lead_id) === String(lead.id)) return true;
+
+  const leadObjectId = lead.object_id ? String(lead.object_id) : '';
+  if (leadObjectId) {
+    if (project.object_id && String(project.object_id) === leadObjectId) return true;
+    if ((project.sites ?? []).some(site => site.object_id && String(site.object_id) === leadObjectId)) return true;
+  }
+
+  const leadRequest = normText(lead.request_number);
+  if (leadRequest && normText(project.request_number) === leadRequest) return true;
+
+  const leadInn = normDigits(lead.client_inn);
+  const projectInn = normDigits(project.client_inn);
+  if (leadInn && projectInn && leadInn === projectInn) return true;
+
+  const leadEmail = normText(lead.client_email);
+  const projectEmail = normText(project.client_email);
+  if (leadEmail && projectEmail && leadEmail === projectEmail) return true;
+
+  const leadPhone = normDigits(lead.client_phone).slice(-10);
+  const projectPhone = normDigits(project.client_phone).slice(-10);
+  if (leadPhone.length === 10 && projectPhone.length === 10 && leadPhone === projectPhone) return true;
+
+  const leadAddress = normText(lead.client_address);
+  const projectAddresses = [project.address, ...(project.sites ?? []).map(site => site.address)].map(normText).filter(Boolean);
+  if (leadAddress && projectAddresses.includes(leadAddress)) return true;
+
+  const leadName = normText(lead.client_name);
+  const projectClient = normText(project.client_name);
+  return leadName.length > 2 && projectClient.length > 2 && leadName === projectClient;
 };
 
 interface LeadDetailSheetProps {
@@ -53,9 +89,13 @@ interface LeadDetailSheetProps {
 export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpenProject }: LeadDetailSheetProps) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [statusSaving, setStatusSaving] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState<LeadRejectReason | undefined>(undefined);
   const [form, setForm] = useState<Lead | null>(null);
   const [allProjects, setAllProjects] = useState<Project[]>([]);
   const [objects, setObjects] = useState<ObjectPassport[]>(() => objectsApi.list());
+
 
   useEffect(() => {
     if (open && lead) {
@@ -68,18 +108,15 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
 
   const currentLead = editing && form ? form : lead;
 
-  const norm = (s?: string) => (s || '').toLowerCase().replace(/[\s.,]+/g, '');
-  const linkedObjects = objects.filter(o => {
-    if (!lead) return false;
-    if (lead.client_inn && o.client_inn && lead.client_inn === o.client_inn) return true;
-    if (lead.client_address && o.address && norm(lead.client_address) === norm(o.address)) return true;
-    return !!lead.client_name && !!o.client_name && norm(lead.client_name) === norm(o.client_name);
-  });
-
   if (!currentLead) return null;
 
-
-  const linkedProjects = allProjects.filter(p => lead?.project_id === p.id);
+  const linkedProjects = allProjects.filter(project => isProjectLinkedToLead(project, currentLead));
+  const linkedObjects = objects.filter(o => {
+    if (currentLead.object_id && String(currentLead.object_id) === String(o.id)) return true;
+    if (currentLead.client_inn && o.client_inn && normDigits(currentLead.client_inn) === normDigits(o.client_inn)) return true;
+    if (currentLead.client_address && o.address && normText(currentLead.client_address) === normText(o.address)) return true;
+    return !!currentLead.client_name && !!o.client_name && normText(currentLead.client_name) === normText(o.client_name);
+  });
 
   const startEdit = () => {
     setForm({ ...currentLead });
@@ -93,6 +130,10 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
 
   const saveEdit = async () => {
     if (!form || !lead) return;
+    if (form.status === 'rejected' && !form.reject_reason) {
+      toast.error('Укажите причину отказа');
+      return;
+    }
     setSaving(true);
     try {
       const updated = await updateLead(lead.id, form);
@@ -112,6 +153,37 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
     if (form) setForm({ ...form, [key]: value });
   };
 
+  /** Быстрая смена статуса без входа в режим редактирования. */
+  const changeStatus = async (status: LeadStatus, rejectReason?: LeadRejectReason) => {
+    if (!lead || status === lead.status) return;
+    if (status === 'rejected' && !rejectReason && !lead.reject_reason) {
+      setRejectOpen(true);
+      return;
+    }
+    setStatusSaving(true);
+    try {
+      const patch: Partial<Lead> = { status };
+      if (status === 'rejected') patch.reject_reason = rejectReason || lead.reject_reason;
+      const updated = await updateLead(lead.id, patch as Lead);
+      onLeadUpdate(updated);
+      if (form) setForm({ ...form, ...patch });
+      setRejectOpen(false);
+      setRejectReason(undefined);
+      toast.success(`Статус: ${STATUS_LABELS[status]}`);
+    } catch (e) {
+      console.error('[LeadDetailSheet] status change error', e);
+      toast.error('Не удалось изменить статус');
+    } finally {
+      setStatusSaving(false);
+    }
+  };
+
+  const nextStage = (() => {
+    const idx = PIPELINE_STAGES.indexOf(currentLead.status);
+    if (idx < 0 || idx >= PIPELINE_STAGES.length - 1) return null;
+    return PIPELINE_STAGES[idx + 1];
+  })();
+
   return (
     <Sheet open={open} onOpenChange={(v) => { if (!v) cancelEdit(); onOpenChange(v); }}>
       <SheetContent side="right" className="w-full sm:max-w-[580px] p-0 flex flex-col overflow-hidden">
@@ -128,11 +200,25 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Badge variant="outline" className={cn('text-xs', statusColors[currentLead.status])}>
-                {STATUS_LABELS[currentLead.status]}
-              </Badge>
+              <Select
+                value={currentLead.status}
+                onValueChange={(v) => changeStatus(v as LeadStatus)}
+                disabled={statusSaving || editing}
+              >
+                <SelectTrigger className={cn('h-8 w-[210px] text-sm', statusColors[currentLead.status])}>
+                  {statusSaving
+                    ? <span className="flex items-center gap-1.5"><Loader2 size={14} className="animate-spin" /> Сохранение…</span>
+                    : <SelectValue />}
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(STATUS_LABELS) as LeadStatus[]).map(s => (
+                    <SelectItem key={s} value={s}>{STATUS_LABELS[s]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
+
           <div className="flex items-center gap-4 text-sm text-muted-foreground">
             <div className="flex items-center gap-1.5">
               {channelIcons[currentLead.channel]}
@@ -165,10 +251,24 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
                 </Button>
               </>
             ) : (
-              <Button size="sm" variant="outline" onClick={startEdit}>
-                Редактировать
-              </Button>
+              <>
+                <Button size="sm" variant="outline" onClick={startEdit}>
+                  Редактировать
+                </Button>
+                {nextStage && (
+                  <Button size="sm" className="gap-1.5" disabled={statusSaving} onClick={() => changeStatus(nextStage)}>
+                    <ArrowRight size={14} />
+                    {STATUS_LABELS[nextStage]}
+                  </Button>
+                )}
+                {currentLead.status !== 'rejected' && (
+                  <Button size="sm" variant="ghost" disabled={statusSaving} onClick={() => setRejectOpen(true)}>
+                    Отклонить
+                  </Button>
+                )}
+              </>
             )}
+
           </div>
 
           {/* Client info */}
@@ -262,11 +362,56 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
                       <Select value={form?.status} onValueChange={v => updateField('status', v as LeadStatus)}>
                         <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          {Object.entries(STATUS_LABELS).map(([k, v]) => (
-                            <SelectItem key={k} value={k}>{v}</SelectItem>
+                          {PIPELINE_STAGES.map(k => (
+                            <SelectItem key={k} value={k}>{STATUS_LABELS[k]}</SelectItem>
                           ))}
+                          <SelectItem value="rejected">{STATUS_LABELS.rejected}</SelectItem>
                         </SelectContent>
                       </Select>
+                    </div>
+                    {form?.status === 'rejected' && (
+                      <div className="grid grid-cols-1 gap-3">
+                        <div>
+                          <Label className="text-xs text-muted-foreground mb-1.5 block">
+                            Причина отказа <span className="text-destructive">*</span>
+                          </Label>
+                          <Select
+                            value={form?.reject_reason ?? ''}
+                            onValueChange={v => updateField('reject_reason', v as LeadRejectReason)}
+                          >
+                            <SelectTrigger className="h-9"><SelectValue placeholder="Выберите причину" /></SelectTrigger>
+                            <SelectContent>
+                              {Object.entries(REJECT_REASON_LABELS).map(([k, v]) => (
+                                <SelectItem key={k} value={k}>{v}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div>
+                          <Label className="text-xs text-muted-foreground mb-1.5 block">Комментарий к отказу</Label>
+                          <Textarea
+                            value={form?.reject_comment ?? ''}
+                            onChange={e => updateField('reject_comment', e.target.value)}
+                            className="min-h-[60px]"
+                            placeholder="Детали: конкурент, ожидаемая цена, срок возврата к диалогу"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {!editing && currentLead.status === 'rejected' && (
+                  <>
+                    <div className="h-px bg-border" />
+                    <div>
+                      <Label className="text-xs text-muted-foreground mb-1.5 block">Причина отказа</Label>
+                      <p className="text-sm font-medium">
+                        {currentLead.reject_reason ? REJECT_REASON_LABELS[currentLead.reject_reason] : '— не указана'}
+                      </p>
+                      {currentLead.reject_comment && (
+                        <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">{currentLead.reject_comment}</p>
+                      )}
                     </div>
                   </>
                 )}
@@ -481,6 +626,34 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
           </div>
 
         </div>
+
+        <Dialog open={rejectOpen} onOpenChange={(v) => { setRejectOpen(v); if (!v) setRejectReason(undefined); }}>
+          <DialogContent className="sm:max-w-[420px]">
+            <DialogHeader>
+              <DialogTitle>Причина отказа</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Label className="text-sm">Выберите причину</Label>
+              <Select value={rejectReason} onValueChange={(v) => setRejectReason(v as LeadRejectReason)}>
+                <SelectTrigger><SelectValue placeholder="Не выбрано" /></SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(REJECT_REASON_LABELS) as LeadRejectReason[]).map(r => (
+                    <SelectItem key={r} value={r}>{REJECT_REASON_LABELS[r]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setRejectOpen(false)}>Отмена</Button>
+              <Button
+                disabled={!rejectReason || statusSaving}
+                onClick={() => rejectReason && changeStatus('rejected', rejectReason)}
+              >
+                {statusSaving ? <Loader2 size={14} className="animate-spin" /> : 'Отклонить лид'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </SheetContent>
     </Sheet>
   );

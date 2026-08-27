@@ -23,9 +23,20 @@ import {
 } from '@/types/object-passport';
 import { objectsApi } from '@/services/object-passports';
 import { projectsApi } from '@/services/api';
+import { getLeads } from '@/services/leads-data';
 import { monthlyApi, subscribeMonthly } from '@/services/monthly-projects';
 import type { Project } from '@/types/project';
+import type { Lead } from '@/types/lead';
+import {
+  STATUS_LABELS as LEAD_STATUS_LABELS,
+  CHANNEL_LABELS as LEAD_CHANNEL_LABELS,
+} from '@/types/lead';
 import type { MonthlyProject } from '@/types/monthly-project';
+import {
+  linkedProjectsFor, linkedMonthlyFor, linkedLeadsFor, monthlyStageLabel,
+} from '@/services/object-links';
+import { COLUMN_LABELS } from '@/types/kanban-guards';
+import { useNavigate } from 'react-router-dom';
 
 interface Props {
   object: ObjectPassport | null;
@@ -64,36 +75,120 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+interface TimelineItem {
+  id: string;
+  kind: 'lead' | 'project' | 'monthly';
+  date?: string;
+  title: string;
+  subtitle?: string;
+  project?: Project;
+  monthly?: MonthlyProject;
+  lead?: Lead;
+}
+
+const TIMELINE_TONE: Record<TimelineItem['kind'], string> = {
+  lead: 'bg-[hsl(var(--status-info))]',
+  project: 'bg-primary',
+  monthly: 'bg-[hsl(var(--status-success))]',
+};
+
+const TIMELINE_LABEL: Record<TimelineItem['kind'], string> = {
+  lead: 'Лид',
+  project: 'Проект',
+  monthly: 'ТО',
+};
+
+const MONTHLY_PAYMENT_LABELS: Record<string, string> = {
+  paid: 'оплачено',
+  unpaid: 'не оплачено',
+  overdue: 'просрочка',
+};
+
+
+
+
 export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject }: Props) {
   const [draft, setDraft] = useState<ObjectPassport | null>(object);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [leads, setLeads] = useState<Lead[]>([]);
   const [monthly, setMonthly] = useState<MonthlyProject[]>(monthlyApi.list());
   const [uploadCategory, setUploadCategory] = useState<ObjectAttachmentCategory>('bti_plans');
   const fileInput = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
 
   useEffect(() => { setDraft(object); }, [object]);
 
   useEffect(() => {
     if (!open) return;
     projectsApi.getAll().then(setProjects).catch(() => {});
+    getLeads().then(setLeads).catch(() => {});
     void monthlyApi.refresh();
     const unsub = subscribeMonthly(() => setMonthly(monthlyApi.list()));
     return unsub;
   }, [open]);
 
   const linkedProjects = useMemo(
-    () => projects.filter(p =>
-      (p.object_id && String(p.object_id) === draft?.id) ||
-      (p.sites ?? []).some(st => st.object_id && String(st.object_id) === draft?.id)),
-    [projects, draft?.id],
+    () => (draft ? linkedProjectsFor(draft, projects) : []),
+    [projects, draft],
   );
   const linkedMonthly = useMemo(
-    () => monthly.filter(m =>
-      (m.object_id && String(m.object_id) === draft?.id) ||
-      (m.addresses ?? []).some(a => a.object_id && String(a.object_id) === draft?.id) ||
-      (m.sites ?? []).some(st => st.object_id && String(st.object_id) === draft?.id)),
-    [monthly, draft?.id],
+    () => (draft ? linkedMonthlyFor(draft, monthly) : []),
+    [monthly, draft],
   );
+
+  /** Лиды: прямая связь, связь через проект (в обе стороны) либо совпадение адреса. */
+  const linkedLeads = useMemo(
+    () => (draft ? linkedLeadsFor(draft, leads, linkedProjects) : []),
+    [leads, linkedProjects, draft],
+  );
+
+
+  /** Единая хронология: лиды → проекты → договоры ТО. */
+  const timeline = useMemo(() => {
+    const items: TimelineItem[] = [];
+    linkedLeads.forEach(l => items.push({
+      id: `lead_${l.id}`,
+      kind: 'lead',
+      date: l.created_at,
+      title: `Заявка ${l.request_number || ''}`.trim(),
+      subtitle: [l.client_name, LEAD_STATUS_LABELS[l.status]].filter(Boolean).join(' · '),
+      lead: l,
+    }));
+    linkedProjects.forEach(p => items.push({
+      id: `project_${p.id}`,
+      kind: 'project',
+      date: p.created_at,
+      title: p.title,
+      subtitle: `Этап: ${COLUMN_LABELS[p.column] ?? p.column}`,
+      project: p,
+    }));
+    linkedMonthly.forEach(m => items.push({
+      id: `monthly_${m.id}`,
+      kind: 'monthly',
+      date: m.created_at,
+      title: m.title,
+      subtitle: `Договор ТО ${m.request_number || ''} · ${monthlyStageLabel(m.status)}`.trim(),
+      monthly: m,
+    }));
+    return items.sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
+  }, [linkedLeads, linkedProjects, linkedMonthly]);
+
+  /** Переходы к карточкам связанных сущностей. */
+  const goToProject = (p: Project) => {
+    if (onOpenProject) { onOpenProject(p); return; }
+    onOpenChange(false);
+    navigate(`/?project=${p.id}`);
+  };
+  const goToMonthly = (m: MonthlyProject) => {
+    onOpenChange(false);
+    navigate(`/monthly?monthly=${m.id}`);
+  };
+  const goToLead = (l: Lead) => {
+    onOpenChange(false);
+    navigate(`/leads?lead=${l.id}`);
+  };
+
+
 
   /** Файлы из связанных проектов, попадающие в паспорт автоматически */
   const projectAttachments = useMemo(
@@ -402,37 +497,52 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
                 )}
                 <div className="space-y-2">
                   {draft.equipment_list.map(e => (
-                    <div key={e.id} className="grid grid-cols-[1fr_1fr_auto] gap-2">
-                      <Input
-                        placeholder="Модель"
-                        defaultValue={e.model}
-                        onBlur={ev => updateEquipment(e.id, { model: ev.target.value })}
-                      />
-                      <Input
-                        placeholder="Серийный номер"
-                        defaultValue={e.serial_number ?? ''}
-                        onBlur={ev => updateEquipment(e.id, { serial_number: ev.target.value })}
-                      />
-                      <Button variant="ghost" size="icon" onClick={() => removeEquipment(e.id)} aria-label="Удалить">
-                        <Trash2 size={15} className="text-muted-foreground" />
-                      </Button>
-                      <Field label="Дата установки">
+                    <div key={e.id} className="space-y-2 rounded-lg border border-border p-2">
+                      {e.source_project_id && (
+                        <div className="flex items-center gap-1.5">
+                          <Badge variant="outline">
+                            Из проекта{e.source_project_number ? ` ${e.source_project_number}` : ''}
+                          </Badge>
+                          {e.quantity ? (
+                            <span className="typo-descriptor text-muted-foreground">× {e.quantity}</span>
+                          ) : null}
+                        </div>
+                      )}
+                      <div className="grid grid-cols-[1fr_1fr_auto] gap-2">
                         <Input
-                          type="date"
-                          defaultValue={e.install_date ?? ''}
-                          onBlur={ev => updateEquipment(e.id, { install_date: ev.target.value })}
+                          placeholder="Модель"
+                          defaultValue={e.model}
+                          readOnly={!!e.source_project_id}
+                          className={e.source_project_id ? 'bg-muted' : undefined}
+                          onBlur={ev => updateEquipment(e.id, { model: ev.target.value })}
                         />
-                      </Field>
-                      <Field label="Гарантия до">
                         <Input
-                          type="date"
-                          defaultValue={e.warranty_until ?? ''}
-                          onBlur={ev => updateEquipment(e.id, { warranty_until: ev.target.value })}
+                          placeholder="Серийный номер"
+                          defaultValue={e.serial_number ?? ''}
+                          onBlur={ev => updateEquipment(e.id, { serial_number: ev.target.value })}
                         />
-                      </Field>
-                      <span />
+                        <Button variant="ghost" size="icon" onClick={() => removeEquipment(e.id)} aria-label="Удалить">
+                          <Trash2 size={15} className="text-muted-foreground" />
+                        </Button>
+                        <Field label="Дата установки">
+                          <Input
+                            type="date"
+                            defaultValue={e.install_date ?? ''}
+                            onBlur={ev => updateEquipment(e.id, { install_date: ev.target.value })}
+                          />
+                        </Field>
+                        <Field label="Гарантия до">
+                          <Input
+                            type="date"
+                            defaultValue={e.warranty_until ?? ''}
+                            onBlur={ev => updateEquipment(e.id, { warranty_until: ev.target.value })}
+                          />
+                        </Field>
+                        <span />
+                      </div>
                     </div>
                   ))}
+
                 </div>
                 <Button variant="outline" size="sm" onClick={addEquipment}>
                   <Plus size={14} className="mr-1.5" /> Добавить оборудование
@@ -519,18 +629,56 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
 
             {/* ── Tab 5: Связанные процессы ── */}
             <TabsContent value="linked" className="m-0 space-y-4">
+              <Section title="Лиды по объекту">
+                {linkedLeads.length === 0 && <p className="typo-descriptor">Связанных лидов нет</p>}
+                {linkedLeads.map(l => (
+                  <button
+                    key={l.id}
+                    type="button"
+                    onClick={() => goToLead(l)}
+                    className="w-full text-left rounded-lg bg-muted/50 px-3 py-2.5 hover:bg-accent transition-colors space-y-1"
+                  >
+                    <div className="flex items-center gap-2">
+                      <MapPin size={14} className="text-muted-foreground shrink-0" />
+                      <span className="typo-text truncate flex-1 min-w-0">{l.client_name || 'Без названия'}</span>
+                      {l.request_number && (
+                        <Badge variant="outline" className="shrink-0">{l.request_number}</Badge>
+                      )}
+                      <ExternalLink size={14} className="text-muted-foreground shrink-0" />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-[22px] typo-descriptor">
+                      <span>Статус: {LEAD_STATUS_LABELS[l.status] ?? l.status}</span>
+                      {l.channel && <span>· {LEAD_CHANNEL_LABELS[l.channel] ?? l.channel}</span>}
+                      {l.assigned_manager_name && <span>· {l.assigned_manager_name}</span>}
+                      {l.created_at && <span>· {new Date(l.created_at).toLocaleDateString('ru-RU')}</span>}
+                    </div>
+                  </button>
+                ))}
+              </Section>
+
               <Section title="Проекты">
                 {linkedProjects.length === 0 && <p className="typo-descriptor">Связанных проектов нет</p>}
                 {linkedProjects.map(p => (
                   <button
                     key={p.id}
-                    onClick={() => onOpenProject?.(p)}
-                    className="w-full flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2.5 text-left hover:bg-accent transition-colors"
+                    type="button"
+                    onClick={() => goToProject(p)}
+                    className="w-full text-left rounded-lg bg-muted/50 px-3 py-2.5 hover:bg-accent transition-colors space-y-1"
                   >
-                    <Users size={14} className="text-muted-foreground shrink-0" />
-                    <span className="typo-text truncate flex-1 min-w-0">{p.title}</span>
-                    <Badge variant="outline" className="shrink-0">{p.request_number}</Badge>
-                    <ExternalLink size={14} className="text-muted-foreground shrink-0" />
+                    <div className="flex items-center gap-2">
+                      <Users size={14} className="text-muted-foreground shrink-0" />
+                      <span className="typo-text truncate flex-1 min-w-0">{p.title}</span>
+                      <Badge variant="outline" className="shrink-0">{p.request_number}</Badge>
+                      <ExternalLink size={14} className="text-muted-foreground shrink-0" />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-[22px] typo-descriptor">
+                      <span>Этап: {COLUMN_LABELS[p.column] ?? p.column}</span>
+                      {p.client_name && <span>· {p.client_name}</span>}
+                      {p.deadline && (
+                        <span>· Дедлайн {new Date(p.deadline).toLocaleDateString('ru-RU')}</span>
+                      )}
+                      {p.address && <span>· {p.address}</span>}
+                    </div>
                   </button>
                 ))}
               </Section>
@@ -538,12 +686,62 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
               <Section title="Ежемесячные услуги">
                 {linkedMonthly.length === 0 && <p className="typo-descriptor">Связанных договоров ТО нет</p>}
                 {linkedMonthly.map(m => (
-                  <div key={m.id} className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2.5">
-                    <Repeat size={14} className="text-muted-foreground shrink-0" />
-                    <span className="typo-text truncate flex-1 min-w-0">{m.title}</span>
-                    <Badge variant="outline" className="shrink-0">{m.request_number}</Badge>
-                  </div>
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => goToMonthly(m)}
+                    className="w-full text-left rounded-lg bg-muted/50 px-3 py-2.5 hover:bg-accent transition-colors space-y-1"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Repeat size={14} className="text-muted-foreground shrink-0" />
+                      <span className="typo-text truncate flex-1 min-w-0">{m.title}</span>
+                      <Badge variant="outline" className="shrink-0">{m.request_number}</Badge>
+                      <ExternalLink size={14} className="text-muted-foreground shrink-0" />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-[22px] typo-descriptor">
+                      <span>Этап: {monthlyStageLabel(m.status)}</span>
+                      <span>· Оплата: {MONTHLY_PAYMENT_LABELS[m.payment_status] ?? m.payment_status}</span>
+                      {m.monthly_amount > 0 && (
+                        <span>· {m.monthly_amount.toLocaleString('ru-RU')} ₽/мес</span>
+                      )}
+                      {m.contract_end_date && (
+                        <span>· до {new Date(m.contract_end_date).toLocaleDateString('ru-RU')}</span>
+                      )}
+                    </div>
+                  </button>
                 ))}
+              </Section>
+
+              <Section title="История объекта">
+                {timeline.length === 0 && <p className="typo-descriptor">Событий пока нет</p>}
+                <div className="space-y-0">
+                  {timeline.map((t, i) => (
+                    <div key={t.id} className="flex gap-3">
+                      <div className="flex flex-col items-center shrink-0 pt-1.5">
+                        <span className={cn('w-2 h-2 rounded-full', TIMELINE_TONE[t.kind])} />
+                        {i < timeline.length - 1 && <span className="flex-1 w-px bg-border my-1" />}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (t.project) goToProject(t.project);
+                          else if (t.monthly) goToMonthly(t.monthly);
+                          else if (t.lead) goToLead(t.lead);
+                        }}
+                        className="flex-1 min-w-0 text-left rounded-lg px-2 py-1.5 mb-1.5 transition-colors hover:bg-accent cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Badge variant="outline" className="shrink-0">{TIMELINE_LABEL[t.kind]}</Badge>
+                          <span className="typo-text truncate flex-1 min-w-0">{t.title}</span>
+                          <span className="typo-descriptor shrink-0">
+                            {t.date ? new Date(t.date).toLocaleDateString('ru-RU') : '—'}
+                          </span>
+                        </div>
+                        {t.subtitle && <p className="typo-descriptor mt-0.5 truncate">{t.subtitle}</p>}
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </Section>
 
               <Section title="Адрес">
@@ -552,6 +750,7 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
                   <span className="truncate">{draft.address}</span>
                 </div>
               </Section>
+
             </TabsContent>
           </div>
         </Tabs>

@@ -3,10 +3,11 @@ import { Project, Employee, EmployeeRole } from '@/types/project';
 import { employeesApi, assigneesApi } from '@/services/api';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { User, Mail, Phone, X, Loader2, HelpCircle } from 'lucide-react';
+import { User, Mail, Phone, X, Loader2, HelpCircle, FileDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { HelpRequestModal } from './HelpRequestModal';
 import { useRole } from '@/contexts/RoleContext';
+import { downloadCrewListPdf, type CrewMember } from '@/services/crew-list-pdf-generator';
 
 interface TeamTabProps {
   project: Project;
@@ -20,6 +21,10 @@ const ROLE_LABELS: Record<string, string> = {
   designer: 'Проектировщик',
   supply: 'Снабжение',
   accountant: 'Бухгалтер',
+  tender_specialist: 'Тендерный специалист',
+  commissioning_engineer: 'Инженер ПНР',
+  service_engineer: 'Сервисная служба',
+  installation_team: 'Монтажная бригада',
 };
 
 // Map role_slot to employee primary_role for filtering candidates
@@ -30,6 +35,10 @@ const ROLE_SLOT_TO_PRIMARY: Record<string, string[]> = {
   designer: ['designer'],
   supply: ['supply'],
   accountant: ['accountant', 'chief_accountant'],
+  tender_specialist: ['tender_specialist', 'head_manager', 'deputy_director'],
+  commissioning_engineer: ['commissioning_engineer', 'engineer', 'tech_director'],
+  service_engineer: ['service_engineer', 'engineer'],
+  installation_team: ['installation_team', 'engineer'],
 };
 
 interface AssigneeRecord {
@@ -144,8 +153,49 @@ export function TeamTab({ project, onProjectUpdate }: TeamTabProps) {
     );
   }
 
+  const buildCrew = (): CrewMember[] => {
+    const crew: CrewMember[] = [];
+    const seen = new Set<string>();
+    roles.forEach(role => {
+      const emp = getEmployeeForRole(role);
+      if (!emp?.id) return;
+      const key = `${emp.id}:${role}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      crew.push({
+        role: ROLE_LABELS[role],
+        name: emp.name,
+        phone: emp.phone || '—',
+        email: emp.email || '—',
+      });
+    });
+    return crew;
+  };
+
+  const handleDownloadCrewList = () => {
+    const crew = buildCrew();
+    if (crew.length === 0) {
+      toast.error('Сначала назначьте сотрудников на проект');
+      return;
+    }
+    downloadCrewListPdf(project, crew);
+    toast.success('Документ о составе команды сформирован');
+  };
+
   return (
     <div className="space-y-3">
+      <div className="flex items-start justify-between gap-3 p-4 rounded-xl border border-border bg-card">
+        <div className="min-w-0">
+          <p className="typo-text font-medium">Документ о составе команды</p>
+          <p className="typo-descriptor text-muted-foreground mt-0.5">
+            PDF со списком сотрудников проекта — для передачи заказчику и оформления допуска на объект.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" className="gap-1.5 shrink-0" onClick={handleDownloadCrewList}>
+          <FileDown size={14} /> Скачать PDF
+        </Button>
+      </div>
+
       {roles.map(role => {
         const emp = getEmployeeForRole(role);
         const candidates = getCandidates(role);
@@ -238,7 +288,7 @@ export function TeamTab({ project, onProjectUpdate }: TeamTabProps) {
                     <SelectContent>
                       {candidates.map(c => (
                         <SelectItem key={c.id} value={c.id}>
-                          {c.name} {c.email ? `(${c.email})` : ''}
+                          {c.name} {c.email ? `(${c.email})` : ''} — {ROLE_LABELS[c.role] || c.role}
                         </SelectItem>
                       ))}
                     </SelectContent>

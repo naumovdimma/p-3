@@ -10,7 +10,7 @@ import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   Calculator, User, Hash, Phone, Mail, MapPin, Percent, Wrench,
-  CalendarClock, Copy, FileText, Loader2, ArrowLeft, Users,
+  CalendarClock, Copy, FileText, Loader2, ArrowLeft, Users, Building2,
 } from 'lucide-react';
 import type { QuestionnaireData, ProjectSite } from '@/types/project';
 import type { MonthlyAddress, MonthlyCPState, MonthlyCPValidity } from '@/types/monthly-project';
@@ -18,6 +18,9 @@ import {
   generateMonthlyCPPdf, type MonthlyCPSiteSummary,
 } from '@/services/monthly-cp-pdf-generator';
 import { toast } from 'sonner';
+import {
+  legalEntitiesApi, subscribeLegalEntities, toPdfCompany, type LegalEntity,
+} from '@/services/legal-entities';
 
 interface Props {
   open: boolean;
@@ -73,6 +76,12 @@ export function MonthlyCPModal({
   const [increase, setIncrease] = useState<number | undefined>(initialState?.increase_percent);
   const [busy, setBusy] = useState(false);
   const [baseAmount, setBaseAmount] = useState<number>(monthlyAmount || 0);
+  const [entities, setEntities] = useState<LegalEntity[]>(() => legalEntitiesApi.list());
+  const [entityIds, setEntityIds] = useState<string[]>(
+    initialState?.legal_entity_ids ?? [legalEntitiesApi.default().id],
+  );
+
+  useEffect(() => subscribeLegalEntities(() => setEntities(legalEntitiesApi.list())), []);
 
   useEffect(() => {
     if (!open) return;
@@ -82,7 +91,18 @@ export function MonthlyCPModal({
     setDiscount(initialState?.discount_percent);
     setIncrease(initialState?.increase_percent);
     setBaseAmount(monthlyAmount || 0);
+    setEntityIds(initialState?.legal_entity_ids ?? [legalEntitiesApi.default().id]);
   }, [open, initialState, monthlyAmount]);
+
+  // Список юр. лиц синхронизируем с кол-вом экземпляров КП
+  useEffect(() => {
+    setEntityIds((prev) => {
+      const next = [...prev];
+      const fallback = legalEntitiesApi.default().id;
+      while (next.length < copies) next.push(fallback);
+      return next.slice(0, copies);
+    });
+  }, [copies]);
 
   const contacts = useMemo(() => {
     const list: Array<{ full_name: string; position?: string; phone?: string; email?: string; comment?: string }> = [];
@@ -144,6 +164,7 @@ export function MonthlyCPModal({
       const dateStr = new Date().toISOString().slice(0, 10);
       const pdfs: Array<{ blob: Blob; fileName: string }> = [];
       for (let i = 1; i <= copies; i++) {
+        const entity = legalEntitiesApi.get(entityIds[i - 1]) ?? legalEntitiesApi.default();
         const blob = generateMonthlyCPPdf({
           requestNumber,
           title,
@@ -156,6 +177,8 @@ export function MonthlyCPModal({
           monthlyTotal: finalMonthly,
           copyIndex: i,
           copyCount: copies,
+          company: toPdfCompany(entity),
+          vatNote: entity?.vat_note,
         });
         const suffix = copies > 1 ? `_КП${i}` : '';
         pdfs.push({ blob, fileName: `КП_ТО_${requestNumber}${suffix}_${dateStr}.pdf` });
@@ -166,6 +189,7 @@ export function MonthlyCPModal({
         validity,
         valid_until: computedValidUntil,
         copies,
+        legal_entity_ids: entityIds.slice(0, copies),
         discount_percent: discount,
         increase_percent: increase,
         monthly_total: finalMonthly,
@@ -364,11 +388,38 @@ export function MonthlyCPModal({
                 <SelectItem value="3">3 КП</SelectItem>
               </SelectContent>
             </Select>
-            {copies > 1 && (
+            <div className="space-y-2 pt-1">
+              <Label className="typo-descriptor flex items-center gap-1.5">
+                <Building2 size={12} /> {copies > 1 ? 'Юр. лица для экземпляров КП' : 'Юр. лицо для КП'}
+              </Label>
+              {Array.from({ length: copies }).map((_, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  {copies > 1 && (
+                    <span className="typo-descriptor text-xs w-12 shrink-0">КП {i + 1}</span>
+                  )}
+                  <Select
+                    value={entityIds[i] ?? legalEntitiesApi.default().id}
+                    onValueChange={(v) => setEntityIds((prev) => {
+                      const next = [...prev];
+                      next[i] = v;
+                      return next;
+                    })}
+                  >
+                    <SelectTrigger className="h-9 text-sm flex-1"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {entities.map((e) => (
+                        <SelectItem key={e.id} value={e.id}>
+                          {e.name}{e.inn ? ` · ИНН ${e.inn}` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ))}
               <p className="typo-descriptor text-xs">
-                Позже КП будут выставляться от лица разных юр. лиц — пока формируются экземпляры.
+                Реквизиты берутся из справочника «Юр. лица и реквизиты».
               </p>
-            )}
+            </div>
           </div>
         </div>
 

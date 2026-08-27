@@ -11,7 +11,6 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
-import { Route as AgentLeadRouteImport } from './routes/agent-lead'
 import { Route as ChatRouteImport } from './routes/chat'
 import { Route as DocumentsRouteImport } from './routes/documents'
 import { Route as FinanceRouteImport } from './routes/finance'
@@ -33,11 +32,6 @@ const IndexRoute = IndexRouteImport.update({
 const SplatRoute = SplatRouteImport.update({
   id: '/$',
   path: '/$',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AgentLeadRoute = AgentLeadRouteImport.update({
-  id: '/agent-lead',
-  path: '/agent-lead',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChatRoute = ChatRouteImport.update({
@@ -104,7 +98,6 @@ const WarehouseRoute = WarehouseRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
-  '/agent-lead': typeof AgentLeadRoute
   '/chat': typeof ChatRoute
   '/documents': typeof DocumentsRoute
   '/finance': typeof FinanceRoute
@@ -121,7 +114,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
-  '/agent-lead': typeof AgentLeadRoute
   '/chat': typeof ChatRoute
   '/documents': typeof DocumentsRoute
   '/finance': typeof FinanceRoute
@@ -139,7 +131,6 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
-  '/agent-lead': typeof AgentLeadRoute
   '/chat': typeof ChatRoute
   '/documents': typeof DocumentsRoute
   '/finance': typeof FinanceRoute
@@ -158,7 +149,6 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/$'
-    | '/agent-lead'
     | '/chat'
     | '/documents'
     | '/finance'
@@ -175,7 +165,6 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/$'
-    | '/agent-lead'
     | '/chat'
     | '/documents'
     | '/finance'
@@ -192,7 +181,6 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/$'
-    | '/agent-lead'
     | '/chat'
     | '/documents'
     | '/finance'
@@ -210,7 +198,6 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SplatRoute: typeof SplatRoute
-  AgentLeadRoute: typeof AgentLeadRoute
   ChatRoute: typeof ChatRoute
   DocumentsRoute: typeof DocumentsRoute
   FinanceRoute: typeof FinanceRoute
@@ -239,13 +226,6 @@ declare module '@tanstack/react-router' {
       path: '/$'
       fullPath: '/$'
       preLoaderRoute: typeof SplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/agent-lead': {
-      id: '/agent-lead'
-      path: '/agent-lead'
-      fullPath: '/agent-lead'
-      preLoaderRoute: typeof AgentLeadRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/chat': {
@@ -338,7 +318,6 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
-  AgentLeadRoute: AgentLeadRoute,
   ChatRoute: ChatRoute,
   DocumentsRoute: DocumentsRoute,
   FinanceRoute: FinanceRoute,

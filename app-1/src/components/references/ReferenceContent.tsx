@@ -1,6 +1,10 @@
 import { PriceSection } from './sections/PriceSection';
 import { RolesSection } from './sections/RolesSection';
 import { TaskPatternsSection } from './sections/TaskPatternsSection';
+import { MonthlyTaskPatternsSection } from './sections/MonthlyTaskPatternsSection';
+import { LegalEntitiesSection } from './sections/LegalEntitiesSection';
+import { MountingChecklistTemplates } from '@/components/documents/MountingChecklistTemplates';
+import { DocumentTemplatesSection } from '@/components/documents/DocumentTemplatesSection';
 
 interface Props {
   activeCategory: string;
@@ -18,6 +22,22 @@ export function ReferenceContent({ activeCategory, search }: Props) {
 
   if (activeCategory === 'task-patterns') {
     return <TaskPatternsSection />;
+  }
+
+  if (activeCategory === 'monthly-task-patterns') {
+    return <MonthlyTaskPatternsSection />;
+  }
+
+  if (activeCategory === 'mounting-checklists') {
+    return <MountingChecklistTemplates />;
+  }
+
+  if (activeCategory === 'legal-entities') {
+    return <LegalEntitiesSection search={search} />;
+  }
+
+  if (activeCategory === 'doc-templates') {
+    return <DocumentTemplatesSection />;
   }
 
   return <p className="typo-descriptor">Выберите раздел</p>;

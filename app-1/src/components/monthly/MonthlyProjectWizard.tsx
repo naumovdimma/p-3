@@ -14,6 +14,7 @@ import { QuestionnairePanel } from '@/components/project/QuestionnairePanel';
 import { MonthlyCPModal } from '@/components/monthly/MonthlyCPModal';
 import { withNewCPVersion } from '@/components/monthly/MonthlyProjectSheet';
 import { BillingDaySelect } from '@/components/monthly/BillingDaySelect';
+import { MONTHLY_BILLING_PERIOD_LABELS, type MonthlyBillingPeriod } from '@/types/monthly-project';
 import { ObjectSearchSelect } from '@/components/objects/ObjectSearchSelect';
 import { objectsApi } from '@/services/object-passports';
 
@@ -202,6 +203,7 @@ interface FormState {
   start: string;
   end: string;
   billingDay: number;
+  billingPeriod: MonthlyBillingPeriod;
   amount: number;
   paymentDeadlineDays: number;
   notes: string;
@@ -222,6 +224,7 @@ const initialForm = (): FormState => ({
   start: '',
   end: '',
   billingDay: 30,
+  billingPeriod: 'month',
   amount: 0,
   paymentDeadlineDays: 10,
   notes: '',
@@ -297,6 +300,7 @@ export function MonthlyProjectWizard({ open, onOpenChange, onCreated, prefill }:
         contract_start_date: form.start,
         contract_end_date: form.end,
         billing_day: form.billingDay,
+        billing_period: form.billingPeriod,
         monthly_amount: Number(cp?.monthly_total ?? form.amount) || 0,
         payment_deadline_days: form.paymentDeadlineDays,
         notes: form.notes || undefined,
@@ -547,6 +551,9 @@ function Step1Form({ form, setForm }: { form: FormState; setForm: (u: (p: FormSt
             <Label>Число закрытия (день месяца)</Label>
             <BillingDaySelect value={form.billingDay} onChange={(v) => set('billingDay', v)} className="w-full" />
           </div>
+
+
+
 
           <div>
             <Label>Дедлайн оплаты, дней</Label>

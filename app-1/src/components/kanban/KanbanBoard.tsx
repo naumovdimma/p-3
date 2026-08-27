@@ -21,6 +21,7 @@ const normalizePhone = (value: unknown) => String(value ?? '').replace(/\D/g, ''
 
 const isLeadLinkedToProject = (lead: any, project: Project) => {
   if (lead?.project_id != null && String(lead.project_id) === String(project.id)) return true;
+  if ((project as Project & { lead_id?: string | number }).lead_id != null && String((project as Project & { lead_id?: string | number }).lead_id) === String(lead?.id)) return true;
 
   const leadPhone = normalizePhone(lead?.client_phone ?? lead?.phone);
   const projectPhone = normalizePhone(project.client_phone);

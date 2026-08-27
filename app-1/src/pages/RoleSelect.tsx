@@ -2,6 +2,7 @@ import { UserRole, ROLE_LABELS, ROLE_DESCRIPTIONS, useRole } from '@/contexts/Ro
 import {
   ShieldCheck, Crown, Briefcase, Wrench, Users, Calculator,
   ClipboardList, Compass, Package, Megaphone, UserCog,
+  Gavel, Zap, LifeBuoy, HardHat,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -16,6 +17,10 @@ const ROLES: { key: UserRole; icon: typeof ShieldCheck }[] = [
   { key: 'object_manager', icon: Users },
   { key: 'designer', icon: Compass },
   { key: 'supply', icon: Package },
+  { key: 'tender_specialist', icon: Gavel },
+  { key: 'commissioning_engineer', icon: Zap },
+  { key: 'service_engineer', icon: LifeBuoy },
+  { key: 'installation_team', icon: HardHat },
   { key: 'agent', icon: Megaphone },
 ];
 

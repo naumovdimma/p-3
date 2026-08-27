@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { ShieldCheck, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
+import loginBg from '@/assets/login-bg.jpg.asset.json';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -37,8 +38,16 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
-      <Card className="w-full max-w-sm shadow-lg">
+    <div
+      className="min-h-screen flex items-center justify-center px-4 relative"
+      style={{
+        backgroundImage: `url(${loginBg.url})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      }}
+    >
+      <div className="absolute inset-0 bg-gradient-to-br from-background/40 via-background/30 to-background/50" />
+      <Card className="w-full max-w-sm shadow-2xl relative backdrop-blur-md bg-card/90">
         <CardHeader className="text-center pb-2">
           <div className="flex items-center justify-center gap-2.5 mb-2">
             <ShieldCheck size={28} className="text-primary" />

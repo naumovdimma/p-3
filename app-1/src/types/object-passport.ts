@@ -50,7 +50,15 @@ export interface ObjectEquipmentItem {
   serial_number?: string;
   install_date?: string;
   warranty_until?: string;
+  /** Количество (из спецификации проекта) */
+  quantity?: number;
+  /** Позиция перенесена из проекта — редактируется только серийник/даты */
+  source_project_id?: string;
+  source_project_number?: string;
+  /** id позиции спецификации проекта — ключ синхронизации */
+  source_item_id?: string;
 }
+
 
 export type ObjectAttachmentCategory =
   | 'bti_plans'

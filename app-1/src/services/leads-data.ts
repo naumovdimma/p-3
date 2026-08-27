@@ -26,12 +26,15 @@ function backendToLead(raw: any): Lead {
     assigned_manager_id: raw.assigned_manager_id ? String(raw.assigned_manager_id) : undefined,
     assigned_manager_name: raw.assigned_manager_name || undefined,
     project_id: raw.project_id ? String(raw.project_id) : undefined,
+    object_id: raw.object_id ? String(raw.object_id) : undefined,
     work_direction: raw.work_direction || undefined,
     budget_amount: raw.budget_amount != null && raw.budget_amount !== '' ? Number(raw.budget_amount) : undefined,
     target_deadline: raw.target_deadline || undefined,
     needs_survey: raw.needs_survey != null ? !!Number(raw.needs_survey) : undefined,
     qualification: raw.qualification || undefined,
     qualification_note: raw.qualification_note || undefined,
+    reject_reason: raw.reject_reason || undefined,
+    reject_comment: raw.reject_comment || undefined,
 
     created_at: raw.created_at ? (isNaN(Number(raw.created_at)) ? raw.created_at : new Date(Number(raw.created_at) * 1000).toISOString()) : new Date().toISOString(),
     updated_at: raw.updated_at ? (isNaN(Number(raw.updated_at)) ? raw.updated_at : new Date(Number(raw.updated_at) * 1000).toISOString()) : new Date().toISOString(),
@@ -69,6 +72,9 @@ function leadToBackend(lead: Partial<Lead>): Record<string, any> {
   if (lead.needs_survey !== undefined) payload.needs_survey = lead.needs_survey ? 1 : 0;
   if (lead.qualification !== undefined) payload.qualification = lead.qualification;
   if (lead.qualification_note !== undefined) payload.qualification_note = lead.qualification_note;
+  if (lead.object_id !== undefined) payload.object_id = lead.object_id || null;
+  if (lead.reject_reason !== undefined) payload.reject_reason = lead.reject_reason || null;
+  if (lead.reject_comment !== undefined) payload.reject_comment = lead.reject_comment || null;
 
   return payload;
 }
@@ -122,4 +128,41 @@ export async function getManagers(): Promise<{ id: string; name: string }[]> {
     }
   }
   return managers;
+}
+
+// ── Дедупликация ──
+
+const digits = (v?: string) => (v || '').replace(/\D/g, '');
+const normText = (v?: string) => (v || '').toLowerCase().replace(/[\s.,"«»]+/g, '');
+
+export interface LeadDuplicate {
+  lead: Lead;
+  /** По каким полям совпало */
+  matches: string[];
+}
+
+/**
+ * Ищет уже существующие лиды того же клиента: ИНН, телефон (последние 10 цифр),
+ * email или совпадение названия организации.
+ */
+export async function findLeadDuplicates(
+  candidate: Pick<Lead, 'client_inn' | 'client_phone' | 'client_email' | 'client_name'> & { id?: string },
+): Promise<LeadDuplicate[]> {
+  const leads = await getLeads();
+  const cInn = digits(candidate.client_inn);
+  const cPhone = digits(candidate.client_phone).slice(-10);
+  const cEmail = (candidate.client_email || '').trim().toLowerCase();
+  const cName = normText(candidate.client_name);
+
+  const result: LeadDuplicate[] = [];
+  for (const lead of leads) {
+    if (candidate.id && lead.id === candidate.id) continue;
+    const matches: string[] = [];
+    if (cInn && digits(lead.client_inn) === cInn) matches.push('ИНН');
+    if (cPhone.length === 10 && digits(lead.client_phone).slice(-10) === cPhone) matches.push('телефон');
+    if (cEmail && (lead.client_email || '').trim().toLowerCase() === cEmail) matches.push('email');
+    if (cName.length > 3 && normText(lead.client_name) === cName) matches.push('название');
+    if (matches.length) result.push({ lead, matches });
+  }
+  return result;
 }

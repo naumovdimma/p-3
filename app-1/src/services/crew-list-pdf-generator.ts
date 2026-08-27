@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { ROBOTO_REGULAR } from './fonts/roboto-regular';
-import { ROBOTO_BOLD } from './fonts/roboto-bold';
+import { R3_COMPANY, R3_MARGIN, registerR3Fonts } from './pdf/r3-cp-layout';
+import { R3_LOGO_PNG, R3_SEAL_JPG } from './assets/r3-brand';
 import type { Project, Employee, EmployeeRole } from '@/types/project';
 
 const ROLE_LABELS: Record<EmployeeRole, string> = {
@@ -11,17 +11,13 @@ const ROLE_LABELS: Record<EmployeeRole, string> = {
   designer: 'Проектировщик',
   supply: 'Снабжение',
   accountant: 'Бухгалтер',
+  tender_specialist: 'Тендерный специалист',
+  commissioning_engineer: 'Инженер ПНР',
+  service_engineer: 'Сервисная служба',
+  installation_team: 'Монтажная бригада',
 };
 
-function registerFonts(doc: jsPDF) {
-  doc.addFileToVFS('Roboto-Regular.ttf', ROBOTO_REGULAR);
-  doc.addFont('Roboto-Regular.ttf', 'Roboto', 'normal');
-  doc.addFileToVFS('Roboto-Bold.ttf', ROBOTO_BOLD);
-  doc.addFont('Roboto-Bold.ttf', 'Roboto', 'bold');
-  doc.setFont('Roboto', 'normal');
-}
-
-interface CrewMember {
+export interface CrewMember {
   role: string;
   name: string;
   phone: string;
@@ -70,102 +66,149 @@ function collectCrew(project: Project): CrewMember[] {
   return crew;
 }
 
-export function generateCrewListPdf(project: Project): Blob {
+const MONTH_GEN = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+];
+
+const ruDate = (d: Date) => `${d.getDate()} ${MONTH_GEN[d.getMonth()]} ${d.getFullYear()} г.`;
+
+/** Фирменная шапка бланка R-3 ГРУП: логотип слева, реквизиты справа, дата и номер. */
+function drawLetterhead(doc: jsPDF, docNumber: string): number {
+  const pageW = doc.internal.pageSize.getWidth();
+  let y = 16;
+
+  doc.addImage(R3_LOGO_PNG, 'PNG', R3_MARGIN, y, 30, 20.7);
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(0, 0, 0);
+  doc.text(R3_COMPANY.name, pageW - R3_MARGIN, y + 4, { align: 'right' });
+
+  doc.setFont('Roboto', 'normal');
+  doc.setFontSize(8.5);
+  const info = [
+    `ОГРН ${R3_COMPANY.ogrn}; ИНН ${R3_COMPANY.inn}; КПП ${R3_COMPANY.kpp}`,
+    ...R3_COMPANY.addressLines,
+    `e-mail: ${R3_COMPANY.email}; тел.: ${R3_COMPANY.phone}`,
+  ];
+  let hy = y + 9;
+  info.forEach((line) => {
+    doc.text(line, pageW - R3_MARGIN, hy, { align: 'right' });
+    hy += 4.2;
+  });
+  y = Math.max(y + 24, hy) + 4;
+
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.4);
+  doc.line(R3_MARGIN, y, pageW - R3_MARGIN, y);
+  y += 8;
+
+  doc.setFontSize(9);
+  doc.text(`${ruDate(new Date())}   № ${docNumber}`, R3_MARGIN, y);
+  return y + 10;
+}
+
+export function generateCrewListPdf(project: Project, overrideCrew?: CrewMember[]): Blob {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  registerFonts(doc);
+  registerR3Fonts(doc);
 
   const pageW = doc.internal.pageSize.getWidth();
-  const margin = 20;
-  const today = new Date().toLocaleDateString('ru-RU');
-  let y = 20;
+  const pageH = doc.internal.pageSize.getHeight();
+  const contentW = pageW - R3_MARGIN * 2;
 
-  // Header
+  let y = drawLetterhead(doc, `${project.request_number || project.id}-СС`);
+
+  // Заголовок
   doc.setFont('Roboto', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(100, 100, 100);
-  doc.text('P-3', margin, y);
-
-  doc.setFontSize(16);
-  doc.setTextColor(30, 30, 30);
-  doc.text('Список сотрудников по проекту', pageW / 2, y, { align: 'center' });
-  y += 8;
-
-  doc.setFont('Roboto', 'normal');
-  doc.setFontSize(10);
-  doc.setTextColor(100, 100, 100);
-  doc.text(`№ ${project.request_number}  от ${today}`, pageW / 2, y, { align: 'center' });
+  doc.setFontSize(13);
+  doc.setTextColor(0, 0, 0);
+  doc.text('СПИСОК СОТРУДНИКОВ ПО ПРОЕКТУ', pageW / 2, y, { align: 'center' });
   y += 10;
 
-  doc.setDrawColor(200, 200, 200);
-  doc.line(margin, y, pageW - margin, y);
-  y += 8;
+  // Сведения об объекте
+  autoTable(doc, {
+    startY: y,
+    margin: { left: R3_MARGIN, right: R3_MARGIN },
+    body: [
+      ['Объект', project.title || '—'],
+      ['Адрес', project.address || '—'],
+      ['Заказчик', project.client_name || '—'],
+    ] as [string, string][],
+    theme: 'grid',
+    styles: { font: 'Roboto', fontSize: 9.5, cellPadding: 2, lineColor: [0, 0, 0], lineWidth: 0.2 },
+    columnStyles: { 0: { cellWidth: 40, fontStyle: 'bold' } },
+  });
+  y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 8;
 
-  // Project info
-  doc.setFont('Roboto', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(30, 30, 30);
-  doc.text('Объект', margin, y);
-  y += 5;
-
+  // Вводный абзац
   doc.setFont('Roboto', 'normal');
   doc.setFontSize(10);
-  doc.setTextColor(60, 60, 60);
-  doc.text(project.title || '—', margin, y);
-  y += 5;
-  doc.text(project.address || '—', margin, y);
-  y += 5;
-  doc.text(`Заказчик: ${project.client_name || '—'}`, margin, y);
-  y += 8;
+  const intro =
+    'Уважаемый Заказчик! Информируем Вас о составе сотрудников, которые будут привлечены для выполнения работ по объекту. Просим обеспечить им допуск на территорию объекта.';
+  const introLines = doc.splitTextToSize(intro, contentW);
+  doc.text(introLines, R3_MARGIN, y);
+  y += introLines.length * 5 + 5;
 
-  // Intro
-  doc.setFont('Roboto', 'normal');
-  doc.setFontSize(10);
-  doc.setTextColor(60, 60, 60);
-  const intro = 'Уважаемый Заказчик! Информируем Вас о составе сотрудников, которые будут привлечены для выполнения работ по объекту. Просим обеспечить им допуск на территорию объекта.';
-  const introLines = doc.splitTextToSize(intro, pageW - margin * 2);
-  doc.text(introLines, margin, y);
-  y += introLines.length * 5 + 4;
-
-  // Crew table
-  const crew = collectCrew(project);
+  const crew = overrideCrew && overrideCrew.length > 0 ? overrideCrew : collectCrew(project);
 
   if (crew.length === 0) {
-    doc.setFont('Roboto', 'normal');
     doc.setFontSize(10);
     doc.setTextColor(150, 50, 50);
-    doc.text('Сотрудники по проекту ещё не назначены.', margin, y);
+    doc.text('Сотрудники по проекту ещё не назначены.', R3_MARGIN, y);
+    y += 10;
+    doc.setTextColor(0, 0, 0);
   } else {
     autoTable(doc, {
       startY: y,
-      head: [['№', 'Должность', 'ФИО', 'Телефон', 'E-mail']],
+      head: [['№', 'Должность', 'Ф.И.О.', 'Телефон', 'E-mail']],
       body: crew.map((m, i) => [String(i + 1), m.role, m.name, m.phone, m.email]),
-      styles: { font: 'Roboto', fontSize: 9, cellPadding: 2.5, textColor: [40, 40, 40] },
-      headStyles: { fillColor: [240, 240, 245], textColor: [30, 30, 30], fontStyle: 'bold' },
-      alternateRowStyles: { fillColor: [250, 250, 252] },
+      theme: 'grid',
+      styles: { font: 'Roboto', fontSize: 9, cellPadding: 2, lineColor: [0, 0, 0], lineWidth: 0.2, textColor: [0, 0, 0] },
+      headStyles: { fillColor: [217, 217, 217], textColor: [0, 0, 0], fontStyle: 'bold' },
       columnStyles: {
         0: { cellWidth: 10, halign: 'center' },
-        1: { cellWidth: 40 },
-        2: { cellWidth: 50 },
-        3: { cellWidth: 30 },
+        1: { cellWidth: 42 },
+        2: { cellWidth: 48 },
+        3: { cellWidth: 28 },
       },
-      margin: { left: margin, right: margin },
+      margin: { left: R3_MARGIN, right: R3_MARGIN },
     });
-    y = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y;
-    y += 10;
+    y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 10;
   }
 
-  // Footer
-  const footY = doc.internal.pageSize.getHeight() - 20;
+  // Блок подписи с печатью
+  if (y + 50 > pageH - 15) {
+    doc.addPage();
+    y = 20;
+  }
+  const sealW = 42;
+  doc.addImage(R3_SEAL_JPG, 'JPEG', pageW / 2 - sealW / 2, y - 4, sealW, sealW * 0.895);
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(0, 0, 0);
+  doc.text(R3_COMPANY.signerTitle, R3_MARGIN, y + 12);
+  let ny = y + 12;
+  for (const part of R3_COMPANY.signerName) {
+    doc.text(part, pageW - R3_MARGIN - 32, ny);
+    ny += 5.5;
+  }
+
+  // Подвал
   doc.setFont('Roboto', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(150, 150, 150);
-  doc.text('Документ сформирован автоматически системой P-3', pageW / 2, footY, { align: 'center' });
+  doc.setFontSize(8);
+  doc.setTextColor(130, 130, 130);
+  doc.text(
+    `Документ сформирован автоматически. ${R3_COMPANY.name}`,
+    pageW / 2,
+    pageH - 12,
+    { align: 'center' },
+  );
 
   return doc.output('blob');
 }
 
-export function downloadCrewListPdf(project: Project) {
-  const blob = generateCrewListPdf(project);
+export function downloadCrewListPdf(project: Project, overrideCrew?: CrewMember[]) {
+  const blob = generateCrewListPdf(project, overrideCrew);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

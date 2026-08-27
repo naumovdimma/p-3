@@ -11,41 +11,79 @@ import {
   objectsApi, subscribeObjects, refreshObjects,
 } from '@/services/object-passports';
 import {
-  OBJECT_STATUS_LABELS, SYSTEM_112_LABELS, daysUntil, TU_WARNING_DAYS,
+  OBJECT_STATUS_LABELS, daysUntil, TU_WARNING_DAYS,
 } from '@/types/object-passport';
 import type { ObjectPassport, ObjectPassportStatus } from '@/types/object-passport';
+import { projectsApi } from '@/services/api';
+import { getLeads } from '@/services/leads-data';
+import { monthlyApi, subscribeMonthly } from '@/services/monthly-projects';
+import type { Project } from '@/types/project';
+import type { Lead } from '@/types/lead';
+import type { MonthlyProject } from '@/types/monthly-project';
+import {
+  linkedProjectsFor, linkedMonthlyFor, linkedLeadsFor,
+  objectSystems, objectContractEnd, objectLastAction, fetchProjectActivity,
+  type ObjectLastAction,
+} from '@/services/object-links';
 import { ObjectPassportSheet } from './ObjectPassportSheet';
 import { NewObjectModal } from './NewObjectModal';
 
-const statusTone: Record<ObjectPassportStatus, string> = {
-  lead_inspection: 'bg-[hsl(var(--status-info-bg))] text-[hsl(var(--status-info))] border-[hsl(var(--status-info)/.2)]',
-  under_construction: 'bg-[hsl(var(--status-warning-bg))] text-[hsl(var(--status-warning))] border-[hsl(var(--status-warning)/.2)]',
-  active_service: 'bg-[hsl(var(--status-success-bg))] text-[hsl(var(--status-success))] border-[hsl(var(--status-success)/.2)]',
-  archived: 'bg-muted text-muted-foreground border-border',
-};
+const CONTRACT_WARNING_DAYS = 45;
 
 export function ObjectsPage() {
   const [objects, setObjects] = useState<ObjectPassport[]>(objectsApi.list());
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [monthly, setMonthly] = useState<MonthlyProject[]>(monthlyApi.list());
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<'all' | ObjectPassportStatus>('all');
   const [selected, setSelected] = useState<ObjectPassport | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [activity, setActivity] = useState<Record<string, ObjectLastAction[]>>({});
 
   useEffect(() => {
     void refreshObjects();
-    return subscribeObjects(() => setObjects([...objectsApi.list()]));
+    projectsApi.getAll().then(setProjects).catch(() => {});
+    getLeads().then(setLeads).catch(() => {});
+    void monthlyApi.refresh();
+    const unsubObjects = subscribeObjects(() => setObjects([...objectsApi.list()]));
+    const unsubMonthly = subscribeMonthly(() => setMonthly(monthlyApi.list()));
+    return () => { unsubObjects(); unsubMonthly(); };
   }, []);
+
+  // Активность (файлы, комментарии, выполненные задачи) по связанным проектам
+  useEffect(() => {
+    if (projects.length === 0) return;
+    let alive = true;
+    fetchProjectActivity(projects.map(p => String(p.id)))
+      .then(res => { if (alive) setActivity(res); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [projects]);
+
+  /** Производные данные (системы, контракт, последнее действие) по каждому объекту. */
+  const rows = useMemo(() => objects.map((o) => {
+    const oProjects = linkedProjectsFor(o, projects);
+    const oMonthly = linkedMonthlyFor(o, monthly);
+    const oLeads = linkedLeadsFor(o, leads, oProjects);
+    return {
+      object: o,
+      systems: objectSystems(o, oProjects, oMonthly),
+      contractEnd: objectContractEnd(oMonthly),
+      lastAction: objectLastAction(o, oProjects, oMonthly, oLeads, activity),
+    };
+  }), [objects, projects, monthly, leads, activity]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return objects.filter(o => {
+    return rows.filter(({ object: o, systems }) => {
       if (status !== 'all' && o.status !== status) return false;
       if (!q) return true;
-      return [o.address, o.client_name, o.client_inn, o.tu_number]
+      return [o.address, o.client_name, o.client_inn, o.tu_number, systems.join(' ')]
         .some(v => v?.toLowerCase().includes(q));
     });
-  }, [objects, query, status]);
+  }, [rows, query, status]);
 
   const openObject = (o: ObjectPassport) => { setSelected(o); setSheetOpen(true); };
 
@@ -58,7 +96,7 @@ export function ObjectsPage() {
           <Input
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="Поиск по адресу, заказчику, ИНН, № ТУ"
+            placeholder="Поиск по адресу, заказчику, ИНН, № ТУ, системе"
             className="pl-9"
           />
         </div>
@@ -98,19 +136,21 @@ export function ObjectsPage() {
               <tr className="text-left typo-descriptor text-muted-foreground">
                 <th className="px-5 py-2.5 font-medium">Адрес</th>
                 <th className="px-3 py-2.5 font-medium">Заказчик</th>
-                <th className="px-3 py-2.5 font-medium">Статус</th>
-                <th className="px-3 py-2.5 font-medium">Система-112</th>
+                <th className="px-3 py-2.5 font-medium">Система</th>
+                <th className="px-3 py-2.5 font-medium">Контракт до</th>
                 <th className="px-3 py-2.5 font-medium">ТУ</th>
+                <th className="px-3 py-2.5 font-medium">Последнее действие</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map(o => {
-                const left = daysUntil(o.tu_expiry_date);
+              {filtered.map(({ object: o, systems, contractEnd, lastAction }) => {
+                const tuLeft = daysUntil(o.tu_expiry_date);
+                const contractLeft = daysUntil(contractEnd);
                 return (
                   <tr
                     key={o.id}
                     onClick={() => openObject(o)}
-                    className="border-b border-border/60 cursor-pointer hover:bg-accent/50 transition-colors"
+                    className="border-b border-border/60 cursor-pointer hover:bg-accent/50 transition-colors align-top"
                   >
                     <td className="px-5 py-3 typo-text">
                       <div className="flex items-center gap-2 min-w-0">
@@ -122,26 +162,71 @@ export function ObjectsPage() {
                       {o.client_name || '—'}
                     </td>
                     <td className="px-3 py-3">
-                      <Badge variant="outline" className={statusTone[o.status]}>
-                        {OBJECT_STATUS_LABELS[o.status]}
-                      </Badge>
+                      {systems.length === 0 ? (
+                        <span className="typo-text text-muted-foreground">—</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-1">
+                          {systems.map(s => (
+                            <Badge key={s} variant="outline" className="shrink-0">{s}</Badge>
+                          ))}
+                        </div>
+                      )}
                     </td>
-                    <td className="px-3 py-3 typo-text text-muted-foreground">
-                      {SYSTEM_112_LABELS[o.system_112_status]}
+                    <td className="px-3 py-3 typo-text">
+                      {contractEnd ? (
+                        <div className="space-y-0.5">
+                          <div>{new Date(contractEnd).toLocaleDateString('ru-RU')}</div>
+                          <div
+                            className={cn(
+                              'typo-descriptor',
+                              contractLeft !== undefined && contractLeft < 0
+                                ? 'text-[hsl(var(--status-error))]'
+                                : contractLeft !== undefined && contractLeft <= CONTRACT_WARNING_DAYS
+                                  ? 'text-[hsl(var(--status-warning))]'
+                                  : 'text-muted-foreground',
+                            )}
+                          >
+                            {contractLeft === undefined
+                              ? ''
+                              : contractLeft < 0
+                                ? `просрочен на ${Math.abs(contractLeft)} дн.`
+                                : `осталось ${contractLeft} дн.`}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className="px-3 py-3 typo-text">
                       {o.tu_expiry_date ? (
                         <span
                           className={cn(
-                            left !== undefined && left < 0
+                            tuLeft !== undefined && tuLeft < 0
                               ? 'text-[hsl(var(--status-error))]'
-                              : left !== undefined && left <= TU_WARNING_DAYS
+                              : tuLeft !== undefined && tuLeft <= TU_WARNING_DAYS
                                 ? 'text-[hsl(var(--status-warning))]'
                                 : 'text-muted-foreground',
                           )}
                         >
                           до {new Date(o.tu_expiry_date).toLocaleDateString('ru-RU')}
                         </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-3 typo-text max-w-[260px]">
+                      {lastAction ? (
+                        <div className="space-y-0.5">
+                          <div className="truncate">{lastAction.text}</div>
+                          <div className="typo-descriptor text-muted-foreground">
+                            {lastAction.date
+                              ? new Date(lastAction.date).toLocaleString('ru-RU', {
+                                  day: '2-digit', month: '2-digit', year: 'numeric',
+                                  hour: '2-digit', minute: '2-digit',
+                                })
+                              : ''}
+                          </div>
+                        </div>
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}

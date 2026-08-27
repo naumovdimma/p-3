@@ -4,7 +4,7 @@ import { ROLE_LABELS, ROLE_DESCRIPTIONS, type UserRole } from '@/contexts/RoleCo
 import {
   ShieldCheck, Crown, Calculator, ClipboardList, UserCog,
   Wrench, Briefcase, Users, Compass, Package, Megaphone,
-  HardHat, Warehouse, Truck, Settings,
+  HardHat, Gavel, Zap, LifeBuoy, Settings,
 } from 'lucide-react';
 
 const roleIcons: Record<UserRole, React.ElementType> = {
@@ -18,10 +18,10 @@ const roleIcons: Record<UserRole, React.ElementType> = {
   object_manager: Users,
   designer: Compass,
   supply: Package,
-  supply_manager: Package,
-  installer: HardHat,
-  warehouse_manager: Warehouse,
-  logistics_manager: Truck,
+  tender_specialist: Gavel,
+  commissioning_engineer: Zap,
+  service_engineer: LifeBuoy,
+  installation_team: HardHat,
   admin: Settings,
   agent: Megaphone,
 };
@@ -37,10 +37,10 @@ const roleColors: Record<UserRole, string> = {
   object_manager: 'bg-primary/10 text-primary',
   designer: 'bg-orange-500/10 text-orange-600',
   supply: 'bg-teal-500/10 text-teal-600',
-  supply_manager: 'bg-teal-500/10 text-teal-600',
-  installer: 'bg-lime-500/10 text-lime-600',
-  warehouse_manager: 'bg-stone-500/10 text-stone-600',
-  logistics_manager: 'bg-cyan-500/10 text-cyan-600',
+  tender_specialist: 'bg-indigo-500/10 text-indigo-600',
+  commissioning_engineer: 'bg-yellow-500/10 text-yellow-600',
+  service_engineer: 'bg-cyan-500/10 text-cyan-600',
+  installation_team: 'bg-lime-500/10 text-lime-600',
   admin: 'bg-slate-500/10 text-slate-600',
   agent: 'bg-pink-500/10 text-pink-600',
 };

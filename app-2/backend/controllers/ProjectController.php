@@ -14,7 +14,7 @@ class ProjectController extends BaseApiController
     /**
      * Roles allowed to create / edit projects.
      */
-    private const PROJECT_EDITOR_ROLES = ['director', 'deputy_director', 'head_manager', 'object_manager'];
+    private const PROJECT_EDITOR_ROLES = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin'];
 
     public function actions(): array
     {
@@ -23,6 +23,27 @@ class ProjectController extends BaseApiController
         // Override create so we can enforce role + link lead.
         unset($actions['create']);
         return $actions;
+    }
+
+    /**
+     * Server-side write guard: read-only roles must not be able to modify or
+     * delete projects even if they bypass the UI.
+     */
+    public function beforeAction($action)
+    {
+        if (!parent::beforeAction($action)) {
+            return false;
+        }
+        if (in_array($action->id, ['update', 'delete'], true)) {
+            [, , $role] = $this->resolveCurrentUser();
+            if ($role !== null && !in_array($role, self::PROJECT_EDITOR_ROLES, true)) {
+                Yii::$app->response->statusCode = 403;
+                Yii::$app->response->data = ['message' => 'У вашей роли нет прав на изменение проектов.'];
+                Yii::$app->response->send();
+                return false;
+            }
+        }
+        return true;
     }
 
     private function resolveCurrentUser(): array
@@ -49,8 +70,14 @@ class ProjectController extends BaseApiController
         }
 
         $body = Yii::$app->request->getBodyParams();
-        $leadId = $body['lead_id'] ?? null;
-        unset($body['lead_id']);
+        $leadId = !empty($body['lead_id']) ? (int)$body['lead_id'] : null;
+        $lead = $leadId ? Lead::findOne($leadId) : null;
+        if ($lead) {
+            $body['lead_id'] = (int)$lead->id;
+        } else {
+            unset($body['lead_id']);
+            $leadId = null;
+        }
 
         $model = new Project();
         $model->load($body, '');
@@ -60,15 +87,15 @@ class ProjectController extends BaseApiController
         }
 
         // Link the lead → project, if provided.
-        if ($leadId) {
-            $lead = Lead::findOne((int)$leadId);
-            if ($lead) {
-                $lead->project_id = (int)$model->id;
-                if ($lead->status === 'new' || empty($lead->status)) {
-                    $lead->status = 'in_progress';
-                }
-                $lead->save(false);
+        if ($lead) {
+            $lead->project_id = (int)$model->id;
+            if ($model->object_id && empty($lead->object_id)) {
+                $lead->object_id = (int)$model->object_id;
             }
+            if ($lead->status === 'new' || empty($lead->status)) {
+                $lead->status = 'called';
+            }
+            $lead->save(false);
         }
 
         Yii::$app->response->statusCode = 201;

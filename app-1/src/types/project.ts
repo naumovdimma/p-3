@@ -22,6 +22,14 @@ export const CP_KIND_LABELS: Record<CPKind, string> = {
 };
 
 /** Версия КП — фиксируется при каждой генерации */
+export interface CPVersionItem {
+  name: string;
+  unit: string;
+  qty: number;
+  price: number;
+  is_monthly: boolean;
+}
+
 export interface CPVersion {
   id: string;
   version: number;
@@ -32,6 +40,8 @@ export interface CPVersion {
   total_monthly?: number;
   files: string[];
   comment?: string;
+  /** Снимок состава КП — используется для автозаполнения счёта */
+  items?: CPVersionItem[];
 }
 
 /** КП партнёра/поставщика, собираемое для расчёта НМЦК */
@@ -72,12 +82,13 @@ export interface CPOutcomeHistoryEntry {
 
 export type KanbanColumn = 'incoming' | 'sales_quiz' | 'cp_approval' | 'supply' | 'installation' | 'mounting' | 'commissioning' | 'handover_112' | 'documents' | 'maintenance' | 'completed' | 'cancelled';
 
-export type EmployeeRole = 'head_manager' | 'object_manager' | 'engineer' | 'designer' | 'supply' | 'accountant';
+export type EmployeeRole = 'head_manager' | 'object_manager' | 'engineer' | 'designer' | 'supply' | 'accountant' | 'tender_specialist' | 'commissioning_engineer' | 'service_engineer' | 'installation_team';
 
 export interface Employee {
   id: string;
   name: string;
   role: EmployeeRole;
+  position?: string;
   email: string;
   phone: string;
   avatar?: string;
@@ -285,6 +296,19 @@ export interface SalesStage {
   bg_valid_until?: string;
   bg_status?: BankGuaranteeStatus;
   bg_file_uploaded?: boolean;
+  /** Номер БГ, присвоенный банком */
+  bg_number?: string;
+  /** Комиссия банка за выдачу БГ, % от суммы */
+  bg_commission_percent?: number;
+  /** Даты движения по БГ */
+  bg_requested_at?: string;
+  bg_received_at?: string;
+  /** БГ закрыта / обеспечение возвращено */
+  bg_returned?: boolean;
+  /** Сформирована заявка в банк на выдачу БГ */
+  bg_application_generated?: boolean;
+  /** Обеспечение заявки возвращено после торгов */
+  tender_bid_security_returned?: boolean;
   /** Протокол разногласий */
   disagreement_protocol_status?: DisagreementProtocolStatus;
   disagreement_protocol_uploaded?: boolean;
@@ -292,7 +316,8 @@ export interface SalesStage {
 }
 
 export type TenderResult = 'pending' | 'won' | 'lost' | 'cancelled';
-export type BankGuaranteeStatus = 'none' | 'requested' | 'received' | 'expired';
+export type BankGuaranteeStatus = 'none' | 'requested' | 'received' | 'rejected' | 'expired';
+
 export type DisagreementProtocolStatus = 'none' | 'sent' | 'accepted' | 'rejected';
 
 export type InvoiceRequestStatus = 'none' | 'requested' | 'received';
@@ -679,6 +704,8 @@ export interface ProjectSite {
 
 export interface Project {
   id: string;
+  /** Прямая связь с лидом, из которого создан проект. */
+  lead_id?: string;
   request_number: string;
   title: string;
   client_name: string;

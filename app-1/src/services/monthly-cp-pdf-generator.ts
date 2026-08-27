@@ -7,6 +7,7 @@ import {
   drawR3Header,
   fmtMoney,
   registerR3Fonts,
+  type R3CompanyRequisites,
 } from './pdf/r3-cp-layout';
 
 export interface MonthlyCPBlock {
@@ -32,10 +33,22 @@ export interface MonthlyCPPdfInput {
   monthlyTotal: number;
   copyIndex?: number;
   copyCount?: number;
+  /** Юр. лицо, от которого выставляется КП */
+  company?: R3CompanyRequisites;
+  /** Примечание про НДС из справочника юр. лиц */
+  vatNote?: string;
 }
 
-const INTRO =
+const INTRO_DEFAULT =
   'Общество с ограниченной ответственностью «Р-3 Груп» готова выполнить работы по техническому обслуживанию системы сопряжения ОСО с региональной системой оповещения (РСО) и предоставлению каналов связи для своевременного доведения информации и сигналов оповещения в автоматизированном режиме до населения города Москвы об угрозе возникновения или возникновении чрезвычайных ситуаций природного и техногенного характера.';
+
+function intro(input: MonthlyCPPdfInput): string {
+  if (!input.company) return INTRO_DEFAULT;
+  return INTRO_DEFAULT.replace(
+    'Общество с ограниченной ответственностью «Р-3 Груп»',
+    input.company.name,
+  );
+}
 
 function notes(input: MonthlyCPPdfInput): string[] {
   return [
@@ -45,7 +58,9 @@ function notes(input: MonthlyCPPdfInput): string[] {
     `Срок действия коммерческого предложения ${input.validityLabel}${
       input.validUntil ? ` (до ${new Date(input.validUntil).toLocaleDateString('ru-RU')})` : ''
     }.`,
-    'ООО "Р-3 ГРУП" является плательщиком НДС 5%.',
+    input.vatNote
+      ? `${input.company?.name ?? 'ООО "Р-3 ГРУП"'} — ${input.vatNote.toLowerCase()}.`
+      : 'ООО "Р-3 ГРУП" является плательщиком НДС 5%.',
   ];
 }
 
@@ -87,7 +102,8 @@ export function generateMonthlyCPPdf(input: MonthlyCPPdfInput): Blob {
 
   let y = drawR3Header(doc, {
     docNumber: input.requestNumber,
-    intro: INTRO,
+    intro: intro(input),
+    company: input.company,
     copyIndex: input.copyIndex,
     copyCount: input.copyCount,
   });
@@ -194,7 +210,7 @@ export function generateMonthlyCPPdf(input: MonthlyCPPdfInput): Blob {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   y = (doc as any).lastAutoTable.finalY;
-  drawR3Footer(doc, y, notes(input));
+  drawR3Footer(doc, y, notes(input), input.company);
 
   return doc.output('blob');
 }

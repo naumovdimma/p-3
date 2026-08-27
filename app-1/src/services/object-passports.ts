@@ -8,7 +8,9 @@ import type {
   ObjectPassportStatus,
   ObjectAttachment,
   ObjectAttachmentCategory,
+  ObjectEquipmentItem,
 } from '@/types/object-passport';
+
 import { emptyNetworkDetails } from '@/types/object-passport';
 
 // ─── Listeners ──────────────────────────────────────────────────────────
@@ -341,7 +343,58 @@ export const objectsApi = {
       return undefined;
     }
   },
+
+  /**
+   * Переносит установленное по проекту оборудование в паспорт объекта.
+   * Позиции сопоставляются по source_item_id (id позиции спецификации проекта),
+   * поэтому повторный вызов обновляет существующие записи, а не дублирует их.
+   */
+  async syncProjectEquipment(input: {
+    objectId?: string;
+    address?: string;
+    projectId: string;
+    projectNumber?: string;
+    installDate?: string;
+    warrantyUntil?: string;
+    items: Array<{ itemId: string; name: string; quantity?: number; serial?: string }>;
+  }): Promise<ObjectPassport | undefined> {
+    const items = input.items.filter((i) => (i.name || '').trim());
+    if (!items.length) return undefined;
+
+    let passport: ObjectPassport | undefined;
+    if (input.objectId) passport = cache.find((o) => o.id === input.objectId);
+    if (!passport && input.address) passport = await this.ensureForAddress(input.address);
+    if (!passport) return undefined;
+
+    const existing = passport.equipment_list ?? [];
+    const next = [...existing];
+
+    items.forEach((item) => {
+      const idx = next.findIndex(
+        (e) =>
+          (e.source_item_id && e.source_item_id === item.itemId) ||
+          (e.source_project_id === input.projectId &&
+            e.model.trim().toLowerCase() === item.name.trim().toLowerCase()),
+      );
+      const patch: ObjectEquipmentItem = {
+        id: idx >= 0 ? next[idx].id : `e_${input.projectId}_${item.itemId}`,
+        model: item.name.trim(),
+        quantity: item.quantity,
+        serial_number: item.serial || (idx >= 0 ? next[idx].serial_number : '') || '',
+        install_date: input.installDate || (idx >= 0 ? next[idx].install_date : '') || '',
+        warranty_until: input.warrantyUntil || (idx >= 0 ? next[idx].warranty_until : '') || '',
+        source_project_id: input.projectId,
+        source_project_number: input.projectNumber,
+        source_item_id: item.itemId,
+      };
+      if (idx >= 0) next[idx] = { ...next[idx], ...patch };
+      else next.push(patch);
+    });
+
+    return this.update(passport.id, { equipment_list: next });
+  },
 };
+
 
 /** Открыть паспорт объекта из любого места приложения. */
 export const OPEN_OBJECT_EVENT = 'open-object-passport';

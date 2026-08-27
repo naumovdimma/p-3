@@ -25,7 +25,11 @@ export const refCategories: RefCategory[] = [
   { id: 'price-maintenance', group: 'Прайс', label: 'Техобслуживание', icon: 'Wrench' },
   { id: 'price-channels', group: 'Прайс', label: 'Каналы связи', icon: 'Radio' },
   { id: 'roles', group: 'Система', label: 'Роли', icon: 'Shield' },
-  { id: 'task-patterns', group: 'Система', label: 'Паттерны задач', icon: 'ListChecks' },
+  { id: 'task-patterns', group: 'Задачи', label: 'Паттерны задач проектов', icon: 'ListChecks' },
+  { id: 'monthly-task-patterns', group: 'Задачи', label: 'Паттерны задач ТО', icon: 'Repeat' },
+  { id: 'mounting-checklists', group: 'Задачи', label: 'Чек-листы монтажа', icon: 'ClipboardCheck' },
+  { id: 'legal-entities', group: 'Документы', label: 'Юр. лица и реквизиты', icon: 'Building2' },
+  { id: 'doc-templates', group: 'Шаблоны', label: 'Документы', icon: 'Receipt' },
 ];
 
 // ── Data from XLSX ──

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { objectsApi } from '@/services/object-passports';
 import { searchContacts, type ContactSuggestion } from '@/services/contacts-data';
+import { updateLead } from '@/services/leads-data';
 import type { ObjectPassport } from '@/types/object-passport';
 import { Building2, MapPin } from 'lucide-react';
 
@@ -24,6 +25,7 @@ export function NewObjectModal({ open, onOpenChange, onCreated }: Props) {
   const [suggestions, setSuggestions] = useState<ContactSuggestion[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [picked, setPicked] = useState(false);
+  const [pickedContact, setPickedContact] = useState<ContactSuggestion | null>(null);
 
   // Совпадения по заказчику: контакты из базы (лиды/проекты/контакты) + существующие паспорта
   useEffect(() => {
@@ -63,12 +65,14 @@ export function NewObjectModal({ open, onOpenChange, onCreated }: Props) {
     if (c.inn) setClientInn(c.inn);
     if (!address.trim() && c.address) setAddress(c.address);
     setPicked(true);
+    setPickedContact(c);
     setShowSuggestions(false);
   };
 
   const reset = () => {
     setAddress(''); setClientName(''); setClientInn('');
     setSuggestions([]); setPicked(false); setShowSuggestions(false);
+    setPickedContact(null);
   };
 
   const submit = async () => {
@@ -80,6 +84,14 @@ export function NewObjectModal({ open, onOpenChange, onCreated }: Props) {
         client_name: clientName.trim() || undefined,
         client_inn: clientInn.trim() || undefined,
       });
+      // Заказчик выбран из лида — связываем лид с паспортом объекта
+      if (pickedContact?.source === 'lead') {
+        try {
+          await updateLead(pickedContact.id, { object_id: obj.id });
+        } catch {
+          console.warn('[NewObjectModal] Не удалось связать лид с объектом');
+        }
+      }
       toast.success('Паспорт объекта создан');
       onCreated?.(obj);
       onOpenChange(false);

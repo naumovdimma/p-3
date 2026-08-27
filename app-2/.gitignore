@@ -1,9 +1,7 @@
 # Composer
 /vendor
 composer.phar
-
-# Amazi placeholder runtime dependencies
-/node_modules
+/node_modules/
 
 # Runtime
 /backend/runtime/*

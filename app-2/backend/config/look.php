@@ -14,6 +14,8 @@ return [
         'cache' => [
             'class' => yii\caching\FileCache::class,
         ],
+        // Amazi supplies DATABASE_URL for managed PostgreSQL; the shared
+        // adapter also retains the archive's DB_* fallback for local runs.
         'db' => require dirname(__DIR__, 2) . '/config/database.php',
         'request' => [
             'cookieValidationKey' => getenv('COOKIE_VALIDATION_KEY') ?: 'look-local-cookie-key',

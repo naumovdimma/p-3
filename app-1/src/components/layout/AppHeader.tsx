@@ -6,7 +6,7 @@ import { NotificationsBell } from '@/components/notifications/NotificationsBell'
 
 const routeTitles: Record<string, string> = {
   '/': 'Проекты',
-  '/finance': 'Финансовый дашборд',
+  '/finance': 'Дашборд',
   '/leads': 'База лидов',
   '/warehouse': 'Складской учёт',
   '/chat': 'Чат',
@@ -15,6 +15,8 @@ const routeTitles: Record<string, string> = {
   '/documents': 'Документы',
   '/references': 'Справочники',
   '/monthly': 'Ежемесячные услуги',
+  '/objects': 'Объекты',
+  '/team': 'Команда',
 };
 
 interface Props {

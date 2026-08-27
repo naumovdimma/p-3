@@ -54,6 +54,7 @@ interface SiteDraft {
 
 interface FormData {
   title: string;
+  selectedLeadId?: string;
   sites: SiteDraft[];
   source: LeadSource;
   contactName: string;
@@ -68,6 +69,7 @@ interface FormData {
 
 const emptyForm = (): FormData => ({
   title: '',
+  selectedLeadId: undefined,
   sites: [],
   source: 'phone',
   contactName: '',
@@ -113,6 +115,7 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
   const selectContact = (contact: ContactSuggestion) => {
     setForm(prev => ({
       ...prev,
+      selectedLeadId: contact.source === 'lead' ? contact.id : undefined,
       contactName: contact.name,
       contactPhone: contact.phone || prev.contactPhone,
       contactEmail: contact.email || prev.contactEmail,
@@ -136,7 +139,11 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
   }, [form.sites, form.contactPhone, projects]);
 
   const update = <K extends keyof FormData>(key: K, value: FormData[K]) => {
-    setForm(prev => ({ ...prev, [key]: value }));
+    setForm(prev => ({
+      ...prev,
+      [key]: value,
+      ...(key === 'contactName' ? { selectedLeadId: undefined } : {}),
+    }));
     if (key === 'contactName') setContactSelected(false);
   };
 
@@ -189,6 +196,7 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
 
     const newProject: Project = {
       id: `p_${Date.now()}`,
+      lead_id: form.selectedLeadId,
       request_number: `ЗВ-${String(Date.now()).slice(-6)}`,
       title: form.title.trim(),
       client_name: form.contactName.trim(),

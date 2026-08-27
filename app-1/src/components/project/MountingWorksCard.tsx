@@ -6,7 +6,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Hammer, FileDown, Loader2, Map, ExternalLink, CheckCircle2 } from 'lucide-react';
+import { Hammer, FileDown, Loader2, Map, ExternalLink, CheckCircle2, Boxes } from 'lucide-react';
 import { toast } from 'sonner';
 import { filesApi } from '@/services/api';
 import { objectsApi, subscribeObjects, resolveObjectFileUrl, openObjectPassport } from '@/services/object-passports';
@@ -16,16 +16,11 @@ import {
   MOUNTING_DOC_LABELS,
   type MountingDocKind,
 } from '@/services/mounting-pdf-generator';
-
-/** Типовой состав монтажных работ — попадает в наряд-задание и акт. */
-const MOUNTING_WORKS = [
-  'Разметка мест установки оборудования',
-  'Прокладка кабельных линий (скрытые работы)',
-  'Монтаж оборудования на посадочные места',
-  'Подключение и маркировка кабельных линий',
-  'Проверка работоспособности линий связи',
-  'Уборка помещений после монтажа',
-];
+import {
+  buildProjectChecklist,
+  flattenChecklist,
+  subscribeChecklistTemplates,
+} from '@/services/mounting-checklist-templates';
 
 const MOUNTING_DOC_KINDS: MountingDocKind[] = [
   'work_order',
@@ -46,8 +41,18 @@ export function MountingWorksCard({ project, onProjectUpdate }: Props) {
   const generated = impl.mounting_docs ?? {};
   const [busyKind, setBusyKind] = useState<MountingDocKind | null>(null);
   const [objectsTick, setObjectsTick] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const [templatesTick, setTemplatesTick] = useState(0);
 
   useEffect(() => subscribeObjects(() => setObjectsTick(t => t + 1)), []);
+  useEffect(() => subscribeChecklistTemplates(() => setTemplatesTick(t => t + 1)), []);
+
+  /** Чек-лист разворачивается из справочника шаблонов по системам объекта */
+  const sections = useMemo(() => {
+    void templatesTick;
+    return buildProjectChecklist(project);
+  }, [project, templatesTick]);
+  const allWorks = useMemo(() => flattenChecklist(sections), [sections]);
 
   const passport: ObjectPassport | undefined = useMemo(() => {
     void objectsTick;
@@ -64,7 +69,7 @@ export function MountingWorksCard({ project, onProjectUpdate }: Props) {
     onProjectUpdate?.({ implementation: { ...impl, ...patch } });
   };
 
-  const doneCount = MOUNTING_WORKS.filter(w => checklist[w]).length;
+  const doneCount = allWorks.filter(w => checklist[w.title]).length;
   const readyDocs = MOUNTING_DOC_KINDS.filter(k => generated[MOUNTING_DOC_LABELS[k]]).length;
   const equipment = project.supply.equipment_list ?? [];
 
@@ -74,6 +79,41 @@ export function MountingWorksCard({ project, onProjectUpdate }: Props) {
     patchImpl({ bti_drawing_uploaded: true, bti_plan_from_passport: first.name });
     toast.success('План БТИ принят из паспорта объекта');
   };
+
+  /** Перенос смонтированного оборудования в паспорт объекта (реестр установленного) */
+  const syncEquipmentToPassport = async (silent = false) => {
+    if (!equipment.length) {
+      if (!silent) toast.error('Спецификация проекта пуста');
+      return;
+    }
+    setSyncing(true);
+    try {
+      const res = await objectsApi.syncProjectEquipment({
+        objectId: passport?.id ?? project.object_id,
+        address: project.address,
+        projectId: project.id,
+        projectNumber: project.request_number,
+        installDate: impl.installation_date || undefined,
+        items: equipment.map(e => ({
+          itemId: e.id,
+          name: e.name,
+          quantity: e.quantity,
+          serial: serials[e.id],
+        })),
+      });
+      if (!res) {
+        if (!silent) toast.error('Паспорт объекта не найден — укажите адрес объекта');
+        return;
+      }
+      if (!silent) toast.success(`Оборудование перенесено в паспорт объекта (${equipment.length} поз.)`);
+    } catch (e) {
+      console.error('[MountingWorksCard] equipment sync failed', e);
+      if (!silent) toast.error('Не удалось перенести оборудование в паспорт');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
 
   const generate = async (kind: MountingDocKind) => {
     setBusyKind(kind);
@@ -86,7 +126,7 @@ export function MountingWorksCard({ project, onProjectUpdate }: Props) {
         objectTitle: project.title,
         engineerName: project.assignees?.engineer?.name,
         mountingDate: impl.installation_date || undefined,
-        works: MOUNTING_WORKS.map(w => ({ title: w, done: !!checklist[w] })),
+        works: allWorks.map(w => ({ title: w.title, done: !!checklist[w.title] })),
         equipment: equipment.map(e => ({
           name: e.name,
           quantity: e.quantity,
@@ -114,7 +154,10 @@ export function MountingWorksCard({ project, onProjectUpdate }: Props) {
       }
 
       const patch: Partial<typeof impl> = { mounting_docs: { ...generated, [label]: true } };
-      if (kind === 'mounting_act') patch.installation_act_uploaded = true;
+      if (kind === 'mounting_act') {
+        patch.installation_act_uploaded = true;
+        void syncEquipmentToPassport(true);
+      }
       patchImpl(patch);
       toast.success(`${label} сформирован`);
     } catch (e) {
@@ -130,7 +173,7 @@ export function MountingWorksCard({ project, onProjectUpdate }: Props) {
       <div className="flex items-center gap-2">
         <Hammer size={14} className="text-muted-foreground" />
         <h4 className="typo-section-label">Монтажные работы и документы</h4>
-        <Badge variant="outline" className="ml-auto">{doneCount} из {MOUNTING_WORKS.length} работ</Badge>
+        <Badge variant="outline" className="ml-auto">{doneCount} из {allWorks.length} работ</Badge>
       </div>
 
       {/* План БТИ из паспорта объекта */}
@@ -184,24 +227,54 @@ export function MountingWorksCard({ project, onProjectUpdate }: Props) {
         )}
       </div>
 
-      {/* Чек-лист монтажа */}
-      <div className="space-y-1.5">
-        <Label className="typo-descriptor">Чек-лист монтажа</Label>
-        {MOUNTING_WORKS.map(work => (
-          <label key={work} className="flex items-center gap-2 cursor-pointer">
-            <Checkbox
-              checked={!!checklist[work]}
-              onCheckedChange={(v) => patchImpl({ mounting_checklist: { ...checklist, [work]: !!v } })}
-            />
-            <span className="typo-descriptor">{work}</span>
-          </label>
+      {/* Чек-лист монтажа — из шаблонов по типам систем */}
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <Label className="typo-descriptor">Чек-лист монтажа</Label>
+          <span className="typo-descriptor text-muted-foreground ml-auto">по шаблонам систем объекта</span>
+        </div>
+        {sections.map(section => (
+          <div key={section.system} className="space-y-1.5">
+            <p className="typo-descriptor font-medium text-foreground">{section.label}</p>
+            {section.items.map(work => (
+              <label key={work.id} className="flex items-start gap-2 cursor-pointer">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={!!checklist[work.title]}
+                  onCheckedChange={(v) => patchImpl({ mounting_checklist: { ...checklist, [work.title]: !!v } })}
+                />
+                <span className="typo-descriptor">
+                  {work.title}
+                  {work.hidden_works && <Badge variant="outline" className="ml-1.5 align-middle">скрытые работы</Badge>}
+                  {work.requires_photo && <Badge variant="outline" className="ml-1.5 align-middle">фото</Badge>}
+                  {work.requires_serial && <Badge variant="outline" className="ml-1.5 align-middle">S/N</Badge>}
+                </span>
+              </label>
+            ))}
+          </div>
         ))}
       </div>
 
       {/* Серийные номера по спецификации */}
       {equipment.length > 0 && (
         <div className="space-y-1.5">
-          <Label className="typo-descriptor">Серийные номера смонтированного оборудования</Label>
+          <div className="flex items-center gap-2">
+            <Label className="typo-descriptor">Серийные номера смонтированного оборудования</Label>
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto h-7 gap-1"
+              disabled={syncing}
+              onClick={() => syncEquipmentToPassport()}
+            >
+              {syncing ? <Loader2 size={12} className="animate-spin" /> : <Boxes size={12} />}
+              В паспорт объекта
+            </Button>
+          </div>
+          <p className="typo-descriptor text-muted-foreground">
+            Позиции с серийниками попадают в реестр установленного оборудования паспорта объекта
+            (автоматически при формировании акта монтажа).
+          </p>
           {equipment.map(item => (
             <div key={item.id} className="flex items-center gap-2">
               <span className="typo-descriptor flex-1 truncate">{item.name} × {item.quantity}</span>

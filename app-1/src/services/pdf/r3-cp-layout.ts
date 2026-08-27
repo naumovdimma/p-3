@@ -37,10 +37,31 @@ export function fmtMoney(n: number): string {
  * заголовок «КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ» и вводный абзац.
  * Возвращает Y-координату для дальнейшего контента.
  */
+export interface R3CompanyRequisites {
+  name: string;
+  ogrn: string;
+  inn: string;
+  kpp: string;
+  addressLines: string[];
+  email: string;
+  phone: string;
+  signerTitle: string;
+  signerName: string[];
+}
+
 export function drawR3Header(
   doc: jsPDF,
-  opts: { docNumber: string; date?: string; intro: string; copyIndex?: number; copyCount?: number },
+  opts: {
+    docNumber: string;
+    date?: string;
+    intro: string;
+    copyIndex?: number;
+    copyCount?: number;
+    /** Реквизиты юр. лица, от которого выставляется документ (по умолчанию Р-3 ГРУП) */
+    company?: R3CompanyRequisites;
+  },
 ): number {
+  const company = opts.company ?? R3_COMPANY;
   const pageW = doc.internal.pageSize.getWidth();
   const blockCenter = R3_MARGIN + 45;
   let y = 18;
@@ -52,16 +73,16 @@ export function drawR3Header(
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(0, 0, 0);
-  doc.text(R3_COMPANY.name, blockCenter, y, { align: 'center' });
+  doc.text(company.name, blockCenter, y, { align: 'center' });
   y += 5;
 
   doc.setFont('Roboto', 'normal');
   doc.setFontSize(9);
   const info = [
-    `ОГРН ${R3_COMPANY.ogrn}; ИНН ${R3_COMPANY.inn}`,
-    `КПП ${R3_COMPANY.kpp}`,
-    ...R3_COMPANY.addressLines,
-    `e-mail: ${R3_COMPANY.email}`,
+    `ОГРН ${company.ogrn}; ИНН ${company.inn}`,
+    `КПП ${company.kpp}`,
+    ...company.addressLines,
+    `e-mail: ${company.email}`,
   ];
   for (const line of info) {
     doc.text(line, blockCenter, y, { align: 'center' });
@@ -107,7 +128,13 @@ export function drawR3Header(
 }
 
 /** Примечания, телефон и блок подписи с печатью. */
-export function drawR3Footer(doc: jsPDF, startY: number, notes: string[]): void {
+export function drawR3Footer(
+  doc: jsPDF,
+  startY: number,
+  notes: string[],
+  companyOverride?: R3CompanyRequisites,
+): void {
+  const company = companyOverride ?? R3_COMPANY;
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   let y = startY + 5;
@@ -147,7 +174,7 @@ export function drawR3Footer(doc: jsPDF, startY: number, notes: string[]): void 
   y += 3;
   ensure(10);
   doc.setFont('Roboto', 'bold');
-  doc.text(`тел. ${R3_COMPANY.phone}`, R3_MARGIN, y);
+  doc.text(`тел. ${company.phone}`, R3_MARGIN, y);
   y += 10;
 
   // Блок подписи: должность слева, печать по центру, ФИО справа
@@ -156,9 +183,9 @@ export function drawR3Footer(doc: jsPDF, startY: number, notes: string[]): void 
   doc.addImage(R3_SEAL_JPG, 'JPEG', pageW / 2 - sealW / 2, y - 6, sealW, sealW * 0.895);
   doc.setFont('Roboto', 'bold');
   doc.setFontSize(10);
-  doc.text(R3_COMPANY.signerTitle, R3_MARGIN + 15, y + 12);
+  doc.text(company.signerTitle, R3_MARGIN + 15, y + 12);
   let ny = y + 12;
-  for (const part of R3_COMPANY.signerName) {
+  for (const part of company.signerName) {
     doc.text(part, pageW - R3_MARGIN - 30, ny);
     ny += 5.5;
   }
