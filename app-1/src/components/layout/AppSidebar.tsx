@@ -46,13 +46,19 @@ export function AppSidebar({ mobile = false, onCloseMobile }: Props) {
   return (
     <aside
       className={cn(
-        'flex flex-col border-r border-border bg-sidebar h-full',
+        'flex flex-col border-r border-border bg-sidebar h-full relative overflow-hidden',
         mobile ? 'w-64' : 'transition-all duration-300 sticky top-0 h-screen',
         !mobile && (collapsed ? 'w-16' : 'w-56')
       )}
     >
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-cover bg-center opacity-70 pointer-events-none"
+        style={{ backgroundImage: 'url("/sidebar-background.jpg")' }}
+      />
+      <div aria-hidden="true" className="absolute inset-0 bg-white/45 pointer-events-none" />
       {/* Logo */}
-      <div className="flex items-center h-14 px-4 border-b border-border gap-2.5">
+      <div className="relative z-10 flex items-center h-14 px-4 border-b border-border gap-2.5">
         {!isCollapsed && (
           <>
             <ShieldCheck size={20} className="text-primary shrink-0" />
@@ -82,13 +88,13 @@ export function AppSidebar({ mobile = false, onCloseMobile }: Props) {
 
       {/* Role badge */}
       {!isCollapsed && role && (
-        <div className="px-4 pt-3 pb-1">
+        <div className="relative z-10 px-4 pt-3 pb-1">
           <span className="text-xs font-medium text-muted-foreground">{ROLE_LABELS[role]}</span>
         </div>
       )}
 
       {/* Nav */}
-      <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto scrollbar-thin">
+      <nav className="relative z-10 flex-1 py-3 px-2 space-y-1 overflow-y-auto scrollbar-thin">
         {visibleItems.map((item) => {
           const active = location.pathname === item.path;
           return (
@@ -115,7 +121,7 @@ export function AppSidebar({ mobile = false, onCloseMobile }: Props) {
       </nav>
 
       {/* Footer */}
-      <div className="px-2 pb-3 space-y-1">
+      <div className="relative z-10 px-2 pb-3 space-y-1">
         <Link
           to="/settings"
           onClick={handleNavigate}
