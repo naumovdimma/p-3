@@ -1,0 +1,84 @@
+<?php
+
+namespace backend\services;
+
+use backend\controllers\AuthController;
+use backend\models\Employee;
+use backend\models\User;
+use Yii;
+use yii\web\ForbiddenHttpException;
+
+/**
+ * The server-side copy of the initial UI role matrix.
+ *
+ * Visibility is intentionally role based (not assignment based) in phase 0-1.
+ * Entity ownership/employee grants can be added here later without spreading
+ * controller checks through the API.
+ */
+final class AuthorizationService
+{
+    public const FULL = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin'];
+    public const PROJECT_READ = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'agent', 'tender_specialist'];
+    public const TASKS = ['director', 'deputy_director', 'tech_director', 'engineer', 'designer', 'chief_accountant', 'accountant', 'supply', 'commissioning_engineer', 'service_engineer', 'installation_team', 'tender_specialist'];
+    public const CHAT = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'designer', 'chief_accountant', 'accountant', 'supply', 'tender_specialist', 'commissioning_engineer', 'service_engineer', 'installation_team'];
+    public const MONTHLY = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'chief_accountant', 'accountant', 'admin', 'service_engineer'];
+    public const OBJECTS = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'designer', 'supply', 'admin', 'commissioning_engineer', 'service_engineer', 'installation_team'];
+    public const LEADS = ['director', 'deputy_director', 'head_manager', 'agent'];
+
+    /** @var array<string, array<string, string[]>> */
+    private const RULES = [
+        'project' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
+        'lead' => ['read' => self::LEADS, 'create' => self::LEADS, 'update' => self::FULL, 'delete' => self::FULL],
+        'task' => ['read' => self::TASKS, 'create' => self::FULL, 'update' => self::TASKS, 'delete' => self::FULL],
+        'comment' => ['read' => self::PROJECT_READ, 'create' => self::TASKS, 'update' => self::FULL, 'delete' => self::FULL],
+        'file' => ['read' => self::PROJECT_READ, 'create' => self::TASKS, 'update' => self::FULL, 'delete' => self::FULL],
+        'object-passport' => ['read' => self::OBJECTS, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
+        'monthly-project' => ['read' => self::MONTHLY, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
+        'monthly-service-cycle' => ['read' => self::MONTHLY, 'update' => self::FULL],
+        'project-assignee' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
+        'project-timeline' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
+        'project-stage-data' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL],
+        'questionnaire' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL],
+        'stage-deadline' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL],
+        'task-status-override' => ['read' => self::TASKS, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
+        'chat-conversation' => ['read' => self::CHAT, 'create' => self::CHAT, 'update' => self::CHAT, 'delete' => self::FULL],
+        'chat-message' => ['read' => self::CHAT, 'create' => self::CHAT, 'delete' => self::FULL],
+        'chat-attachment' => ['create' => self::CHAT],
+        'notification' => ['read' => self::ALL, 'update' => self::ALL, 'delete' => self::ALL],
+        'contact' => ['read' => self::LEADS],
+        'employee' => ['read' => array_merge(self::FULL, ['tech_director', 'head_manager', 'object_manager', 'agent']), 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
+        'role' => ['read' => ['director', 'admin']],
+        'user' => ['read' => self::FULL, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
+    ];
+
+    private const ALL = ['director', 'deputy_director', 'chief_accountant', 'accountant', 'tech_director', 'engineer', 'head_manager', 'object_manager', 'designer', 'supply', 'tender_specialist', 'commissioning_engineer', 'service_engineer', 'installation_team', 'admin', 'agent'];
+
+    public static function currentUser(): User
+    {
+        return AuthController::authenticateByToken();
+    }
+
+    public static function role(User $user): ?string
+    {
+        return Employee::findOne(['user_id' => $user->id])->primary_role ?? null;
+    }
+
+    public static function require(string $controller, string $action, ?User $user = null): User
+    {
+        $user = $user ?: self::currentUser();
+        $operation = self::operation($action);
+        $allowed = self::RULES[$controller][$operation] ?? [];
+        $role = self::role($user);
+        if (!$role || !in_array($role, $allowed, true)) {
+            throw new ForbiddenHttpException('Недостаточно прав для этого действия');
+        }
+        Yii::$app->params['currentUser'] = $user;
+        Yii::$app->params['currentUserRole'] = $role;
+        return $user;
+    }
+
+    private static function operation(string $action): string
+    {
+        return in_array($action, ['index', 'view', 'counts'], true) ? 'read' : $action;
+    }
+}

@@ -5,6 +5,7 @@ namespace backend\controllers;
 use Yii;
 use yii\rest\ActiveController;
 use yii\web\Response;
+use backend\services\AuthorizationService;
 
 class BaseApiController extends ActiveController
 {
@@ -39,5 +40,20 @@ class BaseApiController extends ActiveController
         ];
 
         return $behaviors;
+    }
+
+    public function beforeAction($action): bool
+    {
+        if (!parent::beforeAction($action)) {
+            return false;
+        }
+
+        // OPTIONS is deliberately unauthenticated so browser preflight keeps working.
+        if (Yii::$app->request->isOptions) {
+            return true;
+        }
+
+        AuthorizationService::require($this->id, $action->id);
+        return true;
     }
 }
