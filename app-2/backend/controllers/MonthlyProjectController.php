@@ -50,14 +50,21 @@ class MonthlyProjectController extends BaseApiController
         $addresses = $body['addresses'] ?? [];
         unset($body['addresses'], $body['cycles'], $body['documents']);
 
-        $model = new MonthlyProject();
-        $model->load($body, '');
-        if (!$model->save()) {
-            Yii::$app->response->statusCode = 422;
-            return ['errors' => $model->errors];
+        $transaction = Yii::$app->db->beginTransaction();
+        try {
+            $model = new MonthlyProject();
+            $model->load($body, '');
+            if (!$model->save()) {
+                $transaction->rollBack();
+                Yii::$app->response->statusCode = 422;
+                return ['errors' => $model->errors];
+            }
+            $this->syncAddresses((int) $model->id, $addresses);
+            $transaction->commit();
+        } catch (\Throwable $exception) {
+            $transaction->rollBack();
+            throw $exception;
         }
-
-        $this->syncAddresses((int) $model->id, $addresses);
 
         Yii::$app->response->statusCode = 201;
         return $this->hydrate((int) $model->id);
@@ -70,14 +77,21 @@ class MonthlyProjectController extends BaseApiController
         $addresses = $body['addresses'] ?? null;
         unset($body['addresses'], $body['cycles'], $body['documents'], $body['id']);
 
-        $model->load($body, '');
-        if (!$model->save()) {
-            Yii::$app->response->statusCode = 422;
-            return ['errors' => $model->errors];
-        }
-
-        if (is_array($addresses)) {
-            $this->syncAddresses((int) $model->id, $addresses);
+        $transaction = Yii::$app->db->beginTransaction();
+        try {
+            $model->load($body, '');
+            if (!$model->save()) {
+                $transaction->rollBack();
+                Yii::$app->response->statusCode = 422;
+                return ['errors' => $model->errors];
+            }
+            if (is_array($addresses)) {
+                $this->syncAddresses((int) $model->id, $addresses);
+            }
+            $transaction->commit();
+        } catch (\Throwable $exception) {
+            $transaction->rollBack();
+            throw $exception;
         }
 
         return $this->hydrate((int) $model->id);
@@ -96,7 +110,10 @@ class MonthlyProjectController extends BaseApiController
         $m = $this->findModel((int) $id);
         if ($m->status === 'draft') {
             $m->status = 'work_start';
-            $m->save(false);
+            if (!$m->save()) {
+                Yii::$app->response->statusCode = 422;
+                return ['errors' => $m->errors];
+            }
         }
         return $this->hydrate((int) $m->id);
     }
@@ -106,7 +123,10 @@ class MonthlyProjectController extends BaseApiController
         $m = $this->findModel((int) $id);
         if (in_array($m->status, ['setup', 'draft'], true)) {
             $m->status = 'work_start';
-            $m->save(false);
+            if (!$m->save()) {
+                Yii::$app->response->statusCode = 422;
+                return ['errors' => $m->errors];
+            }
         }
         return $this->hydrate((int) $m->id);
     }
@@ -115,7 +135,10 @@ class MonthlyProjectController extends BaseApiController
     {
         $m = $this->findModel((int) $id);
         $m->force_majeure = !$m->force_majeure;
-        $m->save(false);
+        if (!$m->save()) {
+            Yii::$app->response->statusCode = 422;
+            return ['errors' => $m->errors];
+        }
         return $this->hydrate((int) $m->id);
     }
 
@@ -139,7 +162,10 @@ class MonthlyProjectController extends BaseApiController
         $copy->payment_status = 'unpaid';
         $copy->force_majeure = false;
         $copy->renewal_notified = false;
-        $copy->save(false);
+        if (!$copy->save()) {
+            Yii::$app->response->statusCode = 422;
+            return ['errors' => $copy->errors];
+        }
 
         // Copy addresses.
         foreach ($src->addresses as $a) {
@@ -148,7 +174,9 @@ class MonthlyProjectController extends BaseApiController
             $na->address = $a->address;
             $na->object_type = $a->object_type;
             $na->sort_order = $a->sort_order;
-            $na->save(false);
+            if (!$na->save()) {
+                throw new \RuntimeException('Не удалось скопировать адрес monthly-проекта');
+            }
         }
 
         Yii::$app->response->statusCode = 201;
@@ -179,11 +207,15 @@ class MonthlyProjectController extends BaseApiController
         $c->billing_date = date('Y-m-d');
         $c->amount = $m->tariffAt(date('Y-m-d')) * $months;
         $c->is_first = $isFirst;
-        $c->save(false);
+        if (!$c->save()) {
+            throw new \RuntimeException('Не удалось создать цикл обслуживания');
+        }
 
         if (in_array($m->status, ['work_start', 'first_month'], true)) {
             $m->status = 'recurring';
-            $m->save(false);
+            if (!$m->save()) {
+                throw new \RuntimeException('Не удалось обновить статус monthly-проекта');
+            }
         }
 
         return $this->hydrate((int) $m->id);
@@ -239,7 +271,9 @@ class MonthlyProjectController extends BaseApiController
             $model->object_type = $a['object_type'] ?? null;
             $model->object_id = !empty($a['object_id']) ? (int) $a['object_id'] : null;
             $model->sort_order = $sort++;
-            $model->save(false);
+            if (!$model->save()) {
+                throw new \RuntimeException('Не удалось сохранить адрес monthly-проекта');
+            }
         }
     }
 }

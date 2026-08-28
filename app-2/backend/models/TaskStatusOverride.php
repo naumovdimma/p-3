@@ -40,9 +40,6 @@ class TaskStatusOverride extends ActiveRecord
     public function beforeSave($insert): bool
     {
         foreach (self::JSON_FIELDS as $f) {
-            if (!$this->hasAttribute($f)) {
-                continue;
-            }
             if (is_array($this->$f)) {
                 $this->$f = json_encode($this->$f, JSON_UNESCAPED_UNICODE);
             }
@@ -54,9 +51,6 @@ class TaskStatusOverride extends ActiveRecord
     {
         parent::afterFind();
         foreach (self::JSON_FIELDS as $f) {
-            if (!$this->hasAttribute($f)) {
-                continue;
-            }
             if (is_string($this->$f) && $this->$f !== '') {
                 $decoded = json_decode($this->$f, true);
                 if (is_array($decoded)) {
@@ -72,8 +66,8 @@ class TaskStatusOverride extends ActiveRecord
             'task_id',
             'status',
             'deadline',
-            'subtasks' => fn($m) => $m->hasAttribute('subtasks') && is_array($m->subtasks) ? $m->subtasks : [],
-            'attachments' => fn($m) => $m->hasAttribute('attachments') && is_array($m->attachments) ? $m->attachments : [],
+            'subtasks' => fn($m) => is_array($m->subtasks) ? $m->subtasks : [],
+            'attachments' => fn($m) => is_array($m->attachments) ? $m->attachments : [],
             'updated_by',
             'updated_at',
         ];
@@ -84,7 +78,7 @@ class TaskStatusOverride extends ActiveRecord
     {
         return empty($this->status)
             && empty($this->deadline)
-            && (!$this->hasAttribute('subtasks') || empty($this->subtasks))
-            && (!$this->hasAttribute('attachments') || empty($this->attachments));
+            && empty($this->subtasks)
+            && empty($this->attachments);
     }
 }

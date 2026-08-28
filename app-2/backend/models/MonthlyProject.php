@@ -47,9 +47,6 @@ class MonthlyProject extends ActiveRecord
     {
         $this->deriveServicesFromQuestionnaire();
         foreach (self::JSON_FIELDS as $f) {
-            if (!$this->hasAttribute($f)) {
-                continue;
-            }
             if (is_array($this->$f)) {
                 $this->$f = json_encode($this->$f, JSON_UNESCAPED_UNICODE);
             }
@@ -109,9 +106,6 @@ class MonthlyProject extends ActiveRecord
     {
         parent::afterFind();
         foreach (self::JSON_FIELDS as $f) {
-            if (!$this->hasAttribute($f)) {
-                continue;
-            }
             if (is_string($this->$f) && $this->$f !== '') {
                 $d = json_decode($this->$f, true);
                 if (is_array($d)) {
@@ -162,7 +156,7 @@ class MonthlyProject extends ActiveRecord
      */
     public function tariffAt(string $date): float
     {
-        $history = $this->hasAttribute('tariff_history') ? $this->tariff_history : null;
+        $history = $this->tariff_history;
         if (is_string($history) && $history !== '') {
             $history = json_decode($history, true);
         }

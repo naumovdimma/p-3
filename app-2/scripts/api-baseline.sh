@@ -19,6 +19,7 @@ check_status /api/health 200
 check_status /api/auth/me 401
 check_status /api/project 401
 check_status /api/monthly-project 401
+check_status /api/monthly-service-cycle 401
 check_status /api/comment 401
 check_status /api/chat/conversations 401
 check_status /api/notifications 401

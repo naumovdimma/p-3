@@ -261,63 +261,12 @@ function mapProjectRaw(sp: ServerProject): MonthlyProject {
 
 
 function mapProject(sp: ServerProject): MonthlyProject {
-  const p = mapProjectRaw(sp);
-  // Пока миграция lifecycle не применена, бэкенд не возвращает эти поля —
-  // подмешиваем локально сохранённое состояние, чтобы приостановка работала.
-  if (sp.lifecycle_state == null) {
-    const overlay = readLifecycleOverlay()[p.id];
-    if (overlay) return { ...p, ...overlay };
-  }
-  return p;
+  return mapProjectRaw(sp);
 }
+type LifecyclePatch = Pick<MonthlyProject, 'lifecycle_state' | 'suspended_at' | 'suspend_reason' | 'terminated_at' | 'termination_date' | 'termination_reason'>;
 
-// ─── Локальный оверлей состояния договора (фолбэк до миграции) ───────────
-type LifecyclePatch = Pick<
-  MonthlyProject,
-  'lifecycle_state' | 'suspended_at' | 'suspend_reason'
-  | 'terminated_at' | 'termination_date' | 'termination_reason'
->;
-
-const LIFECYCLE_LS = 'monthly-lifecycle-fallback';
-
-function readLifecycleOverlay(): Record<string, Partial<LifecyclePatch>> {
-  try {
-    return JSON.parse(localStorage.getItem(LIFECYCLE_LS) || '{}') as Record<string, Partial<LifecyclePatch>>;
-  } catch {
-    return {};
-  }
-}
-
-function writeLifecycleOverlay(id: string, patch: Partial<LifecyclePatch> | null): void {
-  try {
-    const all = readLifecycleOverlay();
-    if (patch === null) delete all[id];
-    else all[id] = patch;
-    localStorage.setItem(LIFECYCLE_LS, JSON.stringify(all));
-  } catch {
-    /* storage unavailable */
-  }
-}
-
-/** Применяет состояние договора: сначала локально, затем на сервер (если поля есть). */
 async function applyLifecycle(id: string, patch: Partial<LifecyclePatch> & Partial<MonthlyProject>): Promise<void> {
-  const { lifecycle_state, suspended_at, suspend_reason, terminated_at, termination_date, termination_reason } = patch;
-  writeLifecycleOverlay(
-    id,
-    lifecycle_state === 'active'
-      ? { lifecycle_state: 'active' }
-      : { lifecycle_state, suspended_at, suspend_reason, terminated_at, termination_date, termination_reason },
-  );
-  const existing = cache.find((p) => p.id === id);
-  if (existing) {
-    upsert({ ...existing, ...patch });
-    notify();
-  }
-  try {
-    await monthlyApi.update(id, patch);
-  } catch (e) {
-    console.warn('[monthly] lifecycle update not persisted on server (миграция не применена?)', e);
-  }
+  await monthlyApi.update(id, patch);
 }
 
 // ─── Журнал событий (переиспользуем project_timeline со смещением id) ────
@@ -736,15 +685,11 @@ export const monthlyApi = {
   },
 
   async createCycleNow(id: string): Promise<MonthlyServiceCycle | undefined> {
-    try {
-      const sp = await http.post<ServerProject>(`/monthly-project/${id}/create-cycle-now`);
-      const p = mapProject(sp);
-      upsert(p);
-      notify();
-      return p.cycles[p.cycles.length - 1];
-    } catch {
-      return undefined;
-    }
+    const sp = await http.post<ServerProject>(`/monthly-project/${id}/create-cycle-now`);
+    const p = mapProject(sp);
+    upsert(p);
+    notify();
+    return p.cycles[p.cycles.length - 1];
   },
 
   async savePrimarySurvey(id: string, survey: MonthlyPrimarySurvey): Promise<void> {
@@ -786,6 +731,8 @@ export const monthlyApi = {
       await http.put(`/monthly-service-cycle/${cycleId}`, { survey });
     } catch (e) {
       console.warn('[monthly] patchCycleSurvey failed', e);
+      await refreshOne(projectId);
+      throw e;
     }
     await refreshOne(projectId);
   },
@@ -837,7 +784,8 @@ export const monthlyApi = {
   /** Периодичность выставления счетов. */
   async setBillingPeriod(id: string, period: MonthlyBillingPeriod, userName?: string): Promise<void> {
     await this.update(id, { billing_period: period });
-    await logMonthlyEvent(id, 'Периодичность выставления: месяц', userName);
+    const labels: Record<MonthlyBillingPeriod, string> = { month: 'месяц', quarter: 'квартал', year: 'год' };
+    await logMonthlyEvent(id, `Периодичность выставления: ${labels[period]}`, userName);
   },
 
   /** Добавить доп. работу в цикл. */

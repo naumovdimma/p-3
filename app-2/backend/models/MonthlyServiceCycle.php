@@ -29,9 +29,6 @@ class MonthlyServiceCycle extends ActiveRecord
     public function beforeSave($insert): bool
     {
         foreach (['survey', 'extras'] as $f) {
-            if (!$this->hasAttribute($f)) {
-                continue;
-            }
             if (is_array($this->$f)) {
                 $this->$f = json_encode($this->$f, JSON_UNESCAPED_UNICODE);
             }
@@ -43,9 +40,6 @@ class MonthlyServiceCycle extends ActiveRecord
     {
         parent::afterFind();
         foreach (['survey', 'extras'] as $f) {
-            if (!$this->hasAttribute($f)) {
-                continue;
-            }
             if (is_string($this->$f) && $this->$f !== '') {
                 $decoded = json_decode($this->$f, true);
                 if (is_array($decoded)) {

@@ -36,10 +36,24 @@ notifications требуют `Authorization: Bearer <token>`. Проверка �
 sh yii migrate/history --interactive=0
 ```
 
-В текущем проекте присутствуют миграции monthly lifecycle/billing,
-task override и связи task с monthly project. Они только инвентаризированы;
-ни одна миграция этим этапом не запускалась. Фактическая схема доступна
-только через managed `DATABASE_URL`, значение переменной не выводится.
+До этапа 4 baseline development содержал 12 `monthly_project`, 8
+`monthly_service_cycle`, 58 `task_status_override`, 4 `task` и 20
+`monthly_address`. В схеме отсутствовали lifecycle/billing-поля monthly,
+поля `deadline`, `subtasks`, `attachments` override; существовали FK
+`fk_timeline_project` и `fk_task_project`.
+
+В development применены только `m260820_000001_extend_task_override`,
+`m260821_000001_monthly_lifecycle`, `m260821_000002_monthly_billing` и
+`m260826_000001_task_allow_monthly_project`. После применения counts
+остались 12/8/58; новые колонки и lifecycle index проверены через
+`information_schema`/`pg_indexes`. Данные не удалялись. Стандартный rollback
+возможен только после backup и отдельного подтверждения: lifecycle/billing
+rollback удаляет добавленные колонки, а возврат FK task требует проверки
+orphan monthly tasks.
+
+`syncAddresses()` выполняется в одной транзакции с изменением
+monthly-project; ошибка адреса откатывает обе части. Production не изменён:
+применение этих миграций в production требует самостоятельного подтверждения.
 
 ## Воспроизводимая проверка
 
