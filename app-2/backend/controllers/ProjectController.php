@@ -4,10 +4,20 @@ namespace backend\controllers;
 
 use backend\models\Lead;
 use backend\models\Project;
+use backend\models\ProjectTimeline;
+use backend\services\AuthorizationService;
 use Yii;
+use yii\web\BadRequestHttpException;
+use yii\web\NotFoundHttpException;
 
 class ProjectController extends BaseApiController
 {
+    private const STAGES = [
+        'incoming', 'sales_quiz', 'cp_approval', 'supply', 'installation',
+        'mounting', 'commissioning', 'handover_112', 'documents',
+        'maintenance', 'completed', 'cancelled',
+    ];
+
     public $modelClass = Project::class;
 
     public function actions(): array
@@ -17,6 +27,52 @@ class ProjectController extends BaseApiController
         // Override create so we can enforce role + link lead.
         unset($actions['create']);
         return $actions;
+    }
+
+    /** PATCH/PUT /api/project/<id>; records confirmed stage changes server-side. */
+    public function actionUpdate(int $id): Project
+    {
+        $project = Project::findOne($id);
+        if (!$project) {
+            throw new NotFoundHttpException('Project not found');
+        }
+
+        $body = Yii::$app->request->getBodyParams();
+        $from = (string) $project->column;
+        $to = array_key_exists('column', $body) ? (string) $body['column'] : $from;
+        if ($to !== '' && !in_array($to, self::STAGES, true)) {
+            throw new BadRequestHttpException('Unknown project stage');
+        }
+
+        $changedStage = $to !== $from;
+        $user = AuthorizationService::currentUser();
+        $transaction = Yii::$app->db->beginTransaction();
+        try {
+            $project->load($body, '');
+            if (!$project->save()) {
+                $transaction->rollBack();
+                Yii::$app->response->statusCode = 422;
+                return $project;
+            }
+
+            if ($changedStage) {
+                $timeline = new ProjectTimeline();
+                $timeline->project_id = $project->id;
+                $timeline->action = 'stage_changed';
+                $timeline->from_column = $from;
+                $timeline->to_column = $to;
+                $timeline->user_name = $user->username;
+                if (!$timeline->save()) {
+                    throw new \RuntimeException('Failed to record project stage change');
+                }
+            }
+            $transaction->commit();
+        } catch (\Throwable $exception) {
+            $transaction->rollBack();
+            throw $exception;
+        }
+
+        return $project;
     }
 
     /**

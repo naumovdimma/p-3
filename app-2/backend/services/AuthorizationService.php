@@ -33,7 +33,8 @@ final class AuthorizationService
 
     public static function role(User $user): ?string
     {
-        return Employee::findOne(['user_id' => $user->id])->primary_role ?? null;
+        $employee = Employee::findOne(['user_id' => $user->id]);
+        return $employee?->primary_role;
     }
 
     public static function require(string $controller, string $action, ?User $user = null): User
