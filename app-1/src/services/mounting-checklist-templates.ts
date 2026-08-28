@@ -9,6 +9,7 @@
  */
 
 import type { Project, ProjectSiteSystemKey } from '@/types/project';
+import { http } from './http-client';
 
 export type ChecklistSystemKey =
   | 'base'
@@ -107,27 +108,10 @@ export const DEFAULT_CHECKLIST_TEMPLATES: Record<ChecklistSystemKey, ChecklistTe
 
 /* ------------------------------ Хранилище ------------------------------ */
 
-const LS_KEY = 'mounting_checklist_templates_v1';
 type Store = Partial<Record<ChecklistSystemKey, ChecklistTemplateItem[]>>;
+let store: Store = {};
 const listeners = new Set<() => void>();
-
-function readStore(): Store {
-  try {
-    const raw = localStorage.getItem(LS_KEY);
-    return raw ? (JSON.parse(raw) as Store) : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeStore(store: Store) {
-  try {
-    localStorage.setItem(LS_KEY, JSON.stringify(store));
-  } catch {
-    /* ignore */
-  }
-  listeners.forEach(l => l());
-}
+function writeStore(next: Store) { store = next; listeners.forEach(l => l()); }
 
 export function subscribeChecklistTemplates(cb: () => void) {
   listeners.add(cb);
@@ -138,26 +122,29 @@ export function subscribeChecklistTemplates(cb: () => void) {
 
 export const checklistTemplatesApi = {
   get(system: ChecklistSystemKey): ChecklistTemplateItem[] {
-    const custom = readStore()[system];
-    return custom ?? DEFAULT_CHECKLIST_TEMPLATES[system] ?? [];
+    return store[system] ?? [];
   },
   all(): Record<ChecklistSystemKey, ChecklistTemplateItem[]> {
-    const store = readStore();
     return CHECKLIST_SYSTEM_ORDER.reduce((acc, key) => {
-      acc[key] = store[key] ?? DEFAULT_CHECKLIST_TEMPLATES[key] ?? [];
+      acc[key] = store[key] ?? [];
       return acc;
     }, {} as Record<ChecklistSystemKey, ChecklistTemplateItem[]>);
   },
   save(system: ChecklistSystemKey, items: ChecklistTemplateItem[]) {
-    writeStore({ ...readStore(), [system]: items });
+    void http.post('/checklist-template', { name: CHECKLIST_SYSTEM_LABELS[system], system, status: 'draft', items });
+    writeStore({ ...store, [system]: items });
   },
   reset(system: ChecklistSystemKey) {
-    const store = readStore();
-    delete store[system];
-    writeStore(store);
+    const next = { ...store }; delete next[system]; writeStore(next);
   },
   isCustomized(system: ChecklistSystemKey) {
-    return !!readStore()[system];
+    return !!store[system];
+  },
+  async load(): Promise<void> {
+    const rows = await http.get<Array<{ system: ChecklistSystemKey; items?: ChecklistTemplateItem[] }>>('/checklist-template');
+    const next: Store = {};
+    rows.forEach(row => { next[row.system] = row.items ?? []; });
+    writeStore(next);
   },
 };
 

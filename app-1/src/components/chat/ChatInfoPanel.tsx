@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
-import { X, FileText, UserMinus, Users as UsersIcon } from 'lucide-react';
+import { X, FileText, UserMinus, UserPlus, Users as UsersIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import {
   CURRENT_USER_ID,
+  addParticipant,
+  ensureUsersLoaded,
   getUser,
+  listUsers,
   listAttachments,
   removeParticipant,
   type Conversation,
@@ -21,6 +24,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { ROLE_LABELS, type UserRole } from '@/contexts/RoleContext';
+import { resolveBackendAssetUrl } from '@/services/asset-url';
 
 const roleLabel = (role: string) => ROLE_LABELS[role as UserRole] ?? role;
 
@@ -42,7 +46,10 @@ function formatDate(iso: string): string {
 
 export function ChatInfoPanel({ conversation, onClose, onChanged }: Props) {
   const isGroup = conversation.kind === 'group';
+  const isOwner = conversation.ownerId === CURRENT_USER_ID;
   const [removing, setRemoving] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [addUserId, setAddUserId] = useState('');
 
   const attachments = useMemo(
     () => listAttachments(conversation.id),
@@ -52,6 +59,24 @@ export function ChatInfoPanel({ conversation, onClose, onChanged }: Props) {
   const participants = conversation.participantIds
     .map((id) => getUser(id))
     .filter((u): u is NonNullable<typeof u> => Boolean(u));
+  const availableUsers = listUsers().filter((u) => !conversation.participantIds.includes(u.id));
+
+  const openAdd = async () => {
+    await ensureUsersLoaded();
+    setAdding(true);
+  };
+
+  const handleAdd = async () => {
+    if (!addUserId) return;
+    try {
+      await addParticipant(conversation.id, Number(addUserId));
+      setAddUserId('');
+      setAdding(false);
+      onChanged();
+    } catch (e) {
+      console.error('[chat] add participant failed', e);
+    }
+  };
 
   const handleRemove = async (userId: number) => {
     try {
@@ -86,6 +111,27 @@ export function ChatInfoPanel({ conversation, onClose, onChanged }: Props) {
               <UsersIcon size={12} />
               {participants.length} участников
             </div>
+            {isOwner && (
+              adding ? (
+                <div className="flex items-center gap-2 px-1 pb-2">
+                  <select
+                    value={addUserId}
+                    onChange={(e) => setAddUserId(e.target.value)}
+                    className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs"
+                    aria-label="Новый участник"
+                  >
+                    <option value="">Выберите сотрудника</option>
+                    {availableUsers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select>
+                  <Button size="sm" className="h-8" onClick={handleAdd} disabled={!addUserId}>Добавить</Button>
+                  <Button size="sm" variant="ghost" className="h-8" onClick={() => setAdding(false)}>Отмена</Button>
+                </div>
+              ) : (
+                <Button variant="outline" size="sm" className="mb-2 w-full" onClick={openAdd}>
+                  <UserPlus size={14} /> Добавить участника
+                </Button>
+              )
+            )}
             {participants.map((u) => {
               const isMe = u.id === CURRENT_USER_ID;
               return (
@@ -103,7 +149,7 @@ export function ChatInfoPanel({ conversation, onClose, onChanged }: Props) {
                     </div>
                     <div className="text-xs text-muted-foreground truncate">{roleLabel(u.role)}</div>
                   </div>
-                  {!isMe && (
+                  {isOwner && !isMe && (
                     <Button
                       variant="ghost"
                       size="icon"
@@ -129,7 +175,7 @@ export function ChatInfoPanel({ conversation, onClose, onChanged }: Props) {
               return (
                 <a
                   key={`${a.messageId}-${a.id}`}
-                  href={a.url || '#'}
+                  href={resolveBackendAssetUrl(a.url) || '#'}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => {

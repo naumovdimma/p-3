@@ -1,14 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Receipt, FileDown, FileSignature } from 'lucide-react';
 import { InvoiceModal } from './InvoiceModal';
 import { ContractModal } from './ContractModal';
+import { http } from '@/services/http-client';
 
 /** Справочник шаблонов документов: ручное формирование без привязки к проекту. */
 export function DocumentTemplatesSection() {
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [contractOpen, setContractOpen] = useState(false);
+  const [metadata, setMetadata] = useState<Array<{ id: number; name: string; type: string; description?: string }>>([]);
+  const [metadataState, setMetadataState] = useState<'loading' | 'ready' | 'error'>('loading');
+  useEffect(() => {
+    http.get<typeof metadata>('/document-template').then(setMetadata).then(() => setMetadataState('ready')).catch(() => setMetadataState('error'));
+  }, []);
 
 
   return (
@@ -59,6 +65,13 @@ export function DocumentTemplatesSection() {
           </Button>
         </div>
 
+      </div>
+      <div className="rounded-xl border border-border bg-card p-4">
+        <h3 className="typo-h3">Каталог метаданных</h3>
+        {metadataState === 'loading' && <p className="typo-descriptor mt-2">Загрузка…</p>}
+        {metadataState === 'error' && <p className="text-sm text-destructive mt-2">Каталог метаданных недоступен</p>}
+        {metadataState === 'ready' && metadata.length === 0 && <p className="typo-descriptor mt-2">Опубликованных шаблонов пока нет</p>}
+        {metadataState === 'ready' && metadata.length > 0 && <div className="mt-2 space-y-2">{metadata.map(item => <div key={item.id} className="flex justify-between gap-3 text-sm"><span>{item.name}</span><Badge variant="outline">{item.type}</Badge></div>)}</div>}
       </div>
 
       <InvoiceModal open={invoiceOpen} onOpenChange={setInvoiceOpen} />

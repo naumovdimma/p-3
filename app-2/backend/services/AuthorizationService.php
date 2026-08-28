@@ -93,6 +93,10 @@ final class AuthorizationService
         'employee' => ['read' => self::EMPLOYEE_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'role' => ['read' => ['director', 'admin']],
             'catalog-price-item' => ['read' => self::ALL, 'create' => self::CATALOG_MANAGERS, 'update' => self::CATALOG_MANAGERS, 'delete' => self::CATALOG_MANAGERS],
+            'legal-entity' => ['read' => self::ALL, 'create' => self::CATALOG_MANAGERS, 'update' => self::CATALOG_MANAGERS, 'delete' => self::CATALOG_MANAGERS],
+            'checklist-template' => ['read' => self::ALL, 'create' => self::CATALOG_MANAGERS, 'update' => self::CATALOG_MANAGERS, 'delete' => self::CATALOG_MANAGERS],
+            'checklist-item' => ['read' => self::ALL, 'create' => self::CATALOG_MANAGERS, 'update' => self::CATALOG_MANAGERS, 'delete' => self::CATALOG_MANAGERS],
+            'document-template' => ['read' => self::ALL, 'create' => self::CATALOG_MANAGERS, 'update' => self::CATALOG_MANAGERS, 'delete' => self::CATALOG_MANAGERS],
             'user' => ['read' => self::FULL, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
         ];
     }

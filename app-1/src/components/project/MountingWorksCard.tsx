@@ -19,6 +19,7 @@ import {
 import {
   buildProjectChecklist,
   flattenChecklist,
+  checklistTemplatesApi,
   subscribeChecklistTemplates,
 } from '@/services/mounting-checklist-templates';
 
@@ -43,9 +44,15 @@ export function MountingWorksCard({ project, onProjectUpdate }: Props) {
   const [objectsTick, setObjectsTick] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [templatesTick, setTemplatesTick] = useState(0);
+  const [templatesLoading, setTemplatesLoading] = useState(true);
+  const [templatesError, setTemplatesError] = useState(false);
 
   useEffect(() => subscribeObjects(() => setObjectsTick(t => t + 1)), []);
-  useEffect(() => subscribeChecklistTemplates(() => setTemplatesTick(t => t + 1)), []);
+  useEffect(() => {
+    const unsubscribe = subscribeChecklistTemplates(() => setTemplatesTick(t => t + 1));
+    checklistTemplatesApi.load().catch(() => setTemplatesError(true)).finally(() => setTemplatesLoading(false));
+    return unsubscribe;
+  }, []);
 
   /** Чек-лист разворачивается из справочника шаблонов по системам объекта */
   const sections = useMemo(() => {
@@ -233,6 +240,9 @@ export function MountingWorksCard({ project, onProjectUpdate }: Props) {
           <Label className="typo-descriptor">Чек-лист монтажа</Label>
           <span className="typo-descriptor text-muted-foreground ml-auto">по шаблонам систем объекта</span>
         </div>
+        {templatesLoading && <p className="typo-descriptor text-muted-foreground">Загрузка опубликованного чек-листа…</p>}
+        {templatesError && <p className="text-sm text-destructive">Не удалось загрузить чек-лист с сервера</p>}
+        {!templatesLoading && !templatesError && sections.length === 0 && <p className="typo-descriptor text-muted-foreground">Опубликованных пунктов для систем объекта нет</p>}
         {sections.map(section => (
           <div key={section.system} className="space-y-1.5">
             <p className="typo-descriptor font-medium text-foreground">{section.label}</p>

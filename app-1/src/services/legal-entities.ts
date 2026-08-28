@@ -2,6 +2,7 @@
 // Данные используются в КП, договорах, счетах и прочих бланках.
 
 import { R3_COMPANY } from './pdf/r3-cp-layout';
+import { http } from './http-client';
 
 export interface LegalEntity {
   id: string;
@@ -41,8 +42,6 @@ export interface PdfCompany {
   signerName: string[];
 }
 
-const STORAGE_KEY = 'r3.legal-entities.v1';
-
 const DEFAULT_ENTITY: LegalEntity = {
   id: 'le-r3',
   name: R3_COMPANY.name,
@@ -59,28 +58,11 @@ const DEFAULT_ENTITY: LegalEntity = {
   is_default: true,
 };
 
-let cache: LegalEntity[] | null = null;
+let cache: LegalEntity[] = [];
 const listeners = new Set<() => void>();
-
-function read(): LegalEntity[] {
-  if (cache) return cache;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as LegalEntity[]) : null;
-    cache = parsed && parsed.length > 0 ? parsed : [DEFAULT_ENTITY];
-  } catch {
-    cache = [DEFAULT_ENTITY];
-  }
-  return cache;
-}
 
 function write(list: LegalEntity[]) {
   cache = list;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-  } catch {
-    /* ignore */
-  }
   listeners.forEach((l) => l());
 }
 
@@ -93,30 +75,29 @@ export function subscribeLegalEntities(cb: () => void) {
 
 export const legalEntitiesApi = {
   list(): LegalEntity[] {
-    return [...read()];
+    return [...cache];
   },
   get(id?: string): LegalEntity | undefined {
     if (!id) return undefined;
-    return read().find((e) => e.id === id);
+    return cache.find((e) => e.id === id);
   },
   default(): LegalEntity {
-    const list = read();
-    return list.find((e) => e.is_default) ?? list[0];
+    return cache.find((e) => e.is_default) ?? cache[0] ?? DEFAULT_ENTITY;
+  },
+  async load(): Promise<LegalEntity[]> {
+    const rows = await http.get<LegalEntity[]>('/legal-entity');
+    write(rows); return rows;
   },
   create(data: Omit<LegalEntity, 'id'>): LegalEntity {
-    const entity: LegalEntity = { ...data, id: `le-${Date.now()}` };
-    const list = [...read(), entity];
-    write(entity.is_default ? list.map((e) => ({ ...e, is_default: e.id === entity.id })) : list);
+    const entity = { ...data, id: `local-${Date.now()}` } as LegalEntity;
+    void http.post<LegalEntity>('/legal-entity', data).then(() => legalEntitiesApi.load());
     return entity;
   },
   update(id: string, patch: Partial<LegalEntity>): void {
-    let list = read().map((e) => (e.id === id ? { ...e, ...patch } : e));
-    if (patch.is_default) list = list.map((e) => ({ ...e, is_default: e.id === id }));
-    write(list);
+    void http.patch<LegalEntity>(`/legal-entity/${id}`, patch).then(() => legalEntitiesApi.load());
   },
   remove(id: string): void {
-    const list = read().filter((e) => e.id !== id);
-    write(list.length > 0 ? list : [DEFAULT_ENTITY]);
+    void http.delete(`/legal-entity/${id}`).then(() => legalEntitiesApi.load());
   },
 };
 

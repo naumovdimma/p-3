@@ -15,6 +15,7 @@ import {
   type ChatAttachment,
   type Conversation,
 } from '@/services/chat-data';
+import { resolveBackendAssetUrl } from '@/services/asset-url';
 
 interface Props {
   conversation: Conversation | null;
@@ -213,7 +214,7 @@ export function ChatThread({ conversation, onChanged, onToggleInfo, infoOpen, on
                       {m.attachments.map((a) => (
                         <a
                           key={a.id}
-                          href={a.url || '#'}
+                          href={resolveBackendAssetUrl(a.url) || '#'}
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={(e) => {

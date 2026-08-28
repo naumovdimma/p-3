@@ -30,6 +30,7 @@ import {
 import { getUsers, type SystemUser } from './auth';
 import { ROLE_LABELS, type UserRole } from '@/contexts/RoleContext';
 import { getStoredUser } from './auth';
+import { resolveBackendAssetUrl } from './asset-url';
 
 // ── Public types (kept compatible) ──
 
@@ -65,6 +66,7 @@ export interface Conversation {
   title: string;
   subtitle?: string;
   participantIds: number[];
+  ownerId?: number;
   projectId?: number | null;
   lastMessage?: ChatMessage;
   unread: number;
@@ -117,7 +119,7 @@ function mapAttachment(a: ApiAttachment): ChatAttachment {
     name: a.name,
     size: a.size,
     mime: a.mime || 'application/octet-stream',
-    url: a.url,
+    url: resolveBackendAssetUrl(a.url || a.path),
   };
 }
 
@@ -163,7 +165,8 @@ function mapConversation(c: ApiConversation): Conversation {
     subtitle: deriveSubtitle(c),
     participantIds: c.participants.map((p) => p.user_id),
     projectId: c.project_id,
-    lastMessage: c.lastMessage ? mapMessage(c.lastMessage) : undefined,
+    lastMessage: c.lastMessage && !c.lastMessage.deleted_at ? mapMessage(c.lastMessage) : undefined,
+    ownerId: c.participants.find((p) => p.role === 'owner')?.user_id,
     unread: c.unread,
     createdAt: c.created_at,
   };
@@ -361,6 +364,18 @@ export async function removeParticipant(
   const cid = typeof conversationId === 'string' ? Number(conversationId) : conversationId;
   const uid = typeof userId === 'string' ? Number(userId) : userId;
   const updated = await apiUpdateConversation(cid, { remove_user_ids: [uid] });
+  const mapped = mapConversation(updated);
+  conversationsCache.set(mapped.id, mapped);
+  emit();
+}
+
+export async function addParticipant(
+  conversationId: number | string,
+  userId: number | string,
+): Promise<void> {
+  const cid = typeof conversationId === 'string' ? Number(conversationId) : conversationId;
+  const uid = typeof userId === 'string' ? Number(userId) : userId;
+  const updated = await apiUpdateConversation(cid, { add_user_ids: [uid] });
   const mapped = mapConversation(updated);
   conversationsCache.set(mapped.id, mapped);
   emit();

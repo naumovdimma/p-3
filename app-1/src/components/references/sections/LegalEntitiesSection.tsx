@@ -40,8 +40,14 @@ export function LegalEntitiesSection({ search = '' }: { search?: string }) {
   const [editing, setEditing] = useState<LegalEntity | null>(null);
   const [draft, setDraft] = useState<Omit<LegalEntity, 'id'>>(EMPTY);
   const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => subscribeLegalEntities(() => setList(legalEntitiesApi.list())), []);
+  useEffect(() => {
+    const unsubscribe = subscribeLegalEntities(() => setList(legalEntitiesApi.list()));
+    legalEntitiesApi.load().catch(() => setError('Не удалось загрузить справочник юр. лиц')).finally(() => setLoading(false));
+    return unsubscribe;
+  }, []);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -92,6 +98,8 @@ export function LegalEntitiesSection({ search = '' }: { search?: string }) {
         <Button className="gap-1.5 shrink-0" onClick={startCreate}><Plus size={14} /> Добавить</Button>
       </div>
 
+      {loading && <p className="typo-descriptor">Загрузка справочника…</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="grid gap-3 md:grid-cols-2">
         {filtered.map((e) => (
           <div key={e.id} className="rounded-xl border border-border bg-card p-4 space-y-2">
@@ -141,7 +149,7 @@ export function LegalEntitiesSection({ search = '' }: { search?: string }) {
             </div>
           </div>
         ))}
-        {filtered.length === 0 && <p className="typo-descriptor">Ничего не найдено</p>}
+        {!loading && !error && filtered.length === 0 && <p className="typo-descriptor">Опубликованных юр. лиц пока нет</p>}
       </div>
 
       <Sheet open={open} onOpenChange={setOpen}>

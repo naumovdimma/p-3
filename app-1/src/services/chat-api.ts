@@ -27,6 +27,7 @@ export interface ApiMessage {
   created_at: string;
   edited_at?: string | null;
   attachments: ApiAttachment[];
+  deleted_at?: string | null;
 }
 
 export interface ApiParticipant {

@@ -20,8 +20,14 @@ export function MountingChecklistTemplates() {
   const [system, setSystem] = useState<ChecklistSystemKey>('base');
   const [tick, setTick] = useState(0);
   const [draft, setDraft] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => subscribeChecklistTemplates(() => setTick(t => t + 1)), []);
+  useEffect(() => {
+    const unsubscribe = subscribeChecklistTemplates(() => setTick(t => t + 1));
+    checklistTemplatesApi.load().catch(() => setError('Не удалось загрузить шаблоны чек-листов')).finally(() => setLoading(false));
+    return unsubscribe;
+  }, []);
 
   const items = useMemo(() => {
     void tick;
@@ -78,6 +84,8 @@ export function MountingChecklistTemplates() {
         ))}
       </div>
 
+      {loading && <p className="typo-descriptor text-muted-foreground">Загрузка опубликованного шаблона…</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="space-y-2">
         {items.map(it => (
           <div key={it.id} className="rounded-lg border border-border px-3 py-2 space-y-2">
@@ -108,7 +116,7 @@ export function MountingChecklistTemplates() {
             </div>
           </div>
         ))}
-        {items.length === 0 && (
+        {!loading && !error && items.length === 0 && (
           <p className="typo-descriptor text-muted-foreground">Пунктов нет — добавьте первый.</p>
         )}
       </div>

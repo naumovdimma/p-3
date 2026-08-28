@@ -72,7 +72,9 @@ class Task extends ActiveRecord
                 ->andWhere(['not', ['user_id' => null]])
                 ->all();
             $project = Project::findOne($this->project_id);
-            $projectName = $project ? ($project->name ?? ('Проект #' . $this->project_id)) : ('Проект #' . $this->project_id);
+            $projectName = $project && trim((string) $project->title) !== ''
+                ? $project->title
+                : ('Проект #' . $this->project_id);
             foreach ($employees as $emp) {
                 Notification::push(
                     (int) $emp->user_id,

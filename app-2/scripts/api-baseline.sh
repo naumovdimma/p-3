@@ -23,4 +23,8 @@ check_status /api/monthly-service-cycle 401
 check_status /api/comment 401
 check_status /api/chat/conversations 401
 check_status /api/notifications 401
+check_status /api/legal-entity 401
+check_status /api/checklist-template 401
+check_status /api/checklist-item 401
+check_status /api/document-template 401
 echo 'PASS unauthenticated API baseline'

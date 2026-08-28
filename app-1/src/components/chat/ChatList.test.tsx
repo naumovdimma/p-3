@@ -66,4 +66,12 @@ describe('ChatList — title and unread badge are not visually clipped', () => {
     const rowInner = title.closest('div')?.parentElement as HTMLElement | null;
     expect(rowInner?.className).toMatch(/\bmin-w-0\b/);
   });
+
+  it('does not render a deleted message as the conversation preview', () => {
+    const conversation = { ...conversations[0], subtitle: undefined, lastMessage: undefined };
+    render(
+      <ChatList conversations={[conversation]} activeId={null} onSelect={() => {}} onNewChat={() => {}} />,
+    );
+    expect(screen.getByText('Нет сообщений')).toBeInTheDocument();
+  });
 });

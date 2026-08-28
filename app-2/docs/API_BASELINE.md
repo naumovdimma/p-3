@@ -1,5 +1,25 @@
 # API baseline и границы авторизации
 
+## Stage 5.1 migration baseline (development only)
+
+Before `m260902_000001_create_shared_catalog_tables`, the affected tables
+`legal_entity`, `checklist_template`, `checklist_item` and
+`document_template` did not exist. Existing tables and data were not changed.
+The migration creates only these four tables, indexes lifecycle/order columns,
+and seeds three metadata-only document records. `safeDown()` removes the
+foreign key and these four tables only; it never performs a destructive reset
+or touches unrelated tables. Apply with `./yii migrate --interactive=0` in
+development only; production is deliberately not published or migrated.
+
+The catalogs expose `draft`, `published`, and `archived`, audit timestamps and
+actor columns. A checklist is a template plus separate item entities.
+Document templates are metadata only (no upload/blob and no replacement of
+the existing code PDF generators). `PublishedCatalogController` centralizes
+the rule that ordinary authenticated roles see only published rows, while
+`director` and `admin` manage all statuses. The baseline script includes 401
+checks for all new endpoints; role-specific filtering requires development
+credentials and is not run with secrets in this repository.
+
 Зафиксировано 28 августа 2026 года для development. Production не изменялся.
 
 ## Публичные маршруты
@@ -109,6 +129,25 @@ for legacy labels and queries `/api/role`; it does not use a locally selected ro
 as an identity or authorization source.
 
 ## Follow-up slices
+
+### Stage 6: chat and notification safety fixes
+
+Chat conversation previews exclude soft-deleted messages. The read endpoint
+accepts an explicit `last_message_id` only when that message belongs to the
+same conversation; a lower read position never moves the participant marker
+backwards. Group membership changes remain restricted to the existing
+participant role `owner`; there is no `chat_admin` or system override.
+
+Task-assignment notification bodies use the persisted `project.title` with a
+project-id fallback. Chat attachment consumers resolve relative `/uploads/*`
+paths against the configured backend origin while preserving absolute and
+legacy `blob:` URLs. Existing notification deep links for chat, task, project,
+and monthly pages remain unchanged. Monthly-task notification policy, message
+edit/delete rules, read receipts, realtime, and other business decisions are
+separate follow-up work.
+
+No migration, schema change, production change, or data operation is part of
+this slice.
 
 Price versioning/effective dates, legal entities, installation checklists and
 document templates are intentionally out of scope. Tests without valid bearer

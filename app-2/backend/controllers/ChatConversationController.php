@@ -231,19 +231,29 @@ class ChatConversationController extends BaseApiController
         $this->findConversationForUser($id, $user->id);
 
         $body = Yii::$app->request->getBodyParams();
-        $lastId = isset($body['last_message_id']) ? (int) $body['last_message_id'] : null;
-        if (!$lastId) {
+        $requestedLastId = isset($body['last_message_id']) ? (int) $body['last_message_id'] : null;
+        if ($requestedLastId !== null) {
+            $belongsToConversation = ChatMessage::find()
+                ->where(['id' => $requestedLastId, 'conversation_id' => $id])
+                ->exists();
+            if (!$belongsToConversation) {
+                throw new BadRequestHttpException('last_message_id does not belong to this conversation');
+            }
+        }
+        $lastId = $requestedLastId;
+        if ($lastId === null) {
             $lastId = (int) ChatMessage::find()
-                ->where(['conversation_id' => $id])
+                ->where(['conversation_id' => $id, 'deleted_at' => null])
                 ->max('id');
         }
 
         $part = ChatParticipant::findOne(['conversation_id' => $id, 'user_id' => $user->id]);
-        if ($part && (int) $part->last_read_message_id < $lastId) {
+        $currentLastId = (int) ($part->last_read_message_id ?? 0);
+        if ($part && $currentLastId < $lastId) {
             $part->last_read_message_id = $lastId;
             $part->save(false);
         }
-        return ['ok' => true, 'last_read_message_id' => $lastId];
+        return ['ok' => true, 'last_read_message_id' => max($currentLastId, $lastId)];
     }
 
     /** DELETE /api/chat/conversations/<id> — leave (group) or delete (direct) */
@@ -329,7 +339,7 @@ class ChatConversationController extends BaseApiController
         $maxIds = (new \yii\db\Query())
             ->select(['conversation_id', 'max_id' => new Expression('MAX(id)')])
             ->from('{{%chat_message}}')
-            ->where(['conversation_id' => $convIds])
+            ->where(['conversation_id' => $convIds, 'deleted_at' => null])
             ->groupBy('conversation_id')
             ->all();
         $ids = array_column($maxIds, 'max_id');
