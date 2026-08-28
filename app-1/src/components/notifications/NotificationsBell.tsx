@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from '@/lib/router-compat';
 import { Bell, CheckCheck, MessageSquare, ListTodo, X, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -75,6 +75,16 @@ export function NotificationsBell() {
   }, [isAuthenticated, refresh]);
 
   const handleItemClick = async (n: NotificationItem) => {
+    let navigationSucceeded = true;
+    if (n.link) {
+      try {
+        await navigate(n.link);
+      } catch (e) {
+        navigationSucceeded = false;
+        console.warn('[notifications] navigation failed', e);
+      }
+    }
+    if (!navigationSucceeded) return;
     if (!n.is_read) {
       try {
         await notificationsApi.markRead(n.id);
@@ -85,10 +95,6 @@ export function NotificationsBell() {
       setUnread((u) => Math.max(0, u - 1));
     }
     setOpen(false);
-    if (n.link) {
-      const [path] = n.link.split('?');
-      navigate(path || n.link);
-    }
   };
 
   const handleMarkAll = async () => {

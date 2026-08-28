@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from '@/lib/router-compat';
 import { TASK_ROLE_TO_ASSIGNEE } from '@/services/operational-analytics';
 import { projectsApi, filesApi, employeesApi } from '@/services/api';
 import { commentsApi, tasksApi } from '@/services/api-extended';
@@ -1227,7 +1227,7 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                     )}
                     {monthlyProject && (
                       <button
-                        onClick={() => { onOpenChange(false); navigate(`/monthly-services?monthly=${monthlyProject.id}`); }}
+                        onClick={() => { onOpenChange(false); navigate(`/monthly?monthlyProject=${monthlyProject.id}`); }}
                         className="text-left rounded-lg border border-border bg-background p-3 hover:bg-muted/50 transition-colors group"
                       >
                         <div className="flex items-center gap-2 typo-descriptor">
@@ -1841,10 +1841,20 @@ export default function EngineerBoard() {
         boardStatus: toBoardStatus(t.status),
         assigneeName: resolveAssigneeName(t),
       })));
+      const requestedTask = searchParams.get('task');
+      if (requestedTask) {
+        const match = combined.find((task) => String(task.id) === requestedTask || String((task as ProjectTask & { _backendId?: string })._backendId) === requestedTask);
+        if (match) {
+          setSelectedTask({ task: match, boardStatus: toBoardStatus(match.status), assigneeName: resolveAssigneeName(match) });
+          setSheetOpen(true);
+        } else {
+          toast.error('Задача недоступна или больше не существует');
+        }
+      }
     } catch (e) {
       console.error('[EngineerBoard] Failed to load tasks', e);
     }
-  }, [role]);
+  }, [role, searchParams]);
 
   useEffect(() => {
     loadAllTasks();
@@ -2071,7 +2081,7 @@ export default function EngineerBoard() {
         onSubtaskDelete={handleSubtaskDelete}
         onStatusChange={handleStatusChange}
         projects={projects}
-        onOpenProject={(projectId) => navigate(`/?project=${projectId}`)}
+        onOpenProject={(projectId) => navigate(`/projects?project=${projectId}`)}
         onProjectChange={loadAllTasks}
       />
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from '@/lib/router-compat';
 import { useRole } from '@/contexts/RoleContext';
 import { monthlyApi, subscribeMonthly, isCurrentCycleDone, getNextBillingDate } from '@/services/monthly-projects';
 import type { MonthlyProject, MonthlyServiceCycle } from '@/types/monthly-project';
@@ -56,7 +56,7 @@ export function MonthlyServicesBoard() {
 
   // Открытие договора ТО по deep-link ?monthly=ID
   useEffect(() => {
-    const id = searchParams.get('monthly');
+    const id = searchParams.get('monthlyProject') ?? searchParams.get('monthly');
     if (!id) return;
     void monthlyApi.refresh().finally(() => {
       if (monthlyApi.list().some((p) => p.id === id)) setSheetId(id);

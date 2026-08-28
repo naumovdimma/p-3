@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useLocation, Link } from 'react-router-dom';
+import { useLocation } from '@/lib/router-compat';
+import { Link } from '@tanstack/react-router';
 import {
   LayoutDashboard, Users, Settings, ChevronLeft, ChevronRight,
   ShieldCheck, Warehouse, TrendingUp, BookOpen, LogOut, Wrench, MessageSquare, X, Repeat, Building2,
@@ -104,7 +105,7 @@ export function AppSidebar({ mobile = false, onCloseMobile }: Props) {
           return (
             <Link
               key={item.path}
-              to={item.path}
+              to={item.path as never}
               onClick={handleNavigate}
               className={cn(
                 'flex items-center gap-3 px-3 py-2 rounded-lg transition-colors relative',

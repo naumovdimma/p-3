@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from '@/lib/router-compat';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
@@ -193,8 +193,8 @@ export function OperationalAnalytics() {
 
 
   /** Переход сразу в карточку конкретного проекта / договора ТО. */
-  const openProject = (id: string) => navigate(`/?project=${encodeURIComponent(id)}`);
-  const openMonthly = (id: string) => navigate(`/monthly?monthly=${encodeURIComponent(id)}`);
+  const openProject = (id: string) => navigate(`/projects?project=${encodeURIComponent(id)}`);
+  const openMonthly = (id: string) => navigate(`/monthly?monthlyProject=${encodeURIComponent(id)}`);
   const openEntity = (r: RiskRow) => (r.isMonthly ? openMonthly(r.entityId) : openProject(r.entityId));
   /** Переход в задачи с фильтром по сотруднику и роли в задаче. */
   const openWorkload = (name: string, roleInTask: string) => {

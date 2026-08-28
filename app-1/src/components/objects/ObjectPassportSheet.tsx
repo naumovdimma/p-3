@@ -36,7 +36,7 @@ import {
   linkedProjectsFor, linkedMonthlyFor, linkedLeadsFor, monthlyStageLabel,
 } from '@/services/object-links';
 import { COLUMN_LABELS } from '@/types/kanban-guards';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from '@/lib/router-compat';
 
 interface Props {
   object: ObjectPassport | null;
@@ -177,11 +177,11 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
   const goToProject = (p: Project) => {
     if (onOpenProject) { onOpenProject(p); return; }
     onOpenChange(false);
-    navigate(`/?project=${p.id}`);
+    navigate(`/projects?project=${p.id}`);
   };
   const goToMonthly = (m: MonthlyProject) => {
     onOpenChange(false);
-    navigate(`/monthly?monthly=${m.id}`);
+    navigate(`/monthly?monthlyProject=${m.id}`);
   };
   const goToLead = (l: Lead) => {
     onOpenChange(false);

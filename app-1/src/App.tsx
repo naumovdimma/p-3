@@ -1,5 +1,4 @@
 import { useEffect, type ReactNode } from "react";
-import { BrowserRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
@@ -30,13 +29,11 @@ export function AppProviders({ children }: { children: ReactNode }) {
       <TooltipProvider>
         <Toaster />
         <Sonner />
-        <BrowserRouter>
-          <AuthProvider>
-            <RoleProvider>
-              <AppSync>{children}</AppSync>
-            </RoleProvider>
-          </AuthProvider>
-        </BrowserRouter>
+        <AuthProvider>
+          <RoleProvider>
+            <AppSync>{children}</AppSync>
+          </RoleProvider>
+        </AuthProvider>
       </TooltipProvider>
     </QueryClientProvider>
   );

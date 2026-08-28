@@ -27,6 +27,7 @@ import {
 } from '@/services/object-links';
 import { ObjectPassportSheet } from './ObjectPassportSheet';
 import { NewObjectModal } from './NewObjectModal';
+import { useSearchParams } from '@/lib/router-compat';
 
 const CONTRACT_WARNING_DAYS = 45;
 
@@ -41,6 +42,7 @@ export function ObjectsPage() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [activity, setActivity] = useState<Record<string, ObjectLastAction[]>>({});
+  const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
     void refreshObjects();
@@ -51,6 +53,19 @@ export function ObjectsPage() {
     const unsubMonthly = subscribeMonthly(() => setMonthly(monthlyApi.list()));
     return () => { unsubObjects(); unsubMonthly(); };
   }, []);
+
+  useEffect(() => {
+    const id = searchParams.get('object');
+    if (!id || objects.length === 0) return;
+    const object = objects.find((item) => String(item.id) === id);
+    if (object) {
+      setSelected(object);
+      setSheetOpen(true);
+    } else {
+      setQuery(id);
+    }
+    setSearchParams({}, { replace: true });
+  }, [objects, searchParams, setSearchParams]);
 
   // Активность (файлы, комментарии, выполненные задачи) по связанным проектам
   useEffect(() => {

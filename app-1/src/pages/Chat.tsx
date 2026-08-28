@@ -4,6 +4,7 @@ import { ChatThread } from '@/components/chat/ChatThread';
 import { ChatInfoPanel } from '@/components/chat/ChatInfoPanel';
 import { NewChatDialog } from '@/components/chat/NewChatDialog';
 import { useAuth } from '@/contexts/AuthContext';
+import { useSearchParams } from '@/lib/router-compat';
 import {
   getConversation,
   listConversations,
@@ -26,6 +27,9 @@ export default function ChatPage() {
   const [newOpen, setNewOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [mobileView, setMobileView] = useState<MobileView>('list');
+  const [searchParams] = useSearchParams();
+  const requestedConversation = searchParams.get('conversation');
+  const [missingConversation, setMissingConversation] = useState(false);
   const activeIdRef = useRef<number | null>(null);
 
   // Sync current user id once auth resolves
@@ -52,6 +56,17 @@ export default function ChatPage() {
         if (cancelled) return;
         // Auto-select first conversation if none chosen
         if (activeIdRef.current === null) {
+          const requested = requestedConversation
+            ? listConversations().find((conversation) => String(conversation.id) === requestedConversation)
+            : undefined;
+          if (requested) {
+            activeIdRef.current = requested.id;
+            setActiveId(requested.id);
+            setMobileView('thread');
+            setMissingConversation(false);
+            return;
+          }
+          if (requestedConversation) setMissingConversation(true);
           const first = listConversations()[0];
           if (first) {
             activeIdRef.current = first.id;
@@ -68,7 +83,7 @@ export default function ChatPage() {
       cancelled = true;
       window.clearInterval(t);
     };
-  }, [user?.id]);
+  }, [user?.id, requestedConversation]);
 
   // Polling for messages of the active conversation
   useEffect(() => {
@@ -101,7 +116,12 @@ export default function ChatPage() {
   const active = activeId !== null ? getConversation(activeId) ?? null : null;
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] min-h-0 overflow-hidden bg-background">
+    <div className="relative flex h-[calc(100vh-3.5rem)] min-h-0 overflow-hidden bg-background">
+      {missingConversation && (
+        <div className="absolute top-2 left-1/2 z-20 -translate-x-1/2 rounded-md border border-border bg-card px-4 py-2 text-sm text-muted-foreground shadow-sm">
+          Диалог недоступен или больше не существует.
+        </div>
+      )}
       {/* List: desktop always; mobile only when view==='list' */}
       <div
         className={

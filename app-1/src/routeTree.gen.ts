@@ -18,6 +18,7 @@ import { Route as LeadsRouteImport } from './routes/leads'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MonthlyRouteImport } from './routes/monthly'
 import { Route as ObjectsRouteImport } from './routes/objects'
+import { Route as ProjectsRouteImport } from './routes/projects'
 import { Route as ReferencesRouteImport } from './routes/references'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as TasksRouteImport } from './routes/tasks'
@@ -69,6 +70,11 @@ const ObjectsRoute = ObjectsRouteImport.update({
   path: '/objects',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectsRoute = ProjectsRouteImport.update({
+  id: '/projects',
+  path: '/projects',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ReferencesRoute = ReferencesRouteImport.update({
   id: '/references',
   path: '/references',
@@ -105,6 +111,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/monthly': typeof MonthlyRoute
   '/objects': typeof ObjectsRoute
+  '/projects': typeof ProjectsRoute
   '/references': typeof ReferencesRoute
   '/settings': typeof SettingsRoute
   '/tasks': typeof TasksRoute
@@ -121,6 +128,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/monthly': typeof MonthlyRoute
   '/objects': typeof ObjectsRoute
+  '/projects': typeof ProjectsRoute
   '/references': typeof ReferencesRoute
   '/settings': typeof SettingsRoute
   '/tasks': typeof TasksRoute
@@ -138,6 +146,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/monthly': typeof MonthlyRoute
   '/objects': typeof ObjectsRoute
+  '/projects': typeof ProjectsRoute
   '/references': typeof ReferencesRoute
   '/settings': typeof SettingsRoute
   '/tasks': typeof TasksRoute
@@ -156,6 +165,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/monthly'
     | '/objects'
+    | '/projects'
     | '/references'
     | '/settings'
     | '/tasks'
@@ -172,6 +182,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/monthly'
     | '/objects'
+    | '/projects'
     | '/references'
     | '/settings'
     | '/tasks'
@@ -188,6 +199,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/monthly'
     | '/objects'
+    | '/projects'
     | '/references'
     | '/settings'
     | '/tasks'
@@ -205,6 +217,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   MonthlyRoute: typeof MonthlyRoute
   ObjectsRoute: typeof ObjectsRoute
+  ProjectsRoute: typeof ProjectsRoute
   ReferencesRoute: typeof ReferencesRoute
   SettingsRoute: typeof SettingsRoute
   TasksRoute: typeof TasksRoute
@@ -277,6 +290,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ObjectsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/projects': {
+      id: '/projects'
+      path: '/projects'
+      fullPath: '/projects'
+      preLoaderRoute: typeof ProjectsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/references': {
       id: '/references'
       path: '/references'
@@ -325,6 +345,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   MonthlyRoute: MonthlyRoute,
   ObjectsRoute: ObjectsRoute,
+  ProjectsRoute: ProjectsRoute,
   ReferencesRoute: ReferencesRoute,
   SettingsRoute: SettingsRoute,
   TasksRoute: TasksRoute,

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation } from '@/lib/router-compat';
 import { User, Menu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { NotificationsBell } from '@/components/notifications/NotificationsBell';

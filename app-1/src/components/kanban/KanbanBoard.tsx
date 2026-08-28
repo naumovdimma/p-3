@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from '@/lib/router-compat';
 import { Project, KanbanColumn, Employee } from '@/types/project';
 import { projectsApi, employeesApi, timelineApi } from '@/services/api';
 import { commentsApi, leadsApi } from '@/services/api-extended';
