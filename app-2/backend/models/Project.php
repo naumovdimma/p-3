@@ -78,7 +78,7 @@ class Project extends ActiveRecord
 
     public function getComments(): ActiveQuery
     {
-        return $this->hasMany(Comment::class, ['project_id' => 'id']);
+        return $this->hasMany(Comment::class, ['entity_id' => 'id'])->andOnCondition(['entity_type' => 'project']);
     }
 
     public function getFiles(): ActiveQuery

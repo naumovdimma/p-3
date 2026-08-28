@@ -800,9 +800,8 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
 
     try {
       const saved = await commentsApi.create({
-        project_id: project.id,
-        task_id: t.id,
-        task_title: t.title,
+        entity_type: 'project',
+        entity_id: project.id,
         author_name: ROLE_LABELS[role],
         author_role: role,
         text: newComment.text,

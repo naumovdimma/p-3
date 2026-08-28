@@ -85,44 +85,28 @@ export const tasksApi = {
 // =====================================================
 
 export const commentsApi = {
+  async getByTarget(entityType: CommentEntityType, entityId: string | number): Promise<any[]> {
+    if (!(await isBackendAvailable())) throw new Error('Сервис комментариев недоступен');
+    return http.get<any[]>('/comment', { entity_type: entityType, entity_id: entityId });
+  },
   async getByProject(projectId: string): Promise<any[]> {
-    if (await isBackendAvailable()) {
-      try {
-        return await http.get<any[]>('/comment', { project_id: projectId });
-      } catch (e) {
-        console.warn('[commentsApi.getByProject] Backend error', e);
-      }
-    }
-    return [];
+    return this.getByTarget('project', projectId);
   },
 
   async getByTask(taskId: string): Promise<any[]> {
-    if (await isBackendAvailable()) {
-      try {
-        return await http.get<any[]>('/comment', { task_id: taskId });
-      } catch (e) {
-        console.warn('[commentsApi.getByTask] Backend error', e);
-      }
-    }
-    return [];
+    return this.getByTarget('task', taskId);
   },
 
   async create(data: {
-    project_id: number | string;
-    task_id?: number | string | null;
+    entity_type: CommentEntityType;
+    entity_id: number | string;
     task_title?: string;
     author_name: string;
     author_role?: string;
     text: string;
   }): Promise<any> {
-    if (await isBackendAvailable()) {
-      try {
-        return await http.post<any>('/comment', data);
-      } catch (e) {
-        console.warn('[commentsApi.create] Backend error', e);
-      }
-    }
-    return { id: `c_${Date.now()}`, ...data, created_at: new Date().toISOString() };
+    if (!(await isBackendAvailable())) throw new Error('Сервис комментариев недоступен');
+    return http.post<any>('/comment', data);
   },
 
   /** Batch counts: GET /comment/counts?project_ids=1,2,3 → { "1": 4, ... } */
@@ -149,6 +133,8 @@ export const commentsApi = {
     return counts;
   },
 };
+
+export type CommentEntityType = 'project' | 'task' | 'lead' | 'monthly_project' | 'object_passport';
 
 // =====================================================
 // Leads API

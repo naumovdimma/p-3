@@ -30,6 +30,7 @@ import type { Project } from '@/types/project';
 import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
 import { toast } from 'sonner';
+import { EntityComments } from '@/components/comments/EntityComments';
 
 const channelIcons: Record<LeadChannel, React.ReactNode> = {
   email: <Mail size={16} />,
@@ -623,6 +624,9 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
                 </div>
               </div>
             )}
+            <div className="mt-6 border-t border-border pt-4">
+              <EntityComments entityType="lead" entityId={currentLead.id} readOnly={editing} />
+            </div>
           </div>
 
         </div>

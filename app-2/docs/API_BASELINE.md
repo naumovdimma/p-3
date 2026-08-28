@@ -52,6 +52,16 @@ comments/chats/notifications без учётных данных. Успешны�
 разных ролей требуют тестовых credentials и намеренно не выполняются
 автоматически.
 
+### Комментарии (Этап 3)
+
+`GET /api/comment?entity_type=<type>&entity_id=<id>` и `POST /api/comment`
+принимают только строгую пару `entity_type`/`entity_id`. Поддержаны
+`project`, `task`, `lead`, `monthly_project` и `object_passport`; target должен
+существовать и пройти ролевую проверку соответствующей сущности. Старые
+`project_id`/`task_id` сохранены и backfill-нуты для переходного периода, но
+старые query-параметры больше не принимаются. Edit/delete и attachments
+намеренно отложены.
+
 Проекты принимают только известные stage-коды Kanban и записывают изменение
 `column` в `project_timeline` в одной транзакции с изменением проекта.
 Prerequisite-проверки переходов (анкета, договор, документы и задачи) пока

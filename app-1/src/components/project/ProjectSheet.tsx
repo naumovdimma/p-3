@@ -328,7 +328,7 @@ export function ProjectSheet({ project, open, onOpenChange, onProjectUpdate, onM
 
             {/* Comments */}
             <div className="mt-6 pt-4 border-t border-border">
-              <ProjectComments ref={commentsRef} projectId={project.id} readOnly={commentsReadOnly} />
+              <ProjectComments ref={commentsRef} entityType="project" entityId={project.id} readOnly={commentsReadOnly} />
             </div>
           </div>
         </Tabs>

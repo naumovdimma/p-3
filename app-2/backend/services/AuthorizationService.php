@@ -72,7 +72,7 @@ final class AuthorizationService
             'project' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'lead' => ['read' => self::LEADS, 'create' => self::LEADS, 'update' => self::FULL, 'delete' => self::FULL],
             'task' => ['read' => self::TASKS, 'create' => self::FULL, 'update' => self::TASKS, 'delete' => self::FULL],
-            'comment' => ['read' => self::PROJECT_READ, 'create' => self::TASKS, 'update' => self::FULL, 'delete' => self::FULL],
+            'comment' => ['read' => array_merge(self::PROJECT_READ, self::TASKS, self::LEADS, self::MONTHLY, self::OBJECTS), 'create' => array_merge(self::PROJECT_READ, self::TASKS, self::LEADS, self::MONTHLY, self::OBJECTS), 'update' => self::FULL, 'delete' => self::FULL],
             'file' => ['read' => self::PROJECT_READ, 'create' => self::TASKS, 'update' => self::FULL, 'delete' => self::FULL],
             'object-passport' => ['read' => self::OBJECTS, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'monthly-project' => ['read' => self::MONTHLY, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],

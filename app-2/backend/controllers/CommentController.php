@@ -3,6 +3,10 @@
 namespace backend\controllers;
 
 use backend\models\Comment;
+use backend\services\CommentTargetService;
+use backend\services\AuthorizationService;
+use Yii;
+use yii\web\BadRequestHttpException;
 
 class CommentController extends BaseApiController
 {
@@ -13,6 +17,7 @@ class CommentController extends BaseApiController
         $actions = parent::actions();
         // No update/delete for comments
         unset($actions['update'], $actions['delete']);
+        unset($actions['create']);
         $actions['index']['prepareDataProvider'] = [$this, 'prepareDataProvider'];
         return $actions;
     }
@@ -20,19 +25,38 @@ class CommentController extends BaseApiController
     public function prepareDataProvider(): \yii\data\ActiveDataProvider
     {
         $query = Comment::find();
-        $projectId = \Yii::$app->request->get('project_id');
-        if ($projectId) {
-            $query->andWhere(['project_id' => $projectId]);
-        }
-        $taskId = \Yii::$app->request->get('task_id');
-        if ($taskId) {
-            $query->andWhere(['task_id' => $taskId]);
-        }
+        [$type, $id] = $this->targetParams();
+        CommentTargetService::resolveForUser($type, $id, 'read');
+        $query->andWhere(['entity_type' => $type, 'entity_id' => $id]);
         return new \yii\data\ActiveDataProvider([
             'query' => $query,
             'sort' => ['defaultOrder' => ['created_at' => SORT_ASC]],
             'pagination' => false,
         ]);
+    }
+
+    public function actionCreate()
+    {
+        $body = Yii::$app->request->getBodyParams();
+        [$type, $id] = $this->targetParams($body);
+        $user = AuthorizationService::currentUser();
+        CommentTargetService::resolveForUser($type, $id, 'create', $user);
+
+        $model = new Comment();
+        $model->load($body, '');
+        $model->entity_type = $type;
+        $model->entity_id = $id;
+        $model->author_name = $user->username;
+        $model->author_role = AuthorizationService::role($user);
+        // Legacy columns stay populated for old consumers during the transition.
+        $model->project_id = $type === 'project' ? $id : ($model->project_id ?: null);
+        $model->task_id = $type === 'task' ? $id : ($model->task_id ?: null);
+        if (!$model->save()) {
+            Yii::$app->response->statusCode = 422;
+            return ['errors' => $model->errors];
+        }
+        Yii::$app->response->statusCode = 201;
+        return $model;
     }
 
     /**
@@ -51,9 +75,9 @@ class CommentController extends BaseApiController
         }
 
         $rows = Comment::find()
-            ->select(['project_id', 'COUNT(*) as cnt'])
-            ->where(['project_id' => $projectIds])
-            ->groupBy('project_id')
+            ->select(['entity_id', 'COUNT(*) as cnt'])
+            ->where(['entity_type' => 'project', 'entity_id' => $projectIds])
+            ->groupBy('entity_id')
             ->asArray()
             ->all();
 
@@ -62,9 +86,22 @@ class CommentController extends BaseApiController
             $result[(string) $pid] = 0;
         }
         foreach ($rows as $row) {
-            $result[(string) $row['project_id']] = (int) $row['cnt'];
+            $result[(string) $row['entity_id']] = (int) $row['cnt'];
         }
 
         return $result;
+    }
+
+    /** @return array{0:string,1:int} */
+    private function targetParams(?array $body = null): array
+    {
+        $source = $body ?: Yii::$app->request->get();
+        if (isset($source['project_id']) || isset($source['task_id'])) {
+            throw new BadRequestHttpException('Используйте явную пару entity_type/entity_id');
+        }
+        $type = (string) ($source['entity_type'] ?? '');
+        $id = $source['entity_id'] ?? null;
+        CommentTargetService::resolve($type, $id);
+        return [$type, (int) $id];
     }
 }

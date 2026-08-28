@@ -55,7 +55,7 @@ import { MonthlyHistoryTab } from '@/components/monthly/MonthlyHistoryTab';
 import { useAuth } from '@/contexts/AuthContext';
 import { EngineerShortSurveyModal, EngineerFullSurveyModal } from './EngineerSurveyModals';
 import { useRole } from '@/contexts/RoleContext';
-import { ProjectComments } from '@/components/project/ProjectComments';
+import { EntityComments } from '@/components/comments/EntityComments';
 import { ObjectPassportLinkCard } from '@/components/project/ProjectObjectPassportCard';
 import { BillingDaySelect, formatBillingDay } from '@/components/monthly/BillingDaySelect';
 import { MonthlyCPModal } from '@/components/monthly/MonthlyCPModal';
@@ -1147,7 +1147,7 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
 
               {/* Comments — namespaced with a large offset so monthly project IDs don't collide with regular project IDs on the shared comment table */}
               <div className="mt-6 pt-4 border-t border-border">
-                <ProjectComments projectId={`${9_000_000 + Number(project.id)}`} readOnly={!canManage && !isEngineer} />
+                <EntityComments entityType="monthly_project" entityId={project.id} readOnly={!canManage && !isEngineer} />
               </div>
             </div>
           </Tabs>

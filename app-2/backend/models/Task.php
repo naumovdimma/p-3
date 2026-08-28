@@ -46,7 +46,7 @@ class Task extends ActiveRecord
 
     public function getComments(): ActiveQuery
     {
-        return $this->hasMany(Comment::class, ['task_id' => 'id']);
+        return $this->hasMany(Comment::class, ['entity_id' => 'id'])->andOnCondition(['entity_type' => 'task']);
     }
 
     public function getFiles(): ActiveQuery

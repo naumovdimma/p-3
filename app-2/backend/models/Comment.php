@@ -14,7 +14,9 @@ class Comment extends ActiveRecord
     public function rules(): array
     {
         return [
-            [['project_id', 'author_name', 'text'], 'required'],
+            [['entity_type', 'entity_id', 'author_name', 'text'], 'required'],
+            ['entity_type', 'in', 'range' => ['project', 'task', 'lead', 'monthly_project', 'object_passport']],
+            ['entity_id', 'integer', 'min' => 1],
             ['project_id', 'integer'],
             ['task_id', 'string', 'max' => 100],
             ['task_title', 'string', 'max' => 500],

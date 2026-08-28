@@ -37,6 +37,7 @@ import {
 } from '@/services/object-links';
 import { COLUMN_LABELS } from '@/types/kanban-guards';
 import { useNavigate } from '@/lib/router-compat';
+import { EntityComments } from '@/components/comments/EntityComments';
 
 interface Props {
   object: ObjectPassport | null;
@@ -749,6 +750,10 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
                   <MapPin size={14} className="text-muted-foreground" />
                   <span className="truncate">{draft.address}</span>
                 </div>
+              </Section>
+
+              <Section title="Комментарии">
+                <EntityComments entityType="object_passport" entityId={draft.id} />
               </Section>
 
             </TabsContent>
