@@ -1311,17 +1311,41 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                       montazh_bao_kanal_3: 'Монтаж БАО канал 3', otdelnaya_postavka: 'Отдельная поставка', other: 'Другое',
                     };
                     const boolLabel = (v: boolean) => v ? 'Да' : 'Нет';
+                    const questionnaireSites = q.sites_data?.length
+                      ? q.sites_data.map(siteData => {
+                        const projectSite = project.sites?.find(site => site.id === siteData.site_id);
+                        const rawSite = siteData as NonNullable<QuestionnaireData['sites_data']>[number] & { address?: string; object_id?: string; systems?: string[]; object_type?: string };
+                        return {
+                          id: siteData.site_id,
+                          address: rawSite.address || projectSite?.address || '',
+                          object_id: rawSite.object_id || projectSite?.object_id,
+                          systems: rawSite.systems || projectSite?.systems || [],
+                          object_type: rawSite.object_type || projectSite?.object_type,
+                          data: siteData,
+                        };
+                      })
+                      : (project.sites?.length ? project.sites.map(site => ({ ...site, data: q.sites_data?.find(item => item.site_id === site.id) })) : [{
+                        id: 'legacy-site', address: q.object_address || '', systems: [], object_type: undefined, data: undefined,
+                      }]);
                     return (
                       <div>
                         <h4 className="typo-section-label mb-3">Данные анкеты</h4>
                         <div className="rounded-lg border border-border p-3 space-y-3 text-sm">
+                          {/* Shared contact data */}
+                          {(q.full_name || q.inn || q.contact_email || q.contact_phone) && (
+                            <div className="space-y-1.5">
+                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Контактное лицо</p>
+                              {q.full_name && <div><span className="text-muted-foreground">ФИО:</span> <span className="text-foreground">{q.full_name}</span></div>}
+                              {q.inn && <div><span className="text-muted-foreground">ИНН:</span> <span className="text-foreground">{q.inn}</span></div>}
+                              {q.contact_email && <div><span className="text-muted-foreground">Email:</span> <span className="text-foreground">{q.contact_email}</span></div>}
+                              {q.contact_phone && <div><span className="text-muted-foreground">Телефон:</span> <span className="text-foreground">{q.contact_phone}</span></div>}
+                            </div>
+                          )}
                           {/* Objects */}
                           <div className="space-y-2">
-                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Объекты ({project.sites?.length || q.sites_data?.length || 1})</p>
-                            {(project.sites?.length ? project.sites : (q.sites_data?.length
-                              ? q.sites_data.map(siteData => ({ id: siteData.site_id, address: '', systems: [], object_type: undefined }))
-                              : [{ id: 'legacy-site', address: q.object_address || '', systems: [], object_type: undefined }])).map((site, index) => {
-                              const siteData = q.sites_data?.find(item => item.site_id === site.id);
+                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Адреса ({questionnaireSites.length})</p>
+                            {questionnaireSites.map((site, index) => {
+                              const siteData = site.data;
                               const object = site.object_id ? objectsApi.get(site.object_id) : undefined;
                               const btiFile = object?.attachments.find(file => file.category === 'bti_plans');
                               return (
@@ -1336,18 +1360,6 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                               );
                             })}
                           </div>
-
-                          {/* Contact */}
-                          {(q.full_name || q.inn || q.contact_email || q.contact_phone) && (
-                            <div className="space-y-1.5 pt-2 border-t border-border">
-                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Контактное лицо</p>
-                              {q.full_name && <div><span className="text-muted-foreground">ФИО:</span> <span className="text-foreground">{q.full_name}</span></div>}
-                              {q.inn && <div><span className="text-muted-foreground">ИНН:</span> <span className="text-foreground">{q.inn}</span></div>}
-                              {q.contact_email && <div><span className="text-muted-foreground">Email:</span> <span className="text-foreground">{q.contact_email}</span></div>}
-                              {q.contact_phone && <div><span className="text-muted-foreground">Телефон:</span> <span className="text-foreground">{q.contact_phone}</span></div>}
-                              {q.contact_messengers && <div><span className="text-muted-foreground">Мессенджеры:</span> <span className="text-foreground">{q.contact_messengers}</span></div>}
-                            </div>
-                          )}
 
                           {/* Technical */}
                           <div className="space-y-1.5 pt-2 border-t border-border">
