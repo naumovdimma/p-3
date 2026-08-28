@@ -1,5 +1,28 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, symlinkSync, unlinkSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const appRoot = fileURLToPath(new URL("../", import.meta.url));
+const managedRuntimeBin = path.join(appRoot, "vendor", ".amazi-php-runtime", "bin");
+const managedPhp = path.join(managedRuntimeBin, "php");
+
+const exposeManagedCommand = (name) => {
+  const target = path.join(managedRuntimeBin, name);
+  if (!existsSync(target)) return;
+  mkdirSync("/tmp/bin", { recursive: true });
+  const link = path.join("/tmp/bin", name);
+  try {
+    unlinkSync(link);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  symlinkSync(target, link);
+};
+
+exposeManagedCommand("php");
+exposeManagedCommand("composer");
 
 const port = Number(process.env.PORT);
 const phpPort = Number(process.env.PHP_PORT || 8001);
@@ -13,7 +36,7 @@ if (!Number.isInteger(phpPort) || phpPort < 1 || phpPort === port) {
 }
 
 const php = spawn(
-  "php",
+  existsSync(managedPhp) ? managedPhp : "php",
   ["-S", `127.0.0.1:${phpPort}`, "-t", "backend/web", "backend/web/router.php"],
   { stdio: "inherit" },
 );
