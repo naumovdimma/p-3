@@ -10,6 +10,8 @@ import { ChevronLeft, ChevronRight, Check, X, Upload, Plus, Trash2, MapPin } fro
 import { cn } from '@/lib/utils';
 import type { QuestionnaireData, QuestionnaireSiteData, ObjectStatus, SurveyStage, RspiState, ProjectWorkType, ProjectSite, ProjectSiteSystemKey, QuestionnaireContact, MaintenanceWorkBlock } from '@/types/project';
 import type { Project } from '@/types/project';
+import { objectsApi } from '@/services/object-passports';
+import { resolveBackendAssetUrl } from '@/services/asset-url';
 
 interface QuestionnairePanelProps {
   open: boolean;
@@ -173,6 +175,9 @@ export function QuestionnairePanel({ open, onClose, onSubmit, initialData, proje
   const [sitesData, setSitesData] = useState<QuestionnaireSiteData[]>(() =>
     buildInitialSiteData(buildInitialSites(project), initialData),
   );
+  const [btiFiles, setBtiFiles] = useState<Record<string, { name: string; url?: string } | null>>({});
+  const [btiLoading, setBtiLoading] = useState<Record<string, boolean>>({});
+  const [btiError, setBtiError] = useState<Record<string, string | undefined>>({});
 
   useEffect(() => {
     if (open) {
@@ -180,10 +185,62 @@ export function QuestionnairePanel({ open, onClose, onSubmit, initialData, proje
       setData(initialData ?? getDefaultData(project));
       setSites(nextSites);
       setSitesData(buildInitialSiteData(nextSites, initialData));
+      setBtiFiles({});
+      setBtiError({});
       setStep(1);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  useEffect(() => {
+    if (!open || isMonthly) return;
+    let cancelled = false;
+    const loadBtiFiles = async () => {
+      const results = await Promise.all(sites.map(async (site) => {
+        if (!site.object_id) return [site.id, null] as const;
+        const object = await objectsApi.fetchById(site.object_id);
+        const file = object?.attachments.find((attachment) => attachment.category === 'bti_plans');
+        return [site.id, file ? { name: file.name, url: resolveBackendAssetUrl(file.url) } : null] as const;
+      }));
+      if (cancelled) return;
+      const filesBySite = Object.fromEntries(results);
+      setBtiFiles(filesBySite);
+      setSitesData((current) => current.map((siteData) => ({
+        ...siteData,
+        bti_plan_uploaded: Boolean(filesBySite[siteData.site_id]),
+      })));
+    };
+    void loadBtiFiles();
+    return () => { cancelled = true; };
+  }, [open, isMonthly, sites]);
+
+  const uploadBtiPlan = async (site: ProjectSite, file?: File) => {
+    if (!file) return;
+    if (!site.object_id) {
+      setBtiError((current) => ({ ...current, [site.id]: 'Сначала свяжите адрес с паспортом объекта.' }));
+      return;
+    }
+    setBtiLoading((current) => ({ ...current, [site.id]: true }));
+    setBtiError((current) => ({ ...current, [site.id]: undefined }));
+    try {
+      const attachment = await objectsApi.uploadAttachment(site.object_id, file, 'bti_plans');
+      if (!attachment) throw new Error('Файл не удалось сохранить');
+      setBtiFiles((current) => ({
+        ...current,
+        [site.id]: { name: attachment.name, url: resolveBackendAssetUrl(attachment.url) },
+      }));
+      setSitesData((current) => current.map((siteData) => siteData.site_id === site.id
+        ? { ...siteData, bti_plan_uploaded: true }
+        : siteData));
+    } catch (error) {
+      setBtiError((current) => ({
+        ...current,
+        [site.id]: error instanceof Error ? error.message : 'Не удалось загрузить план БТИ',
+      }));
+    } finally {
+      setBtiLoading((current) => ({ ...current, [site.id]: false }));
+    }
+  };
 
   if (!open) return null;
 
@@ -517,18 +574,63 @@ export function QuestionnairePanel({ open, onClose, onSubmit, initialData, proje
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between py-1">
-                        <Label className="typo-text">План БТИ загружен</Label>
-                        <Switch
-                          checked={sd?.bti_plan_uploaded || false}
-                          onCheckedChange={v => updateSiteData(site.id, { bti_plan_uploaded: v })}
+                      <div className="space-y-2 rounded-md border border-border p-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <Label className="typo-text">План БТИ</Label>
+                          <span className={cn(
+                            'rounded-full px-2 py-1 text-xs font-medium',
+                            btiFiles[site.id] ? 'bg-emerald-100 text-emerald-800' : 'bg-muted text-muted-foreground',
+                          )}>
+                            {btiFiles[site.id] ? 'Загружен' : 'Не загружен'}
+                          </span>
+                        </div>
+                        {btiFiles[site.id] ? (
+                          <div className="flex items-center justify-between gap-2 text-sm">
+                            <span className="truncate text-muted-foreground">{btiFiles[site.id]?.name}</span>
+                            {btiFiles[site.id]?.url && (
+                              <a
+                                className="shrink-0 text-primary underline"
+                                href={btiFiles[site.id]?.url}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Открыть
+                              </a>
+                            )}
+                          </div>
+                        ) : sd?.bti_plan_uploaded ? (
+                          <p className="text-xs text-amber-700">
+                            В старой анкете план был отмечен, но файл в паспорте объекта не найден.
+                          </p>
+                        ) : null}
+                        <input
+                          id={`bti-plan-${site.id}`}
+                          type="file"
+                          className="sr-only"
+                          accept=".pdf,.dwg,image/*"
+                          disabled={!site.object_id || btiLoading[site.id]}
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            event.currentTarget.value = '';
+                            void uploadBtiPlan(site, file);
+                          }}
                         />
-                      </div>
-                      {!(sd?.bti_plan_uploaded) && (
-                        <Button variant="outline" size="sm" className="gap-1.5 w-full">
-                          <Upload size={14} /> Загрузить план БТИ
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="w-full gap-1.5"
+                          disabled={!site.object_id || btiLoading[site.id]}
+                          onClick={() => document.getElementById(`bti-plan-${site.id}`)?.click()}
+                        >
+                          <Upload size={14} />
+                          {btiLoading[site.id] ? 'Загрузка…' : btiFiles[site.id] ? 'Заменить план БТИ' : 'Загрузить план БТИ'}
                         </Button>
-                      )}
+                        {!site.object_id && (
+                          <p className="text-xs text-muted-foreground">Сначала свяжите адрес с паспортом объекта.</p>
+                        )}
+                        {btiError[site.id] && <p className="text-xs text-destructive">{btiError[site.id]}</p>}
+                      </div>
                     </>
                   )}
 
