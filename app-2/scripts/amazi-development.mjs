@@ -1,4 +1,5 @@
 import http from "node:http";
+import { spawn } from "node:child_process";
 
 const port = Number(process.env.PORT);
 const phpPort = Number(process.env.PHP_PORT || 8001);
@@ -6,6 +7,31 @@ const phpPort = Number(process.env.PHP_PORT || 8001);
 if (!Number.isInteger(port) || port < 1) {
   throw new Error("PORT must be configured");
 }
+
+if (!Number.isInteger(phpPort) || phpPort < 1 || phpPort === port) {
+  throw new Error("PHP_PORT must be a valid port different from PORT");
+}
+
+const php = spawn(
+  "php",
+  ["-S", `127.0.0.1:${phpPort}`, "-t", "backend/web", "backend/web/router.php"],
+  { stdio: "inherit" },
+);
+
+php.on("error", (error) => {
+  console.error(`Unable to start PHP backend: ${error.message}`);
+  process.exitCode = 1;
+});
+
+php.on("exit", (code, signal) => {
+  if (!server.listening) {
+    process.exitCode = code ?? 1;
+    return;
+  }
+  console.error(`PHP backend exited${signal ? ` with ${signal}` : ` with code ${code}`}`);
+  process.exitCode = code ?? 1;
+  server.close(() => process.exit(process.exitCode));
+});
 
 const server = http.createServer((request, response) => {
   const upstream = http.request(
@@ -33,3 +59,11 @@ const server = http.createServer((request, response) => {
 });
 
 server.listen(port, "0.0.0.0");
+
+const shutdown = () => {
+  server.close();
+  php.kill("SIGTERM");
+};
+
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);

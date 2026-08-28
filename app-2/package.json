@@ -8,6 +8,7 @@
     "node": ">=20.19.0"
   },
   "scripts": {
-    "dev": "node scripts/amazi-development.mjs"
+    "dev": "node scripts/amazi-development.mjs",
+    "api:baseline": "sh scripts/api-baseline.sh"
   }
 }

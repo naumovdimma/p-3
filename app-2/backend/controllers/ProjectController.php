@@ -2,7 +2,6 @@
 
 namespace backend\controllers;
 
-use backend\models\Employee;
 use backend\models\Lead;
 use backend\models\Project;
 use Yii;
@@ -10,11 +9,6 @@ use Yii;
 class ProjectController extends BaseApiController
 {
     public $modelClass = Project::class;
-
-    /**
-     * Roles allowed to create / edit projects.
-     */
-    private const PROJECT_EDITOR_ROLES = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin'];
 
     public function actions(): array
     {
@@ -29,46 +23,8 @@ class ProjectController extends BaseApiController
      * Server-side write guard: read-only roles must not be able to modify or
      * delete projects even if they bypass the UI.
      */
-    public function beforeAction($action)
-    {
-        if (!parent::beforeAction($action)) {
-            return false;
-        }
-        if (in_array($action->id, ['update', 'delete'], true)) {
-            [, , $role] = $this->resolveCurrentUser();
-            if ($role !== null && !in_array($role, self::PROJECT_EDITOR_ROLES, true)) {
-                Yii::$app->response->statusCode = 403;
-                Yii::$app->response->data = ['message' => 'У вашей роли нет прав на изменение проектов.'];
-                Yii::$app->response->send();
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private function resolveCurrentUser(): array
-    {
-        try {
-            $user = AuthController::authenticateByToken();
-        } catch (\Throwable $e) {
-            return [null, null, null];
-        }
-        $employee = Employee::findOne(['user_id' => $user->id]);
-        $role = $employee ? $employee->primary_role : null;
-        return [$user, $employee, $role];
-    }
-
     public function actionCreate()
     {
-        [$user, , $role] = $this->resolveCurrentUser();
-
-        // Role-based gating: only specific roles may create projects.
-        // If we couldn't resolve a role (e.g. legacy token), allow — controllers higher up handle auth.
-        if ($role !== null && !in_array($role, self::PROJECT_EDITOR_ROLES, true)) {
-            Yii::$app->response->statusCode = 403;
-            return ['message' => 'У вашей роли нет прав на создание проектов.'];
-        }
-
         $body = Yii::$app->request->getBodyParams();
         $leadId = !empty($body['lead_id']) ? (int)$body['lead_id'] : null;
         $lead = $leadId ? Lead::findOne($leadId) : null;

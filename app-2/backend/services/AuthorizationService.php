@@ -2,7 +2,6 @@
 
 namespace backend\services;
 
-use backend\controllers\AuthController;
 use backend\models\Employee;
 use backend\models\User;
 use Yii;
@@ -55,7 +54,7 @@ final class AuthorizationService
 
     public static function currentUser(): User
     {
-        return AuthController::authenticateByToken();
+        return AuthenticationService::currentUser();
     }
 
     public static function role(User $user): ?string
@@ -79,6 +78,15 @@ final class AuthorizationService
 
     private static function operation(string $action): string
     {
-        return in_array($action, ['index', 'view', 'counts'], true) ? 'read' : $action;
+        if (in_array($action, ['index', 'view', 'counts'], true)) {
+            return 'read';
+        }
+        if (in_array($action, ['create', 'upsert', 'bulk-upsert'], true)) {
+            return 'create';
+        }
+        if (in_array($action, ['update', 'read', 'mark-paid', 'unmark-paid', 'generate-docs', 'save-survey'], true)) {
+            return 'update';
+        }
+        return $action === 'delete' ? 'delete' : 'update';
     }
 }

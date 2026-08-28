@@ -4,6 +4,7 @@ namespace backend\controllers;
 
 use backend\models\User;
 use backend\models\Employee;
+use backend\services\AuthenticationService;
 use Yii;
 use yii\rest\Controller;
 use yii\web\Response;
@@ -39,6 +40,17 @@ class AuthController extends Controller
         ];
 
         return $behaviors;
+    }
+
+    public function beforeAction($action): bool
+    {
+        if (!parent::beforeAction($action)) {
+            return false;
+        }
+        if (in_array($action->id, ['me', 'change-password'], true)) {
+            AuthenticationService::currentUser();
+        }
+        return true;
     }
 
     /**
@@ -147,32 +159,6 @@ class AuthController extends Controller
 
     public static function authenticateByToken(): User
     {
-        $authHeader = Yii::$app->request->headers->get('Authorization', '');
-        if (!preg_match('/^Bearer\s+(.+)$/', $authHeader, $m)) {
-            throw new UnauthorizedHttpException('Требуется авторизация');
-        }
-        $token = $m[1];
-        $parts = explode('.', $token);
-        if (count($parts) !== 2) {
-            throw new UnauthorizedHttpException('Неверный токен');
-        }
-
-        [$payload, $signature] = $parts;
-        $secret = getenv('JWT_SECRET') ?: 'look-default-jwt-secret';
-        if (!hash_equals(hash_hmac('sha256', $payload, $secret), $signature)) {
-            throw new UnauthorizedHttpException('Неверный токен');
-        }
-
-        $data = json_decode(base64_decode($payload), true);
-        if (!$data || ($data['exp'] ?? 0) < time()) {
-            throw new UnauthorizedHttpException('Токен истёк');
-        }
-
-        $user = User::findOne(['id' => $data['id'], 'auth_key' => $data['key'], 'status' => 10]);
-        if (!$user) {
-            throw new UnauthorizedHttpException('Пользователь не найден');
-        }
-
-        return $user;
+        return AuthenticationService::currentUser();
     }
 }

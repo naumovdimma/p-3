@@ -190,6 +190,7 @@ class ChatConversationController extends BaseApiController
         $body = Yii::$app->request->getBodyParams();
 
         if ($conv->kind === 'group') {
+            $this->assertOwner($id, (int) $user->id);
             if (array_key_exists('title', $body)) {
                 $conv->title = $body['title'] !== null ? (string) $body['title'] : null;
             }
@@ -250,8 +251,9 @@ class ChatConversationController extends BaseApiController
     {
         $user = AuthController::authenticateByToken();
         $conv = $this->findConversationForUser($id, $user->id);
+        $this->assertOwner($id, (int) $user->id);
         if ($conv->kind === 'group') {
-            ChatParticipant::deleteAll(['conversation_id' => $id, 'user_id' => $user->id]);
+            $conv->delete();
         } else {
             $conv->delete();
         }
@@ -272,6 +274,16 @@ class ChatConversationController extends BaseApiController
             throw new ForbiddenHttpException('Not a participant');
         }
         return $conv;
+    }
+
+    private function assertOwner(int $conversationId, int $userId): void
+    {
+        $owner = ChatParticipant::find()
+            ->where(['conversation_id' => $conversationId, 'user_id' => $userId, 'role' => 'owner'])
+            ->exists();
+        if (!$owner) {
+            throw new ForbiddenHttpException('Только владелец чата может менять участников или удалять чат');
+        }
     }
 
     /**
