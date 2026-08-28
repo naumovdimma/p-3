@@ -4,6 +4,8 @@ composer.phar
 /node_modules/
 
 # Runtime
+/runtime/*
+!/runtime/.gitignore
 /backend/runtime/*
 !/backend/runtime/.gitignore
 /backend/web/assets/*

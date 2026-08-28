@@ -18,8 +18,8 @@ final class AuthorizationService
 {
     public const CATALOG_MANAGERS = ['director', 'admin'];
     public const FULL = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin'];
-    public const PROJECT_READ = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'agent', 'tender_specialist'];
-    public const TASKS = ['director', 'deputy_director', 'tech_director', 'engineer', 'designer', 'chief_accountant', 'accountant', 'supply', 'commissioning_engineer', 'service_engineer', 'installation_team', 'tender_specialist'];
+    public const PROJECT_READ = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'agent', 'tender_specialist', 'admin'];
+    public const TASKS = ['director', 'deputy_director', 'tech_director', 'engineer', 'designer', 'chief_accountant', 'accountant', 'supply', 'commissioning_engineer', 'service_engineer', 'installation_team', 'tender_specialist', 'admin'];
     public const CHAT = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'designer', 'chief_accountant', 'accountant', 'supply', 'tender_specialist', 'commissioning_engineer', 'service_engineer', 'installation_team'];
     public const MONTHLY = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'chief_accountant', 'accountant', 'admin', 'service_engineer'];
     public const OBJECTS = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'designer', 'supply', 'admin', 'commissioning_engineer', 'service_engineer', 'installation_team'];
@@ -84,7 +84,8 @@ final class AuthorizationService
             'project-stage-data' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL],
             'questionnaire' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL],
             'stage-deadline' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL],
-            'task-status-override' => ['read' => self::TASKS, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
+            'task-pattern' => ['read' => self::CATALOG_MANAGERS, 'create' => self::CATALOG_MANAGERS, 'update' => self::CATALOG_MANAGERS, 'delete' => self::CATALOG_MANAGERS],
+            'task-status-override' => ['read' => array_merge(self::TASKS, ['admin']), 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'chat-conversation' => ['read' => self::CHAT, 'create' => self::CHAT, 'update' => self::CHAT, 'delete' => self::FULL],
             'chat-message' => ['read' => self::CHAT, 'create' => self::CHAT, 'delete' => self::FULL],
             'chat-attachment' => ['create' => self::CHAT],

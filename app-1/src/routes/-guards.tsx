@@ -7,7 +7,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useRole, type UserRole } from "@/contexts/RoleContext";
 
 export const ACCESS: Record<string, UserRole[]> = {
-  "/": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "agent", "tender_specialist"],
+  "/": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "agent", "tender_specialist", "admin"],
   "/tasks": ["director", "deputy_director", "tech_director", "engineer", "designer", "chief_accountant", "accountant", "supply", "commissioning_engineer", "service_engineer", "installation_team", "tender_specialist"],
   "/finance": ["director", "deputy_director", "chief_accountant", "accountant", "admin"],
   "/leads": ["director", "deputy_director", "head_manager", "agent"],
