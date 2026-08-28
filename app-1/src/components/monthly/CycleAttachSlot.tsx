@@ -2,13 +2,10 @@ import { toast } from 'sonner';
 import { FileText, Trash2, Upload, ExternalLink, Download } from 'lucide-react';
 import { monthlyFilesApi } from '@/services/monthly-projects';
 import type { MonthlyProject, MonthlyServiceCycle, MonthlyDocument } from '@/types/monthly-project';
-
-const BACKEND_BASE = (import.meta.env.VITE_API_URL || 'https://backend-lly-crm.ruyou.ru/api').replace(/\/api$/, '');
+import { resolveBackendAssetUrl } from '@/services/asset-url';
 
 export function resolveFileUrl(url?: string): string | undefined {
-  if (!url) return undefined;
-  if (/^(https?:|blob:|data:)/.test(url)) return url;
-  return `${BACKEND_BASE}${url.startsWith('/') ? '' : '/'}${url}`;
+  return resolveBackendAssetUrl(url);
 }
 
 export type CycleDocType = MonthlyDocument['type'];

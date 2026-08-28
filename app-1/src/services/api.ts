@@ -488,6 +488,21 @@ export const filesApi = {
     }
   },
 
+  async uploadForTask(taskId: number, projectId: string, file: File, type: string): Promise<UploadedFile> {
+    if (!(await isBackendAvailable())) throw new Error('Бэкенд недоступен — файл не загружен');
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('entity_type', 'task');
+    fd.append('entity_id', String(taskId));
+    fd.append('project_id', projectId);
+    fd.append('task_id', String(taskId));
+    fd.append('category', type);
+    const res = await http.upload<any>('/file', fd);
+    return { id: String(res.id), project_id: projectId, name: res.original_name || file.name,
+      type: type as UploadedFile['type'], url: res.path || res.url || '',
+      uploaded_at: res.created_at || new Date().toISOString() };
+  },
+
   async delete(fileId: string): Promise<void> {
     if (await isBackendAvailable()) {
       try {

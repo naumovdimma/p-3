@@ -4,8 +4,7 @@ import { Upload, Trash2, FileText, FileImage, FileVideo, Link2, Loader2, Downloa
 import { toast } from 'sonner';
 import { filesApi } from '@/services/api';
 import { useProjectFiles, getExtFromName, ProjectFile } from '@/hooks/useProjectFiles';
-
-const BASE_URL = import.meta.env.VITE_API_URL || 'https://backend-lly-crm.ruyou.ru/api';
+import { resolveBackendAssetUrl } from '@/services/asset-url';
 
 interface FileAttachmentRowProps {
   name: string;
@@ -39,10 +38,7 @@ function getFileIcon(ext?: string) {
 }
 
 function resolveUrl(url?: string): string | undefined {
-  if (!url) return undefined;
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('blob:')) return url;
-  const base = BASE_URL.replace(/\/api$/, '');
-  return `${base}${url.startsWith('/') ? '' : '/'}${url}`;
+  return resolveBackendAssetUrl(url);
 }
 
 export function FileAttachmentRow({

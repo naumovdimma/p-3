@@ -699,35 +699,29 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
   const prio = PRIORITY_CONFIG[getEffectivePriority(t)];
   const isDeadlineOverdue = Boolean(t.deadline && new Date(t.deadline) < new Date() && t.status !== 'done');
 
-  const processDroppedFiles = (files: FileList | null) => {
+  const processDroppedFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const newAttachments: TaskAttachment[] = Array.from(files).map(f => ({
-      id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      name: f.name,
-      size: f.size,
-      uploaded_at: new Date().toISOString(),
-      url: URL.createObjectURL(f),
-    }));
+    const numericTaskId = Number(t.id);
+    if (!Number.isInteger(numericTaskId) || numericTaskId <= 0) {
+      toast.error('Вложение доступно только для синхронизированной задачи с backend ID');
+      return;
+    }
+    const newAttachments: TaskAttachment[] = [];
+    try {
+      for (const file of Array.from(files)) {
+        const uploaded = await filesApi.uploadForTask(numericTaskId, project?.id || '', file, 'task_attachment');
+        newAttachments.push({ id: uploaded.id, name: uploaded.name, size: file.size,
+          uploaded_at: uploaded.uploaded_at, url: uploaded.url });
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось прикрепить файл');
+      return;
+    }
     const updated = [...attachments, ...newAttachments];
     setAttachments(updated);
     saveTaskAttachments(t.id, updated);
     toast.success(`${files.length} файл(ов) прикреплено`);
-    // Задачи договоров ТО: файл уходит в слот карточки «Ежемесячные услуги»
-    if (t.monthly_project_id && t.monthly_doc_type) {
-      Array.from(files).forEach(f => {
-        monthlyFilesApi
-          .upload(t.monthly_project_id!, t.monthly_cycle_id ?? null, t.monthly_doc_type!, f)
-          .catch(e => {
-            console.warn('Monthly upload failed', e);
-            toast.error(`Не удалось отправить «${f.name}» в карточку договора`);
-          });
-      });
-      return;
-    }
     if (project) {
-      Array.from(files).forEach(f => {
-        filesApi.upload(project.id, f, 'other').catch(e => console.warn('Backend upload failed', e));
-      });
       setTimeout(() => {
         filesApi.getByProject(project.id).then(setProjectFiles).catch(() => {});
       }, 1500);

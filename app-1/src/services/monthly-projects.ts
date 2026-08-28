@@ -33,11 +33,10 @@ let cache: MonthlyProject[] = [];
 let hasLoaded = false;
 let loadingPromise: Promise<MonthlyProject[]> | null = null;
 
-const BACKEND_BASE = (import.meta.env.VITE_API_URL || 'https://backend-lly-crm.ruyou.ru/api').replace(/\/api$/, '');
 function resolvePath(url?: string): string | undefined {
   if (!url) return undefined;
   if (/^(https?:|blob:|data:)/.test(url)) return url;
-  return `${BACKEND_BASE}${url.startsWith('/') ? '' : '/'}${url}`;
+  return resolveBackendAssetUrl(url);
 }
 
 // ─── Server → Frontend mapping ──────────────────────────────────────────

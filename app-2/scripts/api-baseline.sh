@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-base=${API_BASE:?Set API_BASE to the Backend development URL}
+base=${1:-${API_BASE:-http://127.0.0.1:${PORT:-8000}}}
 base=${base%/}
 
 check_status() {

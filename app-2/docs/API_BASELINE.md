@@ -159,3 +159,10 @@ In this worker runtime the PHP CLI is unavailable (`php yii migrate` could not
 be executed), so application of the migration is still an Owner/runtime step;
 the managed database is healthy and the unauthenticated API gate was verified.
 
+### Reproducible invocation
+
+From the backend application root, run `pnpm run api:baseline`. It uses the
+local development listener by default (`http://127.0.0.1:${PORT:-8000}`). To
+check another development origin, pass it as the first argument or set
+`API_BASE`, for example `sh scripts/api-baseline.sh https://backend.preview`.
+

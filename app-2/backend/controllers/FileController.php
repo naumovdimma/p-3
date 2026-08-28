@@ -3,6 +3,8 @@
 namespace backend\controllers;
 
 use backend\models\File;
+use backend\models\Project;
+use backend\models\Task;
 use Yii;
 use yii\web\UploadedFile;
 
@@ -27,7 +29,10 @@ class FileController extends BaseApiController
         }
         $taskId = Yii::$app->request->get('task_id');
         if ($taskId) {
-            $query->andWhere(['task_id' => $taskId]);
+            if (!ctype_digit((string) $taskId)) {
+                throw new \yii\web\BadRequestHttpException('task_id must be numeric');
+            }
+            $query->andWhere(['task_id' => (int) $taskId]);
         }
         $entityType = Yii::$app->request->get('entity_type');
         $entityId = Yii::$app->request->get('entity_id');
@@ -62,6 +67,18 @@ class FileController extends BaseApiController
         $model->entity_id = (int) Yii::$app->request->post('entity_id');
         $model->project_id = Yii::$app->request->post('project_id') ? (int) Yii::$app->request->post('project_id') : null;
         $model->task_id = Yii::$app->request->post('task_id') ? (int) Yii::$app->request->post('task_id') : null;
+        if ($model->task_id !== null) {
+            $task = Task::findOne($model->task_id);
+            if (!$task) {
+                throw new \yii\web\NotFoundHttpException('Task not found');
+            }
+            if ($model->project_id !== null && (int) $task->project_id !== (int) $model->project_id) {
+                throw new \yii\web\ForbiddenHttpException('Task does not belong to project');
+            }
+            $model->project_id = (int) $task->project_id;
+            $model->entity_type = 'task';
+            $model->entity_id = (int) $task->id;
+        }
         $model->category = Yii::$app->request->post('category');
         $model->original_name = $file->name;
         $model->path = '/uploads/' . $fileName;
