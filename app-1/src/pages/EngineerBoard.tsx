@@ -1353,12 +1353,13 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                               const btiFile = object?.attachments.find(file => file.category === 'bti_plans');
                               return (
                                 <section key={site.id} data-testid={`questionnaire-address-${index + 1}`} className="rounded-md border border-border p-3 space-y-1.5">
-                                  <p className="font-medium text-foreground">Адрес {index + 1}{siteData?.object_name ? ` · ${siteData.object_name}` : ''}</p>
-                                  <div><span className="text-muted-foreground">Адрес:</span> <span className="text-foreground">{site.address || 'Не указан'}</span></div>
+                                  <p className="font-medium text-foreground">Объект {index + 1}{siteData?.object_name ? ` · ${siteData.object_name}` : ''}</p>
+                                  <div><span className="text-muted-foreground">Адрес объекта:</span> <span className="text-foreground">{site.address || 'Не указан'}</span></div>
                                   <div><span className="text-muted-foreground">Тип:</span> <span className="text-foreground">{QUESTIONNAIRE_OBJECT_TYPES[site.object_type || ''] || 'Не указан'}</span></div>
                                   <div><span className="text-muted-foreground">Статус:</span> <span className="text-foreground">{siteData?.object_status === 'construction' ? 'Строительство' : 'Действующий'}</span></div>
                                   <div><span className="text-muted-foreground">Системы:</span> <span className="text-foreground">{site.systems.length ? site.systems.map(system => QUESTIONNAIRE_SYSTEM_LABELS[system] || system).join(', ') : 'Не указаны'}</span></div>
                                   <div><span className="text-muted-foreground">План БТИ:</span> <span className={btiFile ? 'text-emerald-700' : siteData?.bti_plan_uploaded ? 'text-amber-700' : 'text-foreground'}>{btiFile ? `Загружен — ${btiFile.name}` : siteData?.bti_plan_uploaded ? 'Отмечен в старой анкете, файл не найден' : site.object_id ? 'Не загружен' : 'Нет связи с паспортом объекта'}</span></div>
+                                  <div><span className="text-muted-foreground">Обследование:</span> <span className="text-foreground">{boolLabel(q.needs_survey)}{q.survey_stage ? ` (${q.survey_stage === 'before_cp' ? 'до КП' : 'после КП'})` : ''}</span></div>
                                 </section>
                               );
                             })}
@@ -1367,7 +1368,6 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                           {/* Shared technical answers */}
                           <div className="space-y-1.5 pt-2 border-t border-border" data-testid="questionnaire-common-details">
                             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Общие сведения о проекте</p>
-                            <div><span className="text-muted-foreground">Обследование:</span> <span className="text-foreground">{boolLabel(q.needs_survey)}{q.survey_stage ? ` (${q.survey_stage === 'before_cp' ? 'до КП' : 'после КП'})` : ''}</span></div>
                             <div><span className="text-muted-foreground">ТУ/ТТ:</span> <span className="text-foreground">{boolLabel(q.has_tu_tt)}</span></div>
                             <div><span className="text-muted-foreground">Проект РСО/ОСПИ:</span> <span className="text-foreground">{boolLabel(q.has_project_rso_ospi)}</span></div>
                             <div><span className="text-muted-foreground">Проект пож. безопасности:</span> <span className="text-foreground">{boolLabel(q.has_fire_safety_project)}</span></div>
