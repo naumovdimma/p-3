@@ -1329,8 +1329,8 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                       }]);
                     return (
                       <div>
-                        <h4 className="typo-section-label mb-3">Данные анкеты</h4>
-                        <div className="rounded-lg border border-border p-3 space-y-3 text-sm">
+                        <h4 className="typo-section-label mb-3">АНКЕТА-ОПРОСНИК</h4>
+                        <div className="rounded-lg border border-border p-3 space-y-4 text-sm">
                           {/* Shared contact data */}
                           {(q.full_name || q.inn || q.contact_email || q.contact_phone) && (
                             <div className="space-y-1.5">
@@ -1342,28 +1342,31 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                             </div>
                           )}
                           {/* Objects */}
-                          <div className="space-y-2">
-                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Адреса ({questionnaireSites.length})</p>
+                          <div className="space-y-3" data-testid="questionnaire-addresses-summary">
+                            <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
+                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Объекты и адреса</p>
+                              <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium text-foreground">Адресов: {questionnaireSites.length}</span>
+                            </div>
                             {questionnaireSites.map((site, index) => {
                               const siteData = site.data;
                               const object = site.object_id ? objectsApi.get(site.object_id) : undefined;
                               const btiFile = object?.attachments.find(file => file.category === 'bti_plans');
                               return (
-                                <div key={site.id} className="rounded-md border border-border p-3 space-y-1.5">
-                                  <p className="font-medium text-foreground">Объект {index + 1}{siteData?.object_name ? ` · ${siteData.object_name}` : ''}</p>
+                                <section key={site.id} data-testid={`questionnaire-address-${index + 1}`} className="rounded-md border border-border p-3 space-y-1.5">
+                                  <p className="font-medium text-foreground">Адрес {index + 1}{siteData?.object_name ? ` · ${siteData.object_name}` : ''}</p>
                                   <div><span className="text-muted-foreground">Адрес:</span> <span className="text-foreground">{site.address || 'Не указан'}</span></div>
                                   <div><span className="text-muted-foreground">Тип:</span> <span className="text-foreground">{QUESTIONNAIRE_OBJECT_TYPES[site.object_type || ''] || 'Не указан'}</span></div>
                                   <div><span className="text-muted-foreground">Статус:</span> <span className="text-foreground">{siteData?.object_status === 'construction' ? 'Строительство' : 'Действующий'}</span></div>
                                   <div><span className="text-muted-foreground">Системы:</span> <span className="text-foreground">{site.systems.length ? site.systems.map(system => QUESTIONNAIRE_SYSTEM_LABELS[system] || system).join(', ') : 'Не указаны'}</span></div>
                                   <div><span className="text-muted-foreground">План БТИ:</span> <span className={btiFile ? 'text-emerald-700' : siteData?.bti_plan_uploaded ? 'text-amber-700' : 'text-foreground'}>{btiFile ? `Загружен — ${btiFile.name}` : siteData?.bti_plan_uploaded ? 'Отмечен в старой анкете, файл не найден' : site.object_id ? 'Не загружен' : 'Нет связи с паспортом объекта'}</span></div>
-                                </div>
+                                </section>
                               );
                             })}
                           </div>
 
-                          {/* Technical */}
-                          <div className="space-y-1.5 pt-2 border-t border-border">
-                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Техническая информация</p>
+                          {/* Shared technical answers */}
+                          <div className="space-y-1.5 pt-2 border-t border-border" data-testid="questionnaire-common-details">
+                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Общие сведения о проекте</p>
                             <div><span className="text-muted-foreground">Обследование:</span> <span className="text-foreground">{boolLabel(q.needs_survey)}{q.survey_stage ? ` (${q.survey_stage === 'before_cp' ? 'до КП' : 'после КП'})` : ''}</span></div>
                             <div><span className="text-muted-foreground">ТУ/ТТ:</span> <span className="text-foreground">{boolLabel(q.has_tu_tt)}</span></div>
                             <div><span className="text-muted-foreground">Проект РСО/ОСПИ:</span> <span className="text-foreground">{boolLabel(q.has_project_rso_ospi)}</span></div>
@@ -1375,7 +1378,7 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
 
                           {/* Work types */}
                           {q.project_types.length > 0 && (
-                            <div className="space-y-1.5 pt-2 border-t border-border">
+                            <div className="space-y-1.5 pt-2 border-t border-border" data-testid="questionnaire-work-types">
                               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Виды работ</p>
                               <div className="flex flex-wrap gap-1">
                                 {q.project_types.map(t => (
