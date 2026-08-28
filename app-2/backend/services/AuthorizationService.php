@@ -16,6 +16,7 @@ use yii\web\ForbiddenHttpException;
  */
 final class AuthorizationService
 {
+    public const CATALOG_MANAGERS = ['director', 'admin'];
     public const FULL = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin'];
     public const PROJECT_READ = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'agent', 'tender_specialist'];
     public const TASKS = ['director', 'deputy_director', 'tech_director', 'engineer', 'designer', 'chief_accountant', 'accountant', 'supply', 'commissioning_engineer', 'service_engineer', 'installation_team', 'tender_specialist'];
@@ -90,6 +91,7 @@ final class AuthorizationService
             'contact' => ['read' => self::LEADS],
             'employee' => ['read' => array_merge(self::FULL, ['tech_director', 'head_manager', 'object_manager', 'agent']), 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'role' => ['read' => ['director', 'admin']],
+            'catalog-price-item' => ['read' => self::ALL, 'create' => self::CATALOG_MANAGERS, 'update' => self::CATALOG_MANAGERS, 'delete' => self::CATALOG_MANAGERS],
             'user' => ['read' => self::FULL, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
         ];
     }

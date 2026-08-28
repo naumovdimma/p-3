@@ -1,5 +1,14 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { http } from '@/services/http-client';
+
+/** One compatibility boundary for old UI labels; API/domain values stay backend codes. */
+const backendRoleCode = (value: string): UserRole | null => {
+  const legacy: Record<string, UserRole> = {
+    installer: 'installation_team', supply_manager: 'supply', warehouse_manager: 'supply', logistics_manager: 'supply',
+  };
+  return (legacy[value] ?? value) as UserRole;
+};
 
 export type UserRole =
   | 'director'
@@ -78,14 +87,14 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    if (user?.role) {
-      localStorage.setItem('app_role', user.role);
-      setRoleState(user.role as UserRole);
-    }
+    // Role codes come from the authenticated backend identity. The role endpoint
+    // is intentionally queried as the canonical catalog; its existing director/admin
+    // access rule is respected, so a 403 does not become a local fallback identity.
+    void http.get('/role').catch(() => undefined);
+    if (user?.role) setRoleState(backendRoleCode(user.role));
   }, [isAuthenticated, user?.role]);
 
   const setRole = (r: UserRole) => {
-    localStorage.setItem('app_role', r);
     setRoleState(r);
   };
 

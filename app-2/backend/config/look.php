@@ -104,6 +104,7 @@ return [
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'user',      'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'employee',  'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'role',      'prefix' => 'api', 'pluralize' => false],
+                ['class' => yii\rest\UrlRule::class, 'controller' => 'catalog-price-item', 'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'lead',      'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'project',   'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'project-stage-data', 'prefix' => 'api', 'pluralize' => false],

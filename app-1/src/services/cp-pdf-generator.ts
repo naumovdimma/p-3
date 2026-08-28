@@ -1,7 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable, { type CellDef, type RowInput } from 'jspdf-autotable';
 import type { Project } from '@/types/project';
-import type { PriceItem } from '@/services/references-data';
 import {
   R3_MARGIN,
   R3_GREY_FILL,
@@ -14,7 +13,7 @@ import {
 interface EnrichedItem {
   priceId: string;
   qty: number;
-  item: PriceItem;
+  item: { name: string; unit: string; price: number; note: string };
   isMonthly: boolean;
   total: number;
 }

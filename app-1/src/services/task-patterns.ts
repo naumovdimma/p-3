@@ -1,4 +1,4 @@
-import { http, isBackendAvailable } from '@/services/http-client';
+import { http } from '@/services/http-client';
 import type { KanbanColumn } from '@/types/project';
 import type { TaskPriority, TaskCompletionType } from '@/types/project-tasks';
 import {
@@ -30,29 +30,12 @@ export interface TaskPattern {
 
 export type TaskPatternPayload = Omit<TaskPattern, 'id'>;
 
-const STORAGE_KEY = 'task_patterns_cache_v1';
 const BUILTIN_OVERRIDES_KEY = 'task_pattern_builtin_overrides_v1';
 
 /** Настраиваемые поля встроенной задачи */
 type BuiltinOverride = Partial<
   Pick<TaskPattern, 'title' | 'description' | 'assignee_role' | 'priority' | 'days_offset' | 'blocking' | 'is_active' | 'sort_order'>
 >;
-
-function readCache(): TaskPattern[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeCache(items: TaskPattern[]) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-    window.dispatchEvent(new Event('task-patterns-changed'));
-  } catch {/* ignore */}
-}
 
 function readOverrides(): Record<string, BuiltinOverride> {
   try {
@@ -110,7 +93,7 @@ export const fromMonthlyPatternStage = (stage: string) => stage.slice(MONTHLY_ST
 export const taskPatternsApi = {
   /** Полный список: встроенные задачи + пользовательские паттерны */
   getCached(): TaskPattern[] {
-    return [...builtinPatterns(), ...readCache()];
+    return builtinPatterns();
   },
 
   getCachedByStage(stage: KanbanColumn): TaskPattern[] {
@@ -145,37 +128,16 @@ export const taskPatternsApi = {
 
   /** Пользовательские (не встроенные) активные паттерны этапа */
   getCustomByStage(stage: string): TaskPattern[] {
-    return readCache()
-      .filter(p => p.stage === stage && p.is_active)
-      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+    return [];
   },
 
   /** Load all patterns from backend and update cache */
   async loadAll(): Promise<TaskPattern[]> {
-    if (await isBackendAvailable()) {
-      try {
-        const data = await http.get<TaskPattern[]>('/task-pattern');
-        writeCache(data);
-      } catch (e) {
-        console.warn('[taskPatternsApi.loadAll] Backend error', e);
-      }
-    }
-    return this.getCached();
+    return http.get<TaskPattern[]>('/task-pattern');
   },
 
   async create(data: TaskPatternPayload): Promise<TaskPattern> {
-    if (await isBackendAvailable()) {
-      try {
-        const created = await http.post<TaskPattern>('/task-pattern', data);
-        await this.loadAll();
-        return created;
-      } catch (e) {
-        console.warn('[taskPatternsApi.create] Backend error', e);
-      }
-    }
-    const local: TaskPattern = { ...data, id: Date.now() };
-    writeCache([...readCache(), local]);
-    return local;
+    return http.post<TaskPattern>('/task-pattern', data);
   },
 
   async update(id: number, data: Partial<TaskPatternPayload>): Promise<TaskPattern> {
@@ -201,18 +163,7 @@ export const taskPatternsApi = {
         return builtinToPattern(def, all[key]);
       }
     }
-    if (await isBackendAvailable()) {
-      try {
-        const updated = await http.patch<TaskPattern>(`/task-pattern/${id}`, data);
-        await this.loadAll();
-        return updated;
-      } catch (e) {
-        console.warn('[taskPatternsApi.update] Backend error', e);
-      }
-    }
-    const items = readCache().map(p => (p.id === id ? { ...p, ...data } : p));
-    writeCache(items);
-    return items.find(p => p.id === id) as TaskPattern;
+    return http.patch<TaskPattern>(`/task-pattern/${id}`, data);
   },
 
   /** Для встроенных задач — сброс правок к значениям по умолчанию */
@@ -226,16 +177,7 @@ export const taskPatternsApi = {
         return;
       }
     }
-    if (await isBackendAvailable()) {
-      try {
-        await http.delete(`/task-pattern/${id}`);
-        await this.loadAll();
-        return;
-      } catch (e) {
-        console.warn('[taskPatternsApi.remove] Backend error', e);
-      }
-    }
-    writeCache(readCache().filter(p => p.id !== id));
+    await http.delete(`/task-pattern/${id}`);
   },
 };
 

@@ -81,3 +81,42 @@ comments/chats/notifications без учётных данных. Успешны�
 Prerequisite-проверки переходов (анкета, договор, документы и задачи) пока
 не дублируются на backend: для них нужен отдельный подтверждённый доменный
 контракт. Неизвестный stage отклоняется с `400`.
+# Stage 5 slice: shared published catalog (development)
+
+`catalog_price_item` is the first server-backed shared catalog. It contains
+`code`, `name`, `category`, `unit`, `price`, `vat_note`, `status`, `sort_order`
+and `created_at`/`updated_at`. Categories currently reuse the frontend reference
+codes (equipment, integration/installation/design/maintenance services and
+communication channels). `GET /api/catalog-price-item` requires the existing
+Bearer authentication and returns published rows to ordinary permitted users.
+Only `director` and `admin` (the existing managing roles) may inspect all
+statuses or create/update/delete rows. No publish permission was confirmed in
+the existing matrix, so no new permission was introduced.
+
+The development migration is designed to seed the existing static XLSX-derived `mockPriceItems`
+catalog as published rows. This is a migration provenance note, not a production
+data import; production was not migrated or published. `safeDown()` drops only
+this new table and does not touch user data in unrelated tables.
+
+Task-pattern clients no longer silently create/update/delete local working data.
+Built-in system tasks remain visibly available from code; backend patterns are
+loaded from `/api/task-pattern`, and API failures are surfaced by existing
+consumers rather than becoming a localStorage source of truth. The remaining
+local built-in override storage is only a compatibility setting for system tasks.
+
+Roles remain backend role codes. Frontend has one compatibility mapping boundary
+for legacy labels and queries `/api/role`; it does not use a locally selected role
+as an identity or authorization source.
+
+## Follow-up slices
+
+Price versioning/effective dates, legal entities, installation checklists and
+document templates are intentionally out of scope. Tests without valid bearer
+credentials can verify 401 and schema/migration behavior, but cannot prove a
+published response for an authenticated role; use development test credentials
+for that check.
+
+In this worker runtime the PHP CLI is unavailable (`php yii migrate` could not
+be executed), so application of the migration is still an Owner/runtime step;
+the managed database is healthy and the unauthenticated API gate was verified.
+

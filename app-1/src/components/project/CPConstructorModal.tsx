@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Project, PaymentType, DirectCommercialFormat, AuctionFZ, CPKind, CPVersion, CP_KIND_LABELS } from '@/types/project';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,7 +21,8 @@ import {
 } from 'lucide-react';
 import { generateCPPdf } from '@/services/cp-pdf-generator';
 import { filesApi } from '@/services/api';
-import { mockPriceItems, refCategories, type PriceItem } from '@/services/references-data';
+import { refCategories } from '@/services/references-data';
+import { catalogPriceApi, type CatalogPriceItem } from '@/services/catalog-price';
 
 const MONTHLY_CATEGORIES = new Set(['price-maintenance', 'price-channels']);
 
@@ -76,9 +77,17 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
   const qd = sales.questionnaire_data;
 
   const [selectedItems, setSelectedItems] = useState<SelectedItem[]>([]);
+  const [catalog, setCatalog] = useState<CatalogPriceItem[]>([]);
+  const [catalogState, setCatalogState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [priceSearch, setPriceSearch] = useState('');
   const [generating, setGenerating] = useState(false);
   const [activeTab, setActiveTab] = useState<string>('all');
+  useEffect(() => {
+    if (!open) return;
+    setCatalogState('loading');
+    catalogPriceApi.list().then((items) => { setCatalog(items); setCatalogState('ready'); })
+      .catch(() => setCatalogState('error'));
+  }, [open]);
   const [siteScope, setSiteScope] = useState<string>(() => {
     if (project.sites && project.sites[0]?.id) return project.sites[0].id;
     return `legacy-${project.id}`;
@@ -112,18 +121,19 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
 
   // Filter price catalog for picker
   const filteredCatalog = useMemo(() => {
-    return mockPriceItems.filter((item) => {
+    return catalog.filter((item) => {
       const matchSearch = !priceSearch || item.name.toLowerCase().includes(priceSearch.toLowerCase());
       const matchTab = activeTab === 'all' || item.category === activeTab;
       return matchSearch && matchTab;
     });
-  }, [priceSearch, activeTab]);
+  }, [catalog, priceSearch, activeTab]);
 
-  const addItem = (item: PriceItem) => {
+  const addItem = (item: CatalogPriceItem) => {
     setSelectedItems(prev => {
-      const existing = prev.find(s => s.priceId === item.id && s.siteId === siteScope);
-      if (existing) return prev.map(s => (s.priceId === item.id && s.siteId === siteScope) ? { ...s, qty: s.qty + 1 } : s);
-      return [...prev, { priceId: item.id, qty: 1, siteId: siteScope }];
+      const priceId = String(item.id);
+      const existing = prev.find(s => s.priceId === priceId && s.siteId === siteScope);
+      if (existing) return prev.map(s => (s.priceId === priceId && s.siteId === siteScope) ? { ...s, qty: s.qty + 1 } : s);
+      return [...prev, { priceId, qty: 1, siteId: siteScope }];
     });
   };
 
@@ -141,13 +151,15 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
 
   // Compute totals
   const enrichedItems = selectedItems.map(s => {
-    const item = mockPriceItems.find(p => p.id === s.priceId)!;
+    const item = catalog.find(p => String(p.id) === s.priceId);
+    if (!item) return null;
     const isMonthly = MONTHLY_CATEGORIES.has(item.category);
     return { ...s, item, isMonthly, total: item.price * s.qty };
   });
 
-  const oneTimeItems = enrichedItems.filter(e => !e.isMonthly);
-  const monthlyItems = enrichedItems.filter(e => e.isMonthly);
+  const validEnrichedItems = enrichedItems.filter((e): e is NonNullable<typeof e> => e !== null);
+  const oneTimeItems = validEnrichedItems.filter(e => !e.isMonthly);
+  const monthlyItems = validEnrichedItems.filter(e => e.isMonthly);
 
   const baseOneTime = oneTimeItems.reduce((sum, e) => sum + e.total, 0);
   const baseMonthly = monthlyItems.reduce((sum, e) => sum + e.total, 0);
@@ -287,11 +299,15 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
             {/* Catalog list with checkboxes */}
             <ScrollArea className="h-52 rounded-lg border border-border">
               <div className="p-1">
-                {filteredCatalog.length === 0 ? (
-                  <p className="typo-descriptor text-center py-6">Нет позиций</p>
+                {catalogState === 'loading' ? (
+                  <p className="typo-descriptor text-center py-6">Загрузка опубликованного каталога…</p>
+                ) : catalogState === 'error' ? (
+                  <p className="text-destructive text-center py-6">Не удалось загрузить каталог</p>
+                ) : filteredCatalog.length === 0 ? (
+                  <p className="typo-descriptor text-center py-6">Нет опубликованных позиций</p>
                 ) : (
                   filteredCatalog.map(item => {
-                    const isChecked = selectedItems.some(s => s.priceId === item.id && s.siteId === siteScope);
+                    const isChecked = selectedItems.some(s => s.priceId === String(item.id) && s.siteId === siteScope);
                     return (
                       <label
                         key={item.id}
@@ -301,7 +317,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                           checked={isChecked}
                           onCheckedChange={(checked) => {
                             if (checked) addItem(item);
-                            else removeItem(item.id, siteScope);
+                            else removeItem(String(item.id), siteScope);
                           }}
                           className="shrink-0"
                         />
