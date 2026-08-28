@@ -24,6 +24,8 @@ interface NewLeadForm {
   client_email: string;
   client_address: string;
   client_inn: string;
+  client_bik: string;
+  client_account: string;
   client_comment: string;
   channel: LeadChannel;
   agent: string;
@@ -39,6 +41,8 @@ const emptyForm: NewLeadForm = {
   client_email: '',
   client_address: '',
   client_inn: '',
+  client_bik: '',
+  client_account: '',
   client_comment: '',
   channel: 'phone',
   agent: '',
@@ -120,7 +124,10 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
     setShowSuggestions(false);
   };
 
-  const isValid = form.client_name.trim().length > 0 && (duplicates.length === 0 || dupAcknowledged);
+  const isValid = form.client_name.trim().length > 0
+    && (!form.client_bik || form.client_bik.length === 9)
+    && (!form.client_account || form.client_account.length === 20)
+    && (duplicates.length === 0 || dupAcknowledged);
 
   const handleCreate = async () => {
     if (!isValid) return;
@@ -132,6 +139,8 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
         client_email: form.client_email.trim() || undefined,
         client_address: form.client_address.trim() || undefined,
         client_inn: form.client_inn.trim() || undefined,
+        client_bik: form.client_bik.trim() || undefined,
+        client_account: form.client_account.trim() || undefined,
         client_comment: form.client_comment.trim() || undefined,
         channel: form.channel,
         agent: form.agent.trim() || undefined,
@@ -269,6 +278,19 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
                 value={form.client_inn}
                 onChange={e => update('client_inn', e.target.value)}
               />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label className="typo-text font-medium">БИК</Label>
+              <Input inputMode="numeric" maxLength={9} placeholder="9 цифр" value={form.client_bik} onChange={e => update('client_bik', e.target.value.replace(/\D/g, ''))} />
+              {form.client_bik && form.client_bik.length !== 9 && <p className="text-xs text-destructive">БИК должен содержать 9 цифр</p>}
+            </div>
+            <div className="space-y-1.5">
+              <Label className="typo-text font-medium">Расчётный счёт</Label>
+              <Input inputMode="numeric" maxLength={20} placeholder="20 цифр" value={form.client_account} onChange={e => update('client_account', e.target.value.replace(/\D/g, ''))} />
+              {form.client_account && form.client_account.length !== 20 && <p className="text-xs text-destructive">Счёт должен содержать 20 цифр</p>}
             </div>
           </div>
 

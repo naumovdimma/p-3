@@ -131,6 +131,10 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
 
   const saveEdit = async () => {
     if (!form || !lead) return;
+    if ((form.client_bik && !/^\d{9}$/.test(form.client_bik)) || (form.client_account && !/^\d{20}$/.test(form.client_account))) {
+      toast.error('Проверьте БИК (9 цифр) и расчётный счёт (20 цифр)');
+      return;
+    }
     if (form.status === 'rejected' && !form.reject_reason) {
       toast.error('Укажите причину отказа');
       return;
@@ -306,6 +310,19 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
                     ) : (
                       <p className="text-sm font-medium flex items-center gap-1.5">{channelIcons[currentLead.channel]} {CHANNEL_LABELS[currentLead.channel]}</p>
                     )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1.5 block">БИК</Label>
+                    {editing ? <Input inputMode="numeric" maxLength={9} value={form?.client_bik ?? ''} onChange={e => updateField('client_bik', e.target.value.replace(/\D/g, ''))} className="h-9" /> : <p className="text-sm font-medium">{currentLead.client_bik || '—'}</p>}
+                    {editing && form?.client_bik && form.client_bik.length !== 9 && <p className="text-xs text-destructive mt-1">БИК должен содержать 9 цифр</p>}
+                  </div>
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1.5 block">Расчётный счёт</Label>
+                    {editing ? <Input inputMode="numeric" maxLength={20} value={form?.client_account ?? ''} onChange={e => updateField('client_account', e.target.value.replace(/\D/g, ''))} className="h-9" /> : <p className="text-sm font-medium">{currentLead.client_account || '—'}</p>}
+                    {editing && form?.client_account && form.client_account.length !== 20 && <p className="text-xs text-destructive mt-1">Счёт должен содержать 20 цифр</p>}
                   </div>
                 </div>
 

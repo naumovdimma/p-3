@@ -74,6 +74,8 @@ export interface Lead {
   client_email?: string;
   client_address?: string;
   client_inn?: string;
+  client_bik?: string;
+  client_account?: string;
   client_comment?: string;
   channel: LeadChannel;
   agent?: string;

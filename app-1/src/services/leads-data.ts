@@ -17,6 +17,8 @@ function backendToLead(raw: any): Lead {
     client_email: raw.email || raw.client_email || undefined,
     client_address: raw.address || raw.client_address || undefined,
     client_inn: raw.inn || raw.client_inn || undefined,
+    client_bik: raw.bik || raw.client_bik || undefined,
+    client_account: raw.account || raw.client_account || undefined,
     client_comment: raw.comment || raw.client_comment || undefined,
     channel: raw.channel || 'phone',
     agent: raw.source || raw.agent || undefined,
@@ -61,6 +63,8 @@ function leadToBackend(lead: Partial<Lead>): Record<string, any> {
   if (lead.client_email !== undefined) payload.email = lead.client_email;
   if (lead.client_address !== undefined) payload.address = lead.client_address;
   if (lead.client_inn !== undefined) payload.inn = lead.client_inn;
+  if (lead.client_bik !== undefined) payload.bik = lead.client_bik;
+  if (lead.client_account !== undefined) payload.account = lead.client_account;
   if (lead.client_comment !== undefined) payload.comment = lead.client_comment;
   if (lead.channel !== undefined) payload.channel = lead.channel;
   if (lead.agent !== undefined) payload.source = lead.agent;
