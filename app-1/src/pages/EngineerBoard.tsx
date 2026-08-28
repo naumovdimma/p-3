@@ -14,7 +14,7 @@ import type { MonthlyProject } from '@/types/monthly-project';
 import { OBJECT_STATUS_LABELS, type ObjectPassport } from '@/types/object-passport';
 import type { Lead } from '@/types/lead';
 import { STATUS_LABELS as LEAD_STATUS_LABELS } from '@/types/lead';
-import { objectsApi, openObjectPassport } from '@/services/object-passports';
+import { objectsApi, openObjectPassport, subscribeObjects } from '@/services/object-passports';
 import { getLeads } from '@/services/leads-data';
 import { normAddr, monthlyStageLabel } from '@/services/object-links';
 import { Badge } from '@/components/ui/badge';
@@ -49,6 +49,14 @@ import { ru } from 'date-fns/locale';
 type BoardTaskStatus = 'queue' | 'in_progress' | 'done';
 type ViewMode = 'kanban' | 'schedule';
 type PriorityFilter = 'high' | 'medium' | 'low';
+
+const QUESTIONNAIRE_SYSTEM_LABELS: Record<string, string> = {
+  fire: 'АПС', soue: 'СОУЭ', video: 'Видеонаблюдение', access: 'СКУД', alarm: 'ОС',
+};
+const QUESTIONNAIRE_OBJECT_TYPES: Record<string, string> = {
+  residential: 'Жилой', commercial: 'Коммерческий', industrial: 'Промышленный',
+  social: 'Социальный', other: 'Другое',
+};
 
 /** Wrapper around ProjectTask for the board UI */
 interface BoardTask {
@@ -1307,13 +1315,26 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                       <div>
                         <h4 className="typo-section-label mb-3">Данные анкеты</h4>
                         <div className="rounded-lg border border-border p-3 space-y-3 text-sm">
-                          {/* Object */}
-                          <div className="space-y-1.5">
-                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Объект</p>
-                            {q.object_name && <div><span className="text-muted-foreground">Название:</span> <span className="text-foreground">{q.object_name}</span></div>}
-                            {q.object_address && <div><span className="text-muted-foreground">Адрес:</span> <span className="text-foreground">{q.object_address}</span></div>}
-                            <div><span className="text-muted-foreground">Статус объекта:</span> <span className="text-foreground">{q.object_status === 'construction' ? 'Строительство' : 'Действующий'}</span></div>
-                            <div><span className="text-muted-foreground">План БТИ:</span> <span className="text-foreground">{boolLabel(q.bti_plan_uploaded)}</span></div>
+                          {/* Objects */}
+                          <div className="space-y-2">
+                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Объекты ({project.sites?.length || q.sites_data?.length || 1})</p>
+                            {(project.sites?.length ? project.sites : (q.sites_data?.length
+                              ? q.sites_data.map(siteData => ({ id: siteData.site_id, address: '', systems: [], object_type: undefined }))
+                              : [{ id: 'legacy-site', address: q.object_address || '', systems: [], object_type: undefined }])).map((site, index) => {
+                              const siteData = q.sites_data?.find(item => item.site_id === site.id);
+                              const object = site.object_id ? objectsApi.get(site.object_id) : undefined;
+                              const btiFile = object?.attachments.find(file => file.category === 'bti_plans');
+                              return (
+                                <div key={site.id} className="rounded-md border border-border p-3 space-y-1.5">
+                                  <p className="font-medium text-foreground">Объект {index + 1}{siteData?.object_name ? ` · ${siteData.object_name}` : ''}</p>
+                                  <div><span className="text-muted-foreground">Адрес:</span> <span className="text-foreground">{site.address || 'Не указан'}</span></div>
+                                  <div><span className="text-muted-foreground">Тип:</span> <span className="text-foreground">{QUESTIONNAIRE_OBJECT_TYPES[site.object_type || ''] || 'Не указан'}</span></div>
+                                  <div><span className="text-muted-foreground">Статус:</span> <span className="text-foreground">{siteData?.object_status === 'construction' ? 'Строительство' : 'Действующий'}</span></div>
+                                  <div><span className="text-muted-foreground">Системы:</span> <span className="text-foreground">{site.systems.length ? site.systems.map(system => QUESTIONNAIRE_SYSTEM_LABELS[system] || system).join(', ') : 'Не указаны'}</span></div>
+                                  <div><span className="text-muted-foreground">План БТИ:</span> <span className={btiFile ? 'text-emerald-700' : siteData?.bti_plan_uploaded ? 'text-amber-700' : 'text-foreground'}>{btiFile ? `Загружен — ${btiFile.name}` : siteData?.bti_plan_uploaded ? 'Отмечен в старой анкете, файл не найден' : site.object_id ? 'Не загружен' : 'Нет связи с паспортом объекта'}</span></div>
+                                </div>
+                              );
+                            })}
                           </div>
 
                           {/* Contact */}
@@ -1700,6 +1721,7 @@ export default function EngineerBoard() {
   const { role } = useRole();
   const navigate = useNavigate();
   const [allTasks, setAllTasks] = useState<BoardTask[]>([]);
+  const [, setObjectsRevision] = useState(0);
   
   const [projects, setProjects] = useState<Project[]>([]);
   const [draggedTask, setDraggedTask] = useState<BoardTask | null>(null);
@@ -1708,6 +1730,11 @@ export default function EngineerBoard() {
   const [filters, setFilters] = useState<BoardFilters>(emptyFilters);
   const [viewMode, setViewMode] = useState<ViewMode>('schedule');
   const [createModalOpen, setCreateModalOpen] = useState(false);
+
+  useEffect(() => {
+    void objectsApi.refresh();
+    return subscribeObjects(() => setObjectsRevision(value => value + 1));
+  }, []);
 
   const isManagement = role ? MANAGEMENT_ROLES.includes(role) : false;
 
