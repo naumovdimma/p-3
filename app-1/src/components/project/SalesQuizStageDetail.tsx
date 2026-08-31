@@ -76,21 +76,85 @@ function SummaryRow({ label, value }: { label: string; value: React.ReactNode })
   );
 }
 
-function QuestionnaireSummary({ data }: { data: NonNullable<Project['sales']['questionnaire_data']> }) {
+const QUESTIONNAIRE_SYSTEM_LABELS: Record<string, string> = {
+  fire: 'АПС',
+  soue: 'СОУЭ',
+  video: 'Видеонаблюдение',
+  access: 'СКУД',
+  alarm: 'ОС',
+};
+
+const QUESTIONNAIRE_OBJECT_TYPE_LABELS: Record<string, string> = {
+  residential: 'Жилой',
+  commercial: 'Коммерческий',
+  industrial: 'Промышленный',
+  social: 'Социальный',
+  other: 'Другое',
+};
+
+function QuestionnaireSummary({
+  data,
+  project,
+}: {
+  data: NonNullable<Project['sales']['questionnaire_data']>;
+  project: Project;
+}) {
   const [expanded, setExpanded] = useState(false);
+  const sites = project.sites ?? [];
+  const siteData = data.sites_data ?? [];
+  const questionnaireSites = siteData.length > 0
+    ? siteData.map((savedSite) => ({
+      site: sites.find((projectSite) => projectSite.id === savedSite.site_id),
+      data: savedSite,
+    }))
+    : sites.map((site) => ({ site, data: undefined }));
+  const displaySites = questionnaireSites.length > 0
+    ? questionnaireSites
+    : [{ site: undefined, data: undefined }];
 
   return (
-    <div className="mt-2 p-3 rounded-lg bg-background space-y-1 typo-descriptor">
-      <SummaryRow label="ФИО" value={data.full_name} />
-      <SummaryRow label="ИНН" value={data.inn || '—'} />
-      <SummaryRow label="Объект" value={data.object_name || '—'} />
-      <SummaryRow label="Тип" value={data.object_status === 'construction' ? 'Стройка' : 'Действующий'} />
+    <div className="mt-2 p-3 rounded-lg bg-background space-y-3 typo-descriptor">
+      <div className="space-y-1">
+        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Контакты</p>
+        <SummaryRow label="ФИО" value={data.full_name || '—'} />
+        <SummaryRow label="ИНН" value={data.inn || '—'} />
+        <SummaryRow label="Телефон" value={data.contact_phone || '—'} />
+        <SummaryRow label="Email" value={data.contact_email || '—'} />
+      </div>
+
+      <div className="space-y-2 border-t border-border pt-2" data-testid="questionnaire-summary-objects">
+        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+          Объекты ({displaySites.length})
+        </p>
+        {displaySites.map(({ site, data: savedSite }, index) => {
+          const isLegacy = !site && !savedSite;
+          const objectName = savedSite?.object_name || (index === 0 ? data.object_name : '');
+          const address = site?.address || (index === 0 ? data.object_address : '');
+          const objectType = site?.object_type
+            ? QUESTIONNAIRE_OBJECT_TYPE_LABELS[site.object_type] || site.object_type
+            : 'Не указан';
+          const systems = site?.systems?.length
+            ? site.systems.map((system) => QUESTIONNAIRE_SYSTEM_LABELS[system] || system).join(', ')
+            : 'Не указаны';
+          return (
+            <section key={savedSite?.site_id || site?.id || 'legacy-site'} className="rounded-md border border-border p-2.5 space-y-1">
+              <p className="font-medium text-foreground">Объект {index + 1}{objectName ? ` · ${objectName}` : ''}</p>
+              <SummaryRow label="Адрес" value={address || 'Не указан'} />
+              <SummaryRow label="Тип" value={objectType} />
+              <SummaryRow label="Статус" value={savedSite?.object_status === 'construction' ? 'Строительство' : 'Действующий'} />
+              <SummaryRow label="Системы" value={systems} />
+              <SummaryRow label="План БТИ" value={savedSite?.bti_plan_uploaded ? 'Загружен' : 'Не загружен'} />
+              {isLegacy && <p className="text-xs text-muted-foreground">Данные сохранены в старом формате</p>}
+            </section>
+          );
+        })}
+      </div>
+
       {expanded && (
         <>
-          <SummaryRow label="Адрес объекта" value={data.object_address || '—'} />
-          <SummaryRow label="План БТИ" value={data.bti_plan_uploaded ? 'Загружен' : 'Нет'} />
-          <SummaryRow label="Обследование" value={data.needs_survey ? (data.survey_stage === 'before_cp' ? 'До КП' : 'После КП') : 'Не нужно'} />
-          <div className="border-t border-border my-1 pt-1">
+          <div className="border-t border-border pt-2 space-y-1">
+            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Общие сведения о проекте</p>
+            <SummaryRow label="Обследование" value={data.needs_survey ? (data.survey_stage === 'before_cp' ? 'До КП' : 'После КП') : 'Не нужно'} />
             <BoolField label="ТУ, ТТ" value={data.has_tu_tt} />
             <BoolField label="Проект РСО, ОСПИ" value={data.has_project_rso_ospi} />
             <BoolField label="Проект пожарной безопасности" value={data.has_fire_safety_project} />
@@ -170,7 +234,7 @@ export function SalesQuizStageDetail({ project, onProjectUpdate, onQuizOpenChang
     <div className="space-y-4">
       <SectionCard title="Анкета-опросник" icon={<ClipboardList size={14} className="text-muted-foreground" />}>
         <BoolField label="Анкета заполнена" value={project.sales.questionnaire_filled} />
-        {project.sales.questionnaire_data && <QuestionnaireSummary data={project.sales.questionnaire_data} />}
+        {project.sales.questionnaire_data && <QuestionnaireSummary data={project.sales.questionnaire_data} project={project} />}
         {!project.sales.questionnaire_filled ? (
           <Button variant="outline" size="sm" className="mt-2 gap-1.5" onClick={() => onQuizOpenChange?.(true)}>
             <ClipboardList size={14} /> Заполнить анкету
