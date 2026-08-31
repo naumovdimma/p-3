@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Project, PaymentType, DirectCommercialFormat, AuctionFZ, CPKind, CPVersion, CP_KIND_LABELS } from '@/types/project';
+import { Project, PaymentType, DirectCommercialFormat, AuctionFZ, CPVersion, CPEntityPricing } from '@/types/project';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,6 +23,7 @@ import { generateCPPdf } from '@/services/cp-pdf-generator';
 import { filesApi } from '@/services/api';
 import { refCategories } from '@/services/references-data';
 import { catalogPriceApi, type CatalogPriceItem } from '@/services/catalog-price';
+import { legalEntitiesApi, subscribeLegalEntities, toPdfCompany, type LegalEntity } from '@/services/legal-entities';
 
 const MONTHLY_CATEGORIES = new Set(['price-maintenance', 'price-channels']);
 
@@ -81,6 +82,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
   const [catalogState, setCatalogState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [priceSearch, setPriceSearch] = useState('');
   const [generating, setGenerating] = useState(false);
+  const [entities, setEntities] = useState<LegalEntity[]>(() => legalEntitiesApi.list());
   const [activeTab, setActiveTab] = useState<string>('all');
   useEffect(() => {
     if (!open) return;
@@ -88,6 +90,8 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
     catalogPriceApi.list().then((items) => { setCatalog(items); setCatalogState('ready'); })
       .catch(() => setCatalogState('error'));
   }, [open]);
+  useEffect(() => subscribeLegalEntities(() => setEntities(legalEntitiesApi.list())), []);
+  useEffect(() => { if (open) void legalEntitiesApi.load().catch(() => undefined); }, [open]);
   const [siteScope, setSiteScope] = useState<string>(() => {
     if (project.sites && project.sites[0]?.id) return project.sites[0].id;
     return `legacy-${project.id}`;
@@ -115,8 +119,23 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
     onProjectUpdate?.({ sales: { ...sales, ...partial } });
   };
 
-  // Вид КП: уточнённое по умолчанию, если обследование уже проведено.
-  const cpKind: CPKind = sales.cp_kind ?? (sales.survey_completed_at ? 'refined' : 'standard');
+  const selectedEntityIds = sales.cp_legal_entity_ids ?? (sales.cp_entity_pricing ? Object.keys(sales.cp_entity_pricing) : []);
+  const selectedEntities = selectedEntityIds.map((id) => legalEntitiesApi.get(id) ?? entities.find((e) => e.id === id)).filter((e): e is LegalEntity => Boolean(e));
+  const baseEntityPricing = sales.cp_entity_pricing ?? {};
+  const getEntityPricing = (entity: LegalEntity): CPEntityPricing => {
+    const old = baseEntityPricing[entity.id];
+    const cost = baseOneTime + baseMonthly;
+    const markup = old?.markup_percent ?? sales.cp_price_increase_percent ?? 0;
+    const discount = old?.discount_percent ?? sales.cp_discount_percent ?? 0;
+    const calculated = Math.round(cost * (1 + markup / 100) * (1 - discount / 100));
+    return { legal_entity_id: entity.id, cost, markup_percent: markup, discount_percent: discount, manual_price: old?.manual_price, final_price: old?.manual_price ?? calculated, version: old?.version ?? 0, files: old?.files ?? [], updated_at: old?.updated_at ?? '' };
+  };
+  const updateEntityPricing = (entity: LegalEntity, patch: Partial<CPEntityPricing>) => {
+    const next = { ...getEntityPricing(entity), ...patch };
+    const calculated = Math.round(next.cost * (1 + (next.markup_percent ?? 0) / 100) * (1 - (next.discount_percent ?? 0) / 100));
+    next.final_price = next.manual_price ?? calculated;
+    updateSales({ cp_entity_pricing: { ...baseEntityPricing, [entity.id]: next } });
+  };
 
 
   // Filter price catalog for picker
@@ -604,21 +623,34 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
               </div>
             )}
           </div>
+
+          <Separator />
+          <div className="space-y-3">
+            <h4 className="typo-section-label flex items-center gap-2"><Landmark size={14} className="text-muted-foreground" /> Юр. лица КП</h4>
+            <p className="typo-descriptor text-muted-foreground">Все записи справочника доступны для выбора, включая черновики и тестовые записи.</p>
+            {entities.map((entity) => {
+              const checked = selectedEntityIds.includes(entity.id);
+              const pricing = getEntityPricing(entity);
+              return <div key={entity.id} className="rounded-md border border-border p-3 space-y-2">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <Checkbox checked={checked} onCheckedChange={(value) => updateSales({ cp_legal_entity_ids: value ? [...new Set([...selectedEntityIds, entity.id])] : selectedEntityIds.filter((id) => id !== entity.id) })} />
+                  <span className="min-w-0 flex-1"><span className="typo-text font-medium">{entity.name}</span><span className="block typo-descriptor text-muted-foreground">ИНН {entity.inn || '—'} · {entity.status === 'draft' ? 'черновик' : entity.status === 'archived' ? 'архив' : 'опубликовано'}{(entity as LegalEntity & { is_test?: boolean }).is_test ? ' · тест' : ''}</span></span>
+                </label>
+                {checked && <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pl-6">
+                  <Input aria-label={`Себестоимость ${entity.name}`} type="number" placeholder="Себестоимость" value={pricing.cost || ''} onChange={(e) => updateEntityPricing(entity, { cost: Number(e.target.value) || 0 })} />
+                  <Input aria-label={`Скидка ${entity.name}`} type="number" placeholder="Скидка %" value={pricing.discount_percent || ''} onChange={(e) => updateEntityPricing(entity, { discount_percent: Number(e.target.value) || 0 })} />
+                  <Input aria-label={`Наценка ${entity.name}`} type="number" placeholder="Наценка %" value={pricing.markup_percent || ''} onChange={(e) => updateEntityPricing(entity, { markup_percent: Number(e.target.value) || 0 })} />
+                  <Input aria-label={`Ручная цена ${entity.name}`} type="number" placeholder="Цена вручную" value={pricing.manual_price || ''} onChange={(e) => updateEntityPricing(entity, { manual_price: e.target.value ? Number(e.target.value) : undefined })} />
+                  <div className="col-span-2 md:col-span-4 typo-text font-semibold">Итого: {fmt(pricing.final_price)}</div>
+                </div>}
+              </div>;
+            })}
+            {entities.length === 0 && <p className="typo-descriptor text-muted-foreground">Справочник юр. лиц пуст.</p>}
+          </div>
         </div>
 
         <DialogFooter className="mt-4 sm:justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Label className="typo-descriptor whitespace-nowrap">Вид КП</Label>
-            <Select value={cpKind} onValueChange={(v) => updateSales({ cp_kind: v as CPKind })}>
-              <SelectTrigger className="h-9 w-[200px]"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {(Object.keys(CP_KIND_LABELS) as CPKind[]).map((k) => (
-                  <SelectItem key={k} value={k}>{CP_KIND_LABELS[k]}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Badge variant="outline" className="typo-descriptor">Версия {(sales.cp_versions?.length ?? 0) + 1}</Badge>
-          </div>
+          <div className="flex items-center gap-2"><Badge variant="outline" className="typo-descriptor">Версия по юр. лицу: {Math.max(0, ...selectedEntities.map((e) => getEntityPricing(e).version)) + 1}</Badge></div>
 
           <Button
             className="gap-1.5"
@@ -626,42 +658,17 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
             onClick={async () => {
               setGenerating(true);
               try {
-                // Build one PDF per scope (site + common). Common items go into
-                // their own file so the address-specific KPs stay focused.
-                const scopes = scopeTabs
-                  .map(tab => {
-                    const oneTime = oneTimeItems.filter(e => e.siteId === tab.id);
-                    const monthly = monthlyItems.filter(e => e.siteId === tab.id);
-                    if (oneTime.length === 0 && monthly.length === 0) return null;
-                    const baseOT = oneTime.reduce((s, e) => s + e.total, 0);
-                    const baseM = monthly.reduce((s, e) => s + e.total, 0);
-                    // Proportional split of override across sites (only for one-time).
-                    let siteFinalOT: number;
-                    if (sales.cp_price_override && baseOneTime > 0) {
-                      siteFinalOT = Math.round((baseOT / baseOneTime) * sales.cp_price_override);
-                    } else {
-                      siteFinalOT = applyAdjustments(baseOT);
-                    }
-                    const siteFinalM = applyAdjustments(baseM);
-                    return { tab, oneTime, monthly, siteFinalOT, siteFinalM };
-                  })
-                  .filter(Boolean) as Array<{
-                    tab: { id: string; label: string };
-                    oneTime: typeof oneTimeItems;
-                    monthly: typeof monthlyItems;
-                    siteFinalOT: number;
-                    siteFinalM: number;
-                  }>;
-
+                if (selectedEntities.length === 0) { toast.error('Выберите хотя бы одно юр. лицо'); return; }
                 const dateStr = new Date().toISOString().slice(0, 10);
                 const generated: Array<{ blob: Blob; fileName: string }> = [];
-
-                for (const s of scopes) {
-                  const label = s.tab.id === COMMON_SCOPE ? 'Общее' : s.tab.label;
-                  const blob = generateCPPdf(project, s.oneTime, s.monthly, s.siteFinalOT, s.siteFinalM, label);
-                  const safeLabel = label.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 40);
-                  const fileName = `КП_${project.request_number}_${safeLabel}_${dateStr}.pdf`;
+                const nextPricing: Record<string, CPEntityPricing> = { ...baseEntityPricing };
+                for (const entity of selectedEntities) {
+                  const pricing = getEntityPricing(entity);
+                  const blob = generateCPPdf(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
+                  const safeLabel = entity.name.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 40);
+                  const fileName = `КП_${project.request_number}_${safeLabel}_v${pricing.version + 1}_${dateStr}.pdf`;
                   generated.push({ blob, fileName });
+                  nextPricing[entity.id] = { ...pricing, version: pricing.version + 1, files: [fileName], updated_at: new Date().toISOString() };
                 }
 
                 if (generated.length === 0) {
@@ -687,7 +694,6 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                 const nextVersion: CPVersion = {
                   id: `cpv-${Date.now()}`,
                   version: (sales.cp_versions?.length ?? 0) + 1,
-                  kind: cpKind,
                   created_at: new Date().toISOString(),
                   total_one_time: finalOneTime,
                   total_monthly: finalMonthly,
@@ -703,7 +709,10 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                 updateSales({
                   cp_generated: true,
                   cp_status: 'generated',
-                  cp_kind: cpKind,
+                  // Do not carry the removed user-facing КП kind into new snapshots.
+                  cp_kind: undefined,
+                  cp_entity_pricing: nextPricing,
+                  cp_legal_entity_ids: selectedEntityIds,
                   cp_versions: [...(sales.cp_versions ?? []), nextVersion],
                   cp_outcome: sales.cp_outcome && sales.cp_outcome !== 'pending' ? 'pending' : (sales.cp_outcome ?? 'pending'),
                 });

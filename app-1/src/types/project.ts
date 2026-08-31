@@ -13,13 +13,10 @@ export type PaymentType = 'auction' | 'quotation_portal' | 'direct_portal' | 'di
 export type DirectCommercialFormat = 'paper' | 'edo';
 export type AuctionFZ = '44' | '223' | 'other';
 
-/** Вид КП: типовое (по упрощённой модели) или уточнённое (после обследования) */
+/** Legacy type kept only so historic API snapshots remain readable. New КП do not persist it. */
 export type CPKind = 'standard' | 'refined';
-
-export const CP_KIND_LABELS: Record<CPKind, string> = {
-  standard: 'Типовое',
-  refined: 'Уточнённое',
-};
+/** Historic display labels; the constructor no longer exposes or writes this field. */
+export const CP_KIND_LABELS: Record<CPKind, string> = { standard: 'Типовое', refined: 'Уточнённое' };
 
 /** Версия КП — фиксируется при каждой генерации */
 export interface CPVersionItem {
@@ -33,7 +30,7 @@ export interface CPVersionItem {
 export interface CPVersion {
   id: string;
   version: number;
-  kind: CPKind;
+  kind?: CPKind;
   created_at: string;
   author_name?: string;
   total_one_time?: number;
@@ -42,6 +39,19 @@ export interface CPVersion {
   comment?: string;
   /** Снимок состава КП — используется для автозаполнения счёта */
   items?: CPVersionItem[];
+}
+
+/** Pricing snapshot for one directory legal entity. */
+export interface CPEntityPricing {
+  legal_entity_id: string;
+  cost: number;
+  discount_percent?: number;
+  markup_percent?: number;
+  manual_price?: number;
+  final_price: number;
+  version: number;
+  files: string[];
+  updated_at: string;
 }
 
 /** КП партнёра/поставщика, собираемое для расчёта НМЦК */
@@ -221,9 +231,12 @@ export interface SalesStage {
   cp_discount_percent?: number;
   cp_price_override?: number;
   cp_price_increase_percent?: number;
-  /** ── Версионность и виды КП (процессы 1.3-1.5) ── */
+  /** ── Версионность КП (процессы 1.3-1.5) ── */
   cp_kind?: CPKind;
   cp_versions?: CPVersion[];
+  /** Selected directory entities and their per-entity versioned pricing. */
+  cp_legal_entity_ids?: string[];
+  cp_entity_pricing?: Record<string, CPEntityPricing>;
   partner_cps?: PartnerCP[];
   cp_outcome?: CPApprovalOutcome;
   cp_outcome_reason?: string;

@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable, { type CellDef, type RowInput } from 'jspdf-autotable';
 import type { Project } from '@/types/project';
+import type { PdfCompany } from './legal-entities';
 import {
   R3_MARGIN,
   R3_GREY_FILL,
@@ -16,6 +17,7 @@ interface EnrichedItem {
   item: { name: string; unit: string; price: number; note: string };
   isMonthly: boolean;
   total: number;
+  siteId: string;
 }
 
 const NOTES = [
@@ -23,7 +25,7 @@ const NOTES = [
   'Коммерческое предложение является ориентировочным, и может быть уточнено после проведения обследования на Объекте Заказчика.',
   'В соответствие с регламентом ГБУ "Система 112" выезд специалиста для проверки работоспособности системы оповещения населения г. Москвы оплачивает Заказчик сопряжения.',
   'Срок действия коммерческого предложения 1 месяц.',
-  'ООО "Р-3 ГРУП" является плательщиком НДС 5%.',
+  'Сумма и налоговый режим определяются реквизитами выбранного юр. лица.',
 ];
 
 const INTRO =
@@ -70,12 +72,16 @@ export function generateCPPdf(
   finalOneTime: number,
   finalMonthly: number,
   siteLabel?: string,
+  company?: PdfCompany,
 ): Blob {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   registerR3Fonts(doc);
 
   const qd = project.sales.questionnaire_data;
-  const address = siteLabel || qd?.object_address || project.address || 'г. Москва';
+  const sites = project.sites && project.sites.length > 0
+    ? project.sites
+    : [{ id: 'legacy', address: qd?.object_address || project.address || 'г. Москва' }];
+  const addressFor = (siteId: string) => siteLabel || (siteId === '__common__' ? 'Все адреса проекта' : sites.find((site) => site.id === siteId)?.address || 'Адрес не указан');
   const client = qd?.full_name || project.client_name || '';
   const period = project.sales.cp_deadline
     ? new Date(project.sales.cp_deadline).toLocaleDateString('ru-RU')
@@ -84,6 +90,7 @@ export function generateCPPdf(
   let y = drawR3Header(doc, {
     docNumber: String(project.request_number || '').replace(/^\D+/, '') || String(project.request_number || ''),
     intro: INTRO,
+    company,
   });
 
   const body: RowInput[] = [];
@@ -93,7 +100,7 @@ export function generateCPPdf(
     oneTimeItems.forEach((e, i) => {
       body.push([
         { content: String(i + 1), styles: { halign: 'center' } },
-        { content: address, styles: { halign: 'center' } },
+        { content: addressFor(e.siteId), styles: { halign: 'center' } },
         { content: e.item.name, styles: { halign: 'center' } },
         { content: period, styles: { halign: 'center' } },
         { content: `${e.qty}/${e.item.unit}`, styles: { halign: 'center' } },
@@ -108,7 +115,7 @@ export function generateCPPdf(
     monthlyItems.forEach((e, i) => {
       body.push([
         { content: String(i + 1), styles: { halign: 'center' } },
-        { content: address, styles: { halign: 'center' } },
+        { content: addressFor(e.siteId), styles: { halign: 'center' } },
         { content: e.item.name, styles: { halign: 'center' } },
         { content: '1 мес', styles: { halign: 'center' } },
         { content: `${e.qty}/${e.item.unit}`, styles: { halign: 'center' } },

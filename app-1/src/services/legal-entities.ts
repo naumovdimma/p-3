@@ -27,6 +27,8 @@ export interface LegalEntity {
   vat_note?: string;
   note?: string;
   is_default?: boolean;
+  status?: 'draft' | 'published' | 'archived';
+  is_test?: boolean;
 }
 
 /** Форма реквизитов, которую понимают PDF-генераторы. */
