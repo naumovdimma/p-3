@@ -501,6 +501,7 @@ function InstallerAssignmentBlock({ project, onProjectUpdate, needsInstaller }: 
 }) {
   const { role } = useRole();
   const sales = project.sales;
+  const canRequestInstaller = role === 'head_manager' || role === 'object_manager';
   const canAssignInstaller = role === 'director' || role === 'deputy_director' || role === 'tech_director';
 
   const handleUnassign = () => {
@@ -525,14 +526,20 @@ function InstallerAssignmentBlock({ project, onProjectUpdate, needsInstaller }: 
       )}
 
       {!sales.installer_requested ? (
-        <Button variant="outline" size="sm" className="gap-1.5 mt-2" onClick={() => {
-          installerAssignmentApi.request(project.id).then(() => {
-            onProjectUpdate?.({ sales: { ...sales, installer_requested: true } });
-            toast.success('Заявка на монтажника отправлена начальнику. Ему создана задача с выбором сотрудника.');
-          }).catch(() => toast.error('Не удалось отправить заявку на монтажника'));
-        }}>
-          <UserPlus size={14} /> Запросить монтажника
-        </Button>
+        canRequestInstaller ? (
+          <Button variant="outline" size="sm" className="gap-1.5 mt-2" onClick={() => {
+            installerAssignmentApi.request(project.id).then(() => {
+              onProjectUpdate?.({ sales: { ...sales, installer_requested: true } });
+              toast.success('Заявка на монтажника отправлена начальнику. Ему создана задача с выбором сотрудника.');
+            }).catch(() => toast.error('Не удалось отправить заявку на монтажника'));
+          }}>
+            <UserPlus size={14} /> Запросить монтажника
+          </Button>
+        ) : (
+          <p className="typo-descriptor text-muted-foreground mt-2">
+            Назначение монтажника ещё не запрошено. Заявку отправляет главный менеджер или менеджер объекта.
+          </p>
+        )
       ) : !sales.installer_assigned_id ? (
         canAssignInstaller
           ? <InlineInstallerAssignment project={project} onProjectUpdate={onProjectUpdate} />
