@@ -84,6 +84,13 @@ class ProjectController extends BaseApiController
         return ['success' => true] + $result;
     }
 
+    public function actionRequestInstaller(int $id): array
+    {
+        $project = Project::findOne($id);
+        if (!$project) throw new NotFoundHttpException('Project not found');
+        return ['success' => true] + InstallerAssignmentService::request($project);
+    }
+
     /**
      * Server-side write guard: read-only roles must not be able to modify or
      * delete projects even if they bypass the UI.

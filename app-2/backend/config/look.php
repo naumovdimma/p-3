@@ -71,6 +71,7 @@ return [
                 'POST api/questionnaire/upsert' => 'questionnaire/upsert',
                 'POST api/stage-deadline/upsert' => 'stage-deadline/upsert',
                 'POST api/project/<id:\d+>/assign-installer' => 'project/assign-installer',
+                'POST api/project/<id:\d+>/request-installer' => 'project/request-installer',
                 'PUT api/task-status-override/upsert' => 'task-status-override/upsert',
                 'POST api/task-status-override/upsert' => 'task-status-override/upsert',
                 'GET api/task-status-override' => 'task-status-override/index',

@@ -61,7 +61,7 @@ final class AuthorizationService
         if (in_array($action, ['create', 'upsert', 'bulk-upsert'], true)) {
             return 'create';
         }
-        if ($action === 'assign-installer') return 'assign-installer';
+        if (in_array($action, ['assign-installer', 'request-installer'], true)) return $action;
         if (in_array($action, ['update', 'read', 'mark-paid', 'unmark-paid', 'generate-docs', 'save-survey'], true)) {
             return 'update';
         }
@@ -72,7 +72,7 @@ final class AuthorizationService
     private static function rules(): array
     {
         return [
-            'project' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'assign-installer' => ['director', 'deputy_director', 'tech_director'], 'delete' => self::FULL],
+            'project' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'assign-installer' => ['director', 'deputy_director', 'tech_director'], 'request-installer' => self::FULL, 'delete' => self::FULL],
             'lead' => ['read' => self::LEADS, 'create' => self::LEADS, 'update' => self::FULL, 'delete' => self::FULL],
             'task' => ['read' => self::TASKS, 'create' => self::FULL, 'update' => self::TASKS, 'delete' => self::FULL],
             'comment' => ['read' => array_merge(self::PROJECT_READ, self::TASKS, self::LEADS, self::MONTHLY, self::OBJECTS), 'create' => array_merge(self::PROJECT_READ, self::TASKS, self::LEADS, self::MONTHLY, self::OBJECTS), 'update' => self::FULL, 'delete' => self::FULL],

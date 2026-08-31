@@ -526,14 +526,16 @@ function InstallerAssignmentBlock({ project, onProjectUpdate, needsInstaller }: 
 
       {!sales.installer_requested ? (
         <Button variant="outline" size="sm" className="gap-1.5 mt-2" onClick={() => {
-          onProjectUpdate?.({ sales: { ...sales, installer_requested: true } });
-          toast.success('Заявка на монтажника отправлена начальнику. Ему создана задача с выбором сотрудника.');
+          installerAssignmentApi.request(project.id).then(() => {
+            onProjectUpdate?.({ sales: { ...sales, installer_requested: true } });
+            toast.success('Заявка на монтажника отправлена начальнику. Ему создана задача с выбором сотрудника.');
+          }).catch(() => toast.error('Не удалось отправить заявку на монтажника'));
         }}>
           <UserPlus size={14} /> Запросить монтажника
         </Button>
       ) : !sales.installer_assigned_id ? (
-        canAssignInstaller && role === 'tech_director'
-          ? <InlineInstallerAssignment project={project} />
+        canAssignInstaller
+          ? <InlineInstallerAssignment project={project} onProjectUpdate={onProjectUpdate} />
           : <div className="p-3 rounded-lg border border-status-warning/30 bg-status-warning/5">
               <p className="typo-descriptor text-status-warning font-medium">Ожидание назначения от начальника монтажников</p>
               <p className="typo-descriptor text-muted-foreground mt-1">Задача отправлена начальнику монтажников. Назначение появится здесь автоматически.</p>
@@ -596,7 +598,10 @@ function InstallerAssignmentBlock({ project, onProjectUpdate, needsInstaller }: 
   );
 }
 
-function InlineInstallerAssignment({ project }: { project: Project }) {
+function InlineInstallerAssignment({ project, onProjectUpdate }: {
+  project: Project;
+  onProjectUpdate?: (updates: Partial<Project>) => void;
+}) {
   const [installers, setInstallers] = useState<Employee[]>([]);
   const [selected, setSelected] = useState('');
   const [loading, setLoading] = useState(true);
@@ -612,9 +617,18 @@ function InlineInstallerAssignment({ project }: { project: Project }) {
     if (!selected) return;
     setSaving(true);
     try {
-      await installerAssignmentApi.assign(project.id, selected);
+      const result = await installerAssignmentApi.assign(project.id, selected);
+      const installer = installers.find(candidate => candidate.id === selected);
+      onProjectUpdate?.({
+        sales: {
+          ...project.sales,
+          installer_requested: true,
+          installer_assigned_id: selected,
+          installer_assigned_name: result?.employee_name || installer?.name,
+          installer_crew_document_ready: true,
+        },
+      });
       toast.success('Монтажник назначен');
-      window.location.reload();
     } catch (error) {
       console.error('[InlineInstallerAssignment] save failed', error);
       toast.error('Не удалось сохранить назначение');
@@ -624,16 +638,18 @@ function InlineInstallerAssignment({ project }: { project: Project }) {
   };
 
   return (
-    <div className="p-3 rounded-lg border border-primary/30 bg-primary/5 space-y-2">
+    <div className="!pointer-events-auto p-3 rounded-lg border border-primary/30 bg-primary/5 space-y-2">
       <p className="typo-descriptor font-medium">Назначить монтажника</p>
       <p className="typo-descriptor text-muted-foreground">Выберите сотрудника монтажной бригады.</p>
       <Select value={selected} onValueChange={setSelected} disabled={loading || saving}>
-        <SelectTrigger><SelectValue placeholder={loading ? 'Загрузка...' : 'Выберите монтажника'} /></SelectTrigger>
+        <SelectTrigger className="!flex" aria-label="Выберите монтажника">
+          <SelectValue placeholder={loading ? 'Загрузка...' : 'Выберите монтажника'} />
+        </SelectTrigger>
         <SelectContent>
           {installers.map((installer) => <SelectItem key={installer.id} value={installer.id}>{installer.name}</SelectItem>)}
         </SelectContent>
       </Select>
-      <Button size="sm" className="gap-1.5" disabled={!selected || saving} onClick={save}>
+      <Button size="sm" className="!inline-flex gap-1.5" disabled={!selected || saving} onClick={save}>
         <Check size={14} /> {saving ? 'Сохранение...' : 'Подтвердить назначение'}
       </Button>
     </div>

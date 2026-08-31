@@ -311,7 +311,7 @@ function buildBuiltinStageTasks(project: Project): ProjectTask[] {
 
   if (project.column === 'mounting') {
     tasks.push({
-      ...base, id: 'at5-install', title: 'Провести монтаж', assignee_role: 'Инженер',
+      ...base, id: 'at5-install', title: 'Провести монтаж', assignee_role: 'Монтажная бригада',
       status: project.implementation.installation_photos.length > 0 ? 'done' : 'todo', blocking: false, stage: 'mounting', completion_type: 'manual',
       scheduledDate: project.implementation.installation_date || undefined,
       subtasks: [

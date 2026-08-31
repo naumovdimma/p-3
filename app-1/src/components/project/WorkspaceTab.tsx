@@ -334,7 +334,11 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
       )}
 
       <div className={readOnly ? '[&_button]:hidden [&_input]:hidden [&_textarea]:hidden pointer-events-none' : ''}>
-        <StageContent project={project} onProjectUpdate={readOnly ? undefined : onProjectUpdate} onQuizOpenChange={readOnly ? undefined : onQuizOpenChange} />
+        <StageContent
+          project={project}
+          onProjectUpdate={readOnly && role !== 'tech_director' ? undefined : onProjectUpdate}
+          onQuizOpenChange={readOnly ? undefined : onQuizOpenChange}
+        />
       </div>
 
       {isManagement && !readOnly && (

@@ -65,7 +65,7 @@ class Task extends ActiveRecord
 
     public function beforeSave($insert): bool
     {
-        if (InstallerAssignmentService::isInstallationTask($this) && !$this->assignee_employee_id) {
+        if (InstallerAssignmentService::isInstallationTask($this)) {
             $assignee = ProjectAssignee::findOne(['project_id' => $this->project_id, 'role_slot' => 'installation_team']);
             if ($assignee) $this->assignee_employee_id = $assignee->employee_id;
         }
@@ -85,14 +85,21 @@ class Task extends ActiveRecord
         }
         // Notify all employees whose primary_role matches the task's assignee_role
         try {
-            $employees = Employee::find()
-                ->where(['primary_role' => $this->assignee_role])
-                ->andWhere(['not', ['user_id' => null]])
-                ->all();
             $project = Project::findOne($this->project_id);
             $projectName = $project && trim((string) $project->title) !== ''
                 ? $project->title
                 : ('Проект #' . $this->project_id);
+            if ($this->assignee_employee_id) {
+                $employee = Employee::findOne((int) $this->assignee_employee_id);
+                if ($employee?->user_id) Notification::pushOnce((int) $employee->user_id, 'task_assigned', "Новая задача: {$this->title}", [
+                    'body' => $projectName, 'link' => "/tasks?task={$this->id}",
+                    'entity_type' => 'task', 'entity_id' => (int) $this->id,
+                ]);
+            }
+            $employees = Employee::find()
+                ->where(['primary_role' => $this->assignee_role])
+                ->andWhere(['not', ['user_id' => null]])
+                ->all();
             foreach ($employees as $emp) {
                 Notification::push(
                     (int) $emp->user_id,

@@ -32,6 +32,7 @@ import { QuestionnairePanel } from './QuestionnairePanel';
 
 import { toast } from 'sonner';
 import type { QuestionnaireData } from '@/types/project';
+import { useRole } from '@/contexts/RoleContext';
 
 interface ProjectSheetProps {
   project: Project | null;
@@ -97,7 +98,10 @@ export function ProjectSheet({ project, open, onOpenChange, onProjectUpdate, onM
   const mode: ProjectAccessMode = accessMode ?? (readOnly ? 'view' : 'full');
   const canEdit = mode === 'full';
   const canContribute = mode !== 'view';
-  const safeUpdate = canEdit ? onProjectUpdate : undefined;
+  const { role } = useRole();
+  // Tech directors remain contribute-mode for the project card, but their
+  // installer assignment control is an intentional write capability.
+  const safeUpdate = canEdit || role === 'tech_director' ? onProjectUpdate : undefined;
   const commentsRef = useRef<ProjectCommentsHandle>(null);
   const [quizOpen, setQuizOpen] = useState(false);
 
