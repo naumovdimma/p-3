@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Project, LeadChannel, PartnerCP, CPApprovalOutcome, CPOutcomeHistoryEntry, CP_KIND_LABELS, CP_OUTCOME_LABELS } from '@/types/project';
+import { useEffect, useState } from 'react';
+import { Project, LeadChannel, CPApprovalOutcome, CPOutcomeHistoryEntry, CP_KIND_LABELS, CP_OUTCOME_LABELS } from '@/types/project';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -8,12 +8,12 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import {
   User, Hash, Mail, Phone, MessageCircle, Send, Globe, Copy, Clock, MapPin,
-  Pencil, Check, FileText, Calculator, History, Users, Plus, Trash2, FileCheck, Paperclip, Receipt,
+  Pencil, Check, FileText, Calculator, History, Users, FileCheck, Paperclip, Receipt,
 } from 'lucide-react';
 import { CPConstructorModal } from './CPConstructorModal';
 import { InvoiceModal, type InvoicePrefill } from '@/components/documents/InvoiceModal';
 import { useProjectFiles } from '@/hooks/useProjectFiles';
-import { filesApi } from '@/services/api';
+import { legalEntitiesApi, subscribeLegalEntities, type LegalEntity } from '@/services/legal-entities';
 
 
 const FILE_BASE_URL = (import.meta.env.VITE_API_URL || 'https://backend-lly-crm.ruyou.ru/api').replace(/\/api$/, '');
@@ -231,137 +231,51 @@ function CPVersionsCard({ project, onProjectUpdate }: Props) {
   );
 }
 
-/** Мини-реестр КП партнёров для расчёта НМЦК (2-4 шт.) */
-function PartnerCPsCard({ project, onProjectUpdate }: Props) {
-  const sales = project.sales;
-  const list = sales.partner_cps ?? [];
-  const [name, setName] = useState('');
-  const [amount, setAmount] = useState('');
-  const [file, setFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const { refresh: refreshFiles } = useProjectFiles(String(project.id));
-
-  const update = (next: PartnerCP[]) => onProjectUpdate?.({ sales: { ...sales, partner_cps: next } });
-
-  const add = async () => {
-    if (!name.trim()) { toast.error('Укажите партнёра'); return; }
-    let file_name: string | undefined;
-    let file_path: string | undefined;
-    let file_id: string | undefined;
-
-    if (file) {
-      setUploading(true);
-      try {
-        const uploaded = await filesApi.upload(String(project.id), file, 'partner_cp');
-        file_name = uploaded.name;
-        file_path = uploaded.url;
-        file_id = uploaded.id;
-        refreshFiles();
-        window.dispatchEvent(new CustomEvent('project-files-changed', { detail: { projectId: project.id } }));
-      } catch {
-        toast.error('Не удалось загрузить файл КП партнёра');
-        setUploading(false);
-        return;
-      }
-      setUploading(false);
-    }
-
-    update([...list, {
-      id: `pcp-${Date.now()}`,
-      partner_name: name.trim(),
-      amount: amount ? Number(amount) : undefined,
-      received_at: new Date().toISOString(),
-      file_name,
-      file_path,
-      file_id,
-    }]);
-    setName('');
-    setAmount('');
-    setFile(null);
-    if (fileInputRef.current) fileInputRef.current.value = '';
-    toast.success('КП партнёра добавлено');
-  };
-
-  const remove = (p: PartnerCP) => {
-    if (p.file_id) filesApi.delete(p.file_id).catch(() => {});
-    update(list.filter(x => x.id !== p.id));
-  };
-
-  const avg = list.filter(p => typeof p.amount === 'number').reduce((s, p) => s + (p.amount || 0), 0)
-    / Math.max(1, list.filter(p => typeof p.amount === 'number').length);
+/** Read-only register of generated CPs issued by non-primary legal entities. */
+function PartnerCPsCard({ project }: Props) {
+  const [entities, setEntities] = useState<LegalEntity[]>(() => legalEntitiesApi.list());
+  const { files } = useProjectFiles(String(project.id));
+  useEffect(() => subscribeLegalEntities(() => setEntities(legalEntitiesApi.list())), []);
+  const primary = entities.find((entity) => entity.is_default) ?? legalEntitiesApi.default();
+  const generated = Object.values(project.sales.cp_entity_pricing ?? {})
+    .filter((entry) => entry.legal_entity_id !== primary.id && entry.files.length > 0)
+    .map((entry) => ({ entry, entity: entities.find((candidate) => candidate.id === entry.legal_entity_id) }))
+    .filter((row): row is { entry: NonNullable<typeof row.entry>; entity: LegalEntity } => Boolean(row.entity));
 
   return (
     <SectionCard
-      title="КП партнёров (НМЦК)"
+      title="КП ПАРТНЁРОВ (НМЦК)"
       icon={<Users size={14} className="text-primary" />}
-      actions={<Badge variant="outline" className="typo-descriptor">{list.length} из 2–4</Badge>}
+      actions={<Badge variant="outline" className="typo-descriptor">{generated.length}</Badge>}
     >
       <div className="space-y-2">
-        {list.map((p) => (
-          <div key={p.id} className="flex items-center gap-3 p-2.5 rounded-lg border border-border bg-background">
+        {generated.map(({ entry, entity }) => (
+          <div key={entry.legal_entity_id} className="flex items-center gap-3 p-2.5 rounded-lg border border-border bg-background">
             <div className="flex-1 min-w-0">
-              <p className="typo-text text-foreground truncate">{p.partner_name}</p>
+              <p className="typo-text text-foreground truncate">{entity.name} · v{entry.version}</p>
               <p className="typo-descriptor text-muted-foreground">
-                {typeof p.amount === 'number' ? `${p.amount.toLocaleString('ru-RU')} ₽` : 'Сумма не указана'}
-                {p.received_at && ` · ${new Date(p.received_at).toLocaleDateString('ru-RU')}`}
+                {entry.final_price.toLocaleString('ru-RU')} ₽ · {entry.updated_at ? new Date(entry.updated_at).toLocaleDateString('ru-RU') : 'Дата не указана'} · {entity.status === 'draft' ? 'черновик' : entity.status === 'archived' ? 'архив' : 'опубликовано'}
               </p>
-              {p.file_name && (
-                p.file_path ? (
+              {entry.files.map((fileName) => (
+                fileName ? (
                   <a
-                    href={`${FILE_BASE_URL}${p.file_path.startsWith('/') ? '' : '/'}${p.file_path}`}
+                    key={fileName}
+                    href={(() => {
+                      const file = files.find((candidate) => candidate.original_name === fileName);
+                      return file ? `${FILE_BASE_URL}${file.path.startsWith('/') ? '' : '/'}${file.path}` : '#';
+                    })()}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 typo-descriptor text-primary hover:underline mt-0.5"
                   >
-                    <Paperclip size={11} /> {p.file_name}
+                    <FileText size={11} /> {fileName}
                   </a>
-                ) : (
-                  <span className="inline-flex items-center gap-1 typo-descriptor text-muted-foreground mt-0.5">
-                    <Paperclip size={11} /> {p.file_name}
-                  </span>
-                )
-              )}
+                ) : null
+              ))}
             </div>
-            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => remove(p)}>
-              <Trash2 size={14} className="text-muted-foreground" />
-            </Button>
           </div>
         ))}
-
-        <div className="flex items-center gap-2">
-          <Input className="h-9 text-sm flex-1" placeholder="Партнёр" value={name} onChange={(e) => setName(e.target.value)} />
-          <Input className="h-9 text-sm w-32" type="number" placeholder="Сумма ₽" value={amount} onChange={(e) => setAmount(e.target.value)} />
-          <Button variant="outline" size="icon" className="h-9 w-9 shrink-0" disabled={uploading} onClick={add}><Plus size={14} /></Button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            className="hidden"
-            accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-          <Button variant="outline" className="h-9 gap-2 flex-1 justify-start" onClick={() => fileInputRef.current?.click()}>
-            <Paperclip size={14} />
-            <span className="truncate typo-text">{file ? file.name : 'Прикрепить файл КП партнёра'}</span>
-          </Button>
-          {file && (
-            <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => {
-              setFile(null);
-              if (fileInputRef.current) fileInputRef.current.value = '';
-            }}>
-              <Trash2 size={14} className="text-muted-foreground" />
-            </Button>
-          )}
-        </div>
-
-        {list.length >= 2 && Number.isFinite(avg) && avg > 0 && (
-          <p className="typo-descriptor text-muted-foreground">
-            Средняя цена по партнёрским КП: <span className="text-foreground font-medium">{Math.round(avg).toLocaleString('ru-RU')} ₽</span>
-          </p>
-        )}
+        {generated.length === 0 && <p className="typo-descriptor text-muted-foreground">КП от других юр. лиц ещё не сформированы.</p>}
       </div>
     </SectionCard>
   );
