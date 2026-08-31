@@ -50,6 +50,8 @@ export function KanbanBoard() {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const [projects, setProjects] = useState<Project[]>([]);
+  const [projectsError, setProjectsError] = useState<string | null>(null);
+  const [projectsLoading, setProjectsLoading] = useState(true);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -63,8 +65,15 @@ export function KanbanBoard() {
 
 
   useEffect(() => {
-    projectsApi.getAll().then(setProjects);
-    employeesApi.getAll().then(setEmployees);
+    setProjectsLoading(true);
+    setProjectsError(null);
+    projectsApi.getAll()
+      .then(setProjects)
+      .catch((error: unknown) => {
+        setProjectsError(error instanceof Error ? error.message : 'Не удалось загрузить проекты.');
+      })
+      .finally(() => setProjectsLoading(false));
+    employeesApi.getAll().then(setEmployees).catch(() => {});
   }, []);
 
   // Для агента: подгрузить его лиды и собрать project_ids
@@ -189,6 +198,20 @@ export function KanbanBoard() {
         )}
       </KanbanToolbar>
 
+      {projectsError && (
+        <div role="alert" className="mx-4 md:mx-6 mb-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-3 typo-descriptor text-destructive">
+          <p className="font-medium">Не удалось загрузить проекты</p>
+          <p className="mt-1">{projectsError}</p>
+          <button
+            type="button"
+            className="mt-2 underline underline-offset-2"
+            onClick={() => window.location.reload()}
+          >
+            Повторить
+          </button>
+        </div>
+      )}
+
       {isAgent ? (
         <div className="mx-4 md:mx-6 mb-2 flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/40 border border-border/60 typo-descriptor text-muted-foreground">
           <Eye size={14} className="shrink-0" />
@@ -205,7 +228,7 @@ export function KanbanBoard() {
       )}
 
       <div className="flex gap-3 px-3 md:px-4 pb-4 overflow-x-auto flex-1 min-h-0 overflow-y-hidden scrollbar-thin">
-        {columns.map(col => (
+        {!projectsError && !projectsLoading && columns.map(col => (
           <KanbanColumnComponent
             key={col}
             column={col}

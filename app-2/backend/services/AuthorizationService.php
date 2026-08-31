@@ -36,7 +36,21 @@ final class AuthorizationService
     public static function role(User $user): ?string
     {
         $employee = Employee::findOne(['user_id' => $user->id]);
-        return $employee?->primary_role;
+        if ($employee?->primary_role && in_array($employee->primary_role, self::ALL, true)) {
+            return $employee->primary_role;
+        }
+
+        // Some authentication providers expose the canonical application role on
+        // the user record. Use it only when the attribute exists and is known;
+        // never let an arbitrary user value bypass the role matrix.
+        if ($user->hasAttribute('role')) {
+            $userRole = $user->getAttribute('role');
+            if (is_string($userRole) && in_array($userRole, self::ALL, true)) {
+                return $userRole;
+            }
+        }
+
+        return null;
     }
 
     public static function require(string $controller, string $action, ?User $user = null): User

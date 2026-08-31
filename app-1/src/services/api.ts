@@ -257,15 +257,11 @@ const EXPAND = 'stageData,assignees,questionnaire,stageDeadlines';
 
 export const projectsApi = {
   async getAll(): Promise<Project[]> {
-    if (await isBackendAvailable()) {
-      try {
-        const data = await http.get<any[]>('/project', { expand: EXPAND });
-        return data.map(backendToProject);
-      } catch (e) {
-        console.warn('[projectsApi.getAll] Backend error', e);
-      }
+    if (!(await isBackendAvailable())) {
+      throw new Error('Сервис проектов недоступен. Проверьте подключение и повторите попытку.');
     }
-    return [];
+    const data = await http.get<any[]>('/project', { expand: EXPAND });
+    return data.map(backendToProject);
   },
 
   async getById(id: string): Promise<Project | undefined> {
