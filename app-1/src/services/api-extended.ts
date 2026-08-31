@@ -80,6 +80,12 @@ export const tasksApi = {
   },
 };
 
+export const installerAssignmentApi = {
+  async assign(projectId: string, employeeId: string): Promise<any> {
+    return http.post(`/project/${projectId}/assign-installer`, { employee_id: Number(employeeId) });
+  },
+};
+
 // =====================================================
 // Comments API
 // =====================================================

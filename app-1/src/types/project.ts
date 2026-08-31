@@ -683,6 +683,7 @@ export interface ProjectAssignees {
   designer?: Employee;
   supply?: Employee;
   accountant?: Employee;
+  installation_team?: Employee;
 }
 
 export type StageDeadlines = Partial<Record<KanbanColumn, string>>;

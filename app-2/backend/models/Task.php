@@ -4,6 +4,9 @@ namespace backend\models;
 
 use yii\db\ActiveRecord;
 use yii\db\ActiveQuery;
+use backend\services\InstallerAssignmentService;
+use backend\models\Employee;
+use backend\models\ProjectAssignee;
 
 class Task extends ActiveRecord
 {
@@ -17,6 +20,7 @@ class Task extends ActiveRecord
         return [
             [['project_id', 'title', 'assignee_role', 'stage'], 'required'],
             [['project_id', 'parent_id'], 'integer'],
+            ['assignee_employee_id', 'integer'],
             ['title', 'string', 'max' => 500],
             ['description', 'string'],
             ['assignee_role', 'string', 'max' => 50],
@@ -54,9 +58,23 @@ class Task extends ActiveRecord
         return $this->hasMany(File::class, ['task_id' => 'id']);
     }
 
+    public function getAssigneeEmployee(): ActiveQuery
+    {
+        return $this->hasOne(Employee::class, ['id' => 'assignee_employee_id']);
+    }
+
+    public function beforeSave($insert): bool
+    {
+        if (InstallerAssignmentService::isInstallationTask($this) && !$this->assignee_employee_id) {
+            $assignee = ProjectAssignee::findOne(['project_id' => $this->project_id, 'role_slot' => 'installation_team']);
+            if ($assignee) $this->assignee_employee_id = $assignee->employee_id;
+        }
+        return parent::beforeSave($insert);
+    }
+
     public function extraFields(): array
     {
-        return ['subtasks', 'project', 'comments', 'files'];
+        return ['subtasks', 'project', 'comments', 'files', 'assigneeEmployee'];
     }
 
     public function afterSave($insert, $changedAttributes)

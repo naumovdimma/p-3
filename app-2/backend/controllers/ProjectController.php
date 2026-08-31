@@ -6,6 +6,7 @@ use backend\models\Lead;
 use backend\models\Project;
 use backend\models\ProjectTimeline;
 use backend\services\AuthorizationService;
+use backend\services\InstallerAssignmentService;
 use Yii;
 use yii\web\BadRequestHttpException;
 use yii\web\NotFoundHttpException;
@@ -73,6 +74,14 @@ class ProjectController extends BaseApiController
         }
 
         return $project;
+    }
+
+    public function actionAssignInstaller(int $id): array
+    {
+        $project = Project::findOne($id);
+        if (!$project) throw new NotFoundHttpException('Project not found');
+        $result = InstallerAssignmentService::assign($project, (int) Yii::$app->request->post('employee_id'));
+        return ['success' => true] + $result;
     }
 
     /**

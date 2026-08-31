@@ -70,6 +70,7 @@ return [
                 'POST api/project-stage-data/bulk-upsert' => 'project-stage-data/bulk-upsert',
                 'POST api/questionnaire/upsert' => 'questionnaire/upsert',
                 'POST api/stage-deadline/upsert' => 'stage-deadline/upsert',
+                'POST api/project/<id:\d+>/assign-installer' => 'project/assign-installer',
                 'PUT api/task-status-override/upsert' => 'task-status-override/upsert',
                 'POST api/task-status-override/upsert' => 'task-status-override/upsert',
                 'GET api/task-status-override' => 'task-status-override/index',

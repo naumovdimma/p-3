@@ -51,7 +51,7 @@ export const BUILTIN_PROJECT_TASKS: BuiltinTaskDef[] = [
   { builtin_id: 'at5d', stage: 'installation', title: "Зарезервировать материалы", assignee_role: "Инженер", completion_type: 'auto', blocking: false, priority: 'medium', sort_order: 30 },
   { builtin_id: 'at5e', stage: 'installation', title: "Подготовить документы для подачи заявок", assignee_role: "Менеджер", completion_type: 'auto', blocking: false, priority: 'medium', sort_order: 31 },
   { builtin_id: 'at5f', stage: 'installation', title: "Загрузить документы производства", assignee_role: "Менеджер", completion_type: 'auto', blocking: false, priority: 'medium', sort_order: 32 },
-  { builtin_id: 'at5-install', stage: 'mounting', title: "Провести монтаж", assignee_role: "Инженер", completion_type: 'manual', blocking: false, priority: 'medium', sort_order: 33 },
+  { builtin_id: 'at5-install', stage: 'mounting', title: "Провести монтаж", assignee_role: "Монтажная бригада", completion_type: 'manual', blocking: false, priority: 'medium', sort_order: 33 },
   { builtin_id: 'at6a', stage: 'commissioning', title: "Подать заявку на организацию каналов", assignee_role: "Менеджер", completion_type: 'auto', blocking: false, priority: 'medium', sort_order: 34 },
   { builtin_id: 'at6b', stage: 'commissioning', title: "Подать заявку на отключение каналов", assignee_role: "Менеджер", completion_type: 'auto', blocking: false, priority: 'medium', sort_order: 35 },
   { builtin_id: 'at6c', stage: 'commissioning', title: "Подать заявку на ТУ", assignee_role: "Менеджер", completion_type: 'auto', blocking: false, priority: 'medium', sort_order: 36 },

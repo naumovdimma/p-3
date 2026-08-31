@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, useSearchParams } from '@/lib/router-compat';
-import { TASK_ROLE_TO_ASSIGNEE } from '@/services/operational-analytics';
+import { TASK_ROLE_TO_ASSIGNEE, isInstallationTask } from '@/services/operational-analytics';
 import { projectsApi, filesApi, employeesApi } from '@/services/api';
-import { commentsApi, tasksApi } from '@/services/api-extended';
+import { commentsApi, tasksApi, installerAssignmentApi } from '@/services/api-extended';
+import { getStoredUser } from '@/services/auth';
 import { useRole, UserRole, ROLE_LABELS } from '@/contexts/RoleContext';
 import { Project, QuestionnaireData, ProjectWorkType, Employee } from '@/types/project';
 import { generateAllProjectTasks, ProjectTask, ProjectSubTask, TaskStatus, TaskPriority, TaskAttachment, TASK_STATUS_LABEL } from '@/types/project-tasks';
@@ -92,6 +93,7 @@ const ROLE_TASK_FILTER: Partial<Record<UserRole, string[]>> = {
   head_manager: ['Гл. менеджер', 'Менеджер'],
   object_manager: ['Менеджер', 'Менеджер объекта'],
   tech_director: ['Инженер', 'Тех. директор', 'Нач. монтажа'],
+  installation_team: ['Монтажная бригада', 'Инженер'],
   // director & deputy_director see all tasks (no filter)
 };
 
@@ -526,7 +528,10 @@ function InstallerPickerBlock({ project, onAssigned }: { project: Project; onAss
   useEffect(() => {
     if (!canAssign) return;
     setLoading(true);
-    employeesApi.getByRole('engineer').then(setInstallers).finally(() => setLoading(false));
+    employeesApi.getByRole('installation_team').then(async (team) => {
+      if (team.length > 0) return team;
+      return employeesApi.getByRole('engineer');
+    }).then(setInstallers).finally(() => setLoading(false));
   }, [canAssign]);
 
   if (!canAssign) {
@@ -557,14 +562,7 @@ function InstallerPickerBlock({ project, onAssigned }: { project: Project; onAss
     if (!emp) return;
     setSaving(true);
     try {
-      await projectsApi.update(project.id, {
-        sales: {
-          ...project.sales,
-          installer_assigned_id: emp.id,
-          installer_assigned_name: emp.name,
-          installer_crew_document_ready: true,
-        },
-      });
+      await installerAssignmentApi.assign(project.id, emp.id);
       toast.success(`Монтажник ${emp.name} назначен`);
       onAssigned();
     } catch (e) {
@@ -582,7 +580,7 @@ function InstallerPickerBlock({ project, onAssigned }: { project: Project; onAss
         <h4 className="text-sm font-medium text-foreground">Выберите монтажника</h4>
       </div>
       <p className="text-xs text-muted-foreground">
-        Менеджер запросил монтажника для обследования объекта. Назначьте ответственного из списка инженеров.
+        Менеджер запросил монтажника. Выберите сотрудника монтажной бригады и подтвердите назначение.
       </p>
       <Select onValueChange={handleAssign} disabled={saving || loading}>
         <SelectTrigger className="w-full">
@@ -1865,13 +1863,17 @@ export default function EngineerBoard() {
       const projectById = new Map(loadedProjects.map((p: Project) => [String(p.id), p]));
       const monthlyByTaskProject = new Map(monthlyProjects.map(m => [`monthly:${m.id}`, m]));
       const resolveAssigneeName = (t: ProjectTask): string => {
-        const slot = TASK_ROLE_TO_ASSIGNEE[t.assignee_role];
+        const slot = isInstallationTask(t) ? 'installation_team' : TASK_ROLE_TO_ASSIGNEE[t.assignee_role];
         const emp = slot ? projectById.get(String(t.project_id))?.assignees?.[slot] : undefined;
         const mp = monthlyByTaskProject.get(String(t.project_id));
         return emp?.name || (slot === 'engineer' ? mp?.engineer_name : undefined) || 'Не назначен';
       };
 
-      setAllTasks(combined.map(t => ({
+      const currentEmployeeName = getStoredUser()?.name;
+      const assignedTasks = role === 'installation_team' && currentEmployeeName
+        ? combined.filter(t => resolveAssigneeName(t) === currentEmployeeName)
+        : combined;
+      setAllTasks(assignedTasks.map(t => ({
         task: t,
         boardStatus: toBoardStatus(t.status),
         assigneeName: resolveAssigneeName(t),

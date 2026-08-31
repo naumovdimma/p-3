@@ -17,6 +17,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useRole } from '@/contexts/RoleContext';
 import { employeesApi } from '@/services/api';
+import { installerAssignmentApi } from '@/services/api-extended';
 import { downloadCrewListPdf } from '@/services/crew-list-pdf-generator';
 import { FileAttachmentRow } from './FileAttachmentRow';
 
@@ -531,16 +532,12 @@ function InstallerAssignmentBlock({ project, onProjectUpdate, needsInstaller }: 
           <UserPlus size={14} /> Запросить монтажника
         </Button>
       ) : !sales.installer_assigned_id ? (
-        <div className="p-3 rounded-lg border border-status-warning/30 bg-status-warning/5">
-          <p className="typo-descriptor text-status-warning font-medium">
-            Ожидание назначения от начальника монтажников
-          </p>
-          <p className="typo-descriptor text-muted-foreground mt-1">
-            {canAssignInstaller
-              ? 'Перейдите в свою задачу «Назначение монтажника техдиром», чтобы выбрать ответственного.'
-              : 'Задача отправлена техническому директору. Назначение появится здесь автоматически.'}
-          </p>
-        </div>
+        canAssignInstaller && role === 'tech_director'
+          ? <InlineInstallerAssignment project={project} />
+          : <div className="p-3 rounded-lg border border-status-warning/30 bg-status-warning/5">
+              <p className="typo-descriptor text-status-warning font-medium">Ожидание назначения от начальника монтажников</p>
+              <p className="typo-descriptor text-muted-foreground mt-1">Задача отправлена начальнику монтажников. Назначение появится здесь автоматически.</p>
+            </div>
       ) : (
         <div className="space-y-3">
           <div className="flex items-center gap-3 p-3 rounded-lg border border-border bg-background">
@@ -596,5 +593,49 @@ function InstallerAssignmentBlock({ project, onProjectUpdate, needsInstaller }: 
         </div>
       )}
     </SectionCard>
+  );
+}
+
+function InlineInstallerAssignment({ project }: { project: Project }) {
+  const [installers, setInstallers] = useState<Employee[]>([]);
+  const [selected, setSelected] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    employeesApi.getByRole('installation_team').then(async (team) =>
+      team.length > 0 ? team : employeesApi.getByRole('engineer')
+    ).then(setInstallers).finally(() => setLoading(false));
+  }, []);
+
+  const save = async () => {
+    if (!selected) return;
+    setSaving(true);
+    try {
+      await installerAssignmentApi.assign(project.id, selected);
+      toast.success('Монтажник назначен');
+      window.location.reload();
+    } catch (error) {
+      console.error('[InlineInstallerAssignment] save failed', error);
+      toast.error('Не удалось сохранить назначение');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="p-3 rounded-lg border border-primary/30 bg-primary/5 space-y-2">
+      <p className="typo-descriptor font-medium">Назначить монтажника</p>
+      <p className="typo-descriptor text-muted-foreground">Выберите сотрудника монтажной бригады.</p>
+      <Select value={selected} onValueChange={setSelected} disabled={loading || saving}>
+        <SelectTrigger><SelectValue placeholder={loading ? 'Загрузка...' : 'Выберите монтажника'} /></SelectTrigger>
+        <SelectContent>
+          {installers.map((installer) => <SelectItem key={installer.id} value={installer.id}>{installer.name}</SelectItem>)}
+        </SelectContent>
+      </Select>
+      <Button size="sm" className="gap-1.5" disabled={!selected || saving} onClick={save}>
+        <Check size={14} /> {saving ? 'Сохранение...' : 'Подтвердить назначение'}
+      </Button>
+    </div>
   );
 }

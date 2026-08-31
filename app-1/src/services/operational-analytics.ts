@@ -230,7 +230,16 @@ export const TASK_ROLE_TO_ASSIGNEE: Record<string, keyof ProjectAssignees> = {
   'Бухгалтер': 'accountant',
   'Помощник бухгалтера': 'accountant',
   'Главный бухгалтер': 'accountant',
+  'Монтажная бригада': 'installation_team',
 };
+
+export const INSTALLATION_TASK_STAGES: KanbanColumn[] = [
+  'mounting', 'installation', 'commissioning', 'handover_112',
+];
+
+export function isInstallationTask(task: Pick<ProjectTask, 'stage'>): boolean {
+  return INSTALLATION_TASK_STAGES.includes(task.stage);
+}
 
 /**
  * Загрузка команды считается по открытым задачам (todo + in_progress) всех
