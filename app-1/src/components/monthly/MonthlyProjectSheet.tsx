@@ -1262,7 +1262,11 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
             project.id,
             null,
             'contract',
-            new File([blob], fileName, { type: 'application/pdf' }),
+            new File([blob], fileName, {
+              type: fileName.toLowerCase().endsWith('.docx')
+                ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                : 'application/pdf',
+            }),
           );
         }}
       />

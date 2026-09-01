@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { FileText, Plus, Trash2, FileDown, User, Loader2, ListChecks, Pencil, RotateCcw, Database } from 'lucide-react';
+import { FileText, Plus, Trash2, User, Loader2, ListChecks, Pencil, RotateCcw, Database } from 'lucide-react';
 import { toast } from 'sonner';
 import { filesApi } from '@/services/api';
 import { R3_BANK_DEFAULTS, type BankDetails } from '@/services/invoice-pdf-generator';
@@ -27,7 +27,7 @@ import { ContractEditor } from './ContractEditor';
 import { ContractRequisitesSection } from './ContractRequisitesSection';
 import { ContractObjectsFields } from './ContractObjectsFields';
 import { editorTextFor, highlightedEditorHtml, sectionsFromEditorText, updateDynamicValues } from './contract-editor-content';
-import { downloadBlob, generateContractDocx } from '@/services/docx-generators';
+import { generateContractDocx } from '@/services/docx-generators';
 const BANK_STORAGE_KEY = 'r3-invoice-bank-details';
 function loadBank(): BankDetails {
   try {
@@ -236,7 +236,7 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
     toast.success('Данные CRM подставлены в договор');
   };
 
-  const generate = async (format: 'pdf' | 'docx') => {
+  const generate = async () => {
     if (!customer.name.trim()) {
       toast.error('Укажите заказчика');
       return;
@@ -251,24 +251,28 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
       const pdfData = { ...data, sections: sectionsFromEditorText(editorText, sections) };
       const pdfBlob = generateContractPdf(pdfData);
       const pdfName = makeContractFileName(pdfData);
-      const blob = format === 'pdf' ? pdfBlob : await generateContractDocx(pdfData, pdfData.sections);
-      const fileName = format === 'pdf' ? pdfName : pdfName.replace(/\.pdf$/i, '.docx');
-      downloadBlob(blob, fileName);
+      const docxBlob = await generateContractDocx(pdfData, pdfData.sections);
+      const files = [
+        { blob: pdfBlob, fileName: pdfName, mimeType: 'application/pdf' },
+        { blob: docxBlob, fileName: pdfName.replace(/\.pdf$/i, '.docx'), mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+      ];
 
+      // Generation is a single operation: both formats are persisted together.
+      // Downloads intentionally live in the project card, not in this editor.
       if (onGenerated) {
-        try {
-          await onGenerated(blob, fileName);
-        } catch (e) {
-          console.warn('[ContractModal] onGenerated failed', e);
-        }
+        for (const file of files) await onGenerated(file.blob, file.fileName);
       } else if (projectId) {
-        try {
-          await filesApi.upload(String(projectId), new File([blob], fileName, { type: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), 'contract_draft');
-        } catch (e) {
-          console.warn('[ContractModal] upload failed', e);
+        for (const file of files) {
+          await filesApi.upload(
+            String(projectId),
+            new File([file.blob], file.fileName, { type: file.mimeType }),
+            'contract_draft',
+          );
         }
+        window.dispatchEvent(new CustomEvent('project-files-changed', { detail: { projectId: String(projectId) } }));
       }
-      toast.success(format === 'pdf' ? 'Договор в PDF сформирован' : 'Договор в Word сформирован');
+      toast.success('Договор сформирован в PDF и Word');
+      onOpenChange(false);
     } catch (e) {
       console.error('[ContractModal] generate failed', e);
       toast.error('Не удалось сформировать договор');
@@ -477,14 +481,9 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Отмена</Button>
-          <div className="flex gap-2">
-            <Button variant="outline" className="gap-2" onClick={() => generate('pdf')} disabled={busy}>
-              {busy ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />} Скачать PDF
-            </Button>
-            <Button className="gap-2" onClick={() => generate('docx')} disabled={busy}>
-              {busy ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />} Скачать Word
-            </Button>
-          </div>
+          <Button className="gap-2" onClick={generate} disabled={busy}>
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />} Создать договор
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
