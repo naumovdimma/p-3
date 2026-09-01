@@ -13,10 +13,7 @@ import { monthlyApi, monthlyFilesApi } from '@/services/monthly-projects';
 import { generateMonthlyProjectTasks } from '@/services/monthly-tasks';
 import type { MonthlyProject } from '@/types/monthly-project';
 import { OBJECT_STATUS_LABELS, type ObjectPassport } from '@/types/object-passport';
-import type { Lead } from '@/types/lead';
-import { STATUS_LABELS as LEAD_STATUS_LABELS } from '@/types/lead';
 import { objectsApi, openObjectPassport, subscribeObjects } from '@/services/object-passports';
-import { getLeads } from '@/services/leads-data';
 import { resolveBackendAssetUrl } from '@/services/asset-url';
 import { normAddr, monthlyStageLabel } from '@/services/object-links';
 import { Badge } from '@/components/ui/badge';
@@ -627,12 +624,10 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
 
   // ── Связанные сущности: лид, паспорт объекта, договор ТО ──
   const [linkedObjects, setLinkedObjects] = useState<ObjectPassport[]>([]);
-  const [linkedLeads, setLinkedLeads] = useState<Lead[]>([]);
   const [linkedMonthly, setLinkedMonthly] = useState<MonthlyProject[]>([]);
   useEffect(() => {
     if (!open) return;
     objectsApi.refresh().then(setLinkedObjects).catch(() => setLinkedObjects(objectsApi.list()));
-    getLeads().then(setLinkedLeads).catch(() => setLinkedLeads([]));
     monthlyApi.refresh().then(setLinkedMonthly).catch(() => setLinkedMonthly(monthlyApi.list()));
   }, [open]);
 
@@ -653,19 +648,6 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
     return linkedObjects.find(o =>
       (pid && String(pid) === o.id) || (!!target && normAddr(o.address) === target));
   }, [linkedObjects, relatedAddress, project?.id, monthlyProject?.id]);
-
-  const relatedLead = useMemo(() => {
-    const target = normAddr(relatedAddress);
-    const leadId = (project as any)?.lead_id;
-    const req = (project?.request_number || monthlyProject?.request_number || '').trim().toLowerCase();
-    return linkedLeads.find(l =>
-      (leadId && String(l.id) === String(leadId))
-      || (project && l.project_id && String(l.project_id) === String(project.id))
-      || (relatedObject && l.object_id && String(l.object_id) === relatedObject.id)
-      || (!!req && (l.request_number || '').trim().toLowerCase() === req)
-      || (!!target && normAddr(l.client_address) === target));
-  }, [linkedLeads, project?.id, monthlyProject?.id, relatedObject?.id, relatedAddress]);
-
 
   // Load project comments from backend (all comments for this project)
   const [projectComments, setProjectComments] = useState<Array<{ id: string; author_name: string; text: string; created_at: string; task_id?: number | string | null; task_title?: string | null }>>([]);
@@ -1202,7 +1184,7 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
             {/* ── Project Info Tab ── */}
             <TabsContent value="project" className="mt-0 space-y-6">
               {/* Связанные сущности */}
-              {(relatedLead || relatedObject || monthlyProject) && (
+              {(relatedObject || monthlyProject) && (
                 <div>
                   <h4 className="typo-section-label mb-3">Связанные сущности</h4>
                   <div className="grid gap-2 sm:grid-cols-2">
@@ -1220,23 +1202,6 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                         </p>
                         <p className="text-muted-foreground text-xs truncate">
                           {OBJECT_STATUS_LABELS[relatedObject.status]}
-                        </p>
-                      </button>
-                    )}
-                    {relatedLead && (
-                      <button
-                        onClick={() => { onOpenChange(false); navigate(`/leads?lead=${relatedLead.id}`); }}
-                        className="text-left rounded-lg border border-border bg-background p-3 hover:bg-muted/50 transition-colors group"
-                      >
-                        <div className="flex items-center gap-2 typo-descriptor">
-                          <Users size={13} className="shrink-0" />
-                          <span>Заказчик · Лид {relatedLead.request_number || `#${relatedLead.id}`}</span>
-                        </div>
-                        <p className="mt-1 text-sm font-medium text-foreground truncate group-hover:underline underline-offset-2">
-                          {relatedLead.client_name || '—'}
-                        </p>
-                        <p className="text-muted-foreground text-xs truncate">
-                          {LEAD_STATUS_LABELS[relatedLead.status] ?? relatedLead.status}
                         </p>
                       </button>
                     )}
