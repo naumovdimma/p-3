@@ -111,18 +111,29 @@ export function FileAttachmentRow({
 
   if (!isUploaded) {
     return (
-      <div className="flex items-center gap-3 py-2.5 px-3 rounded-lg border border-dashed border-border bg-muted/30">
-        <button
-          onClick={triggerPicker}
-          disabled={busy}
-          className="shrink-0 flex items-center justify-center w-9 h-9 rounded-lg bg-muted hover:bg-muted/80 transition-colors disabled:opacity-50"
-        >
-          {busy ? (
-            <Loader2 size={14} className="text-muted-foreground animate-spin" />
-          ) : (
-            <Upload size={14} className="text-muted-foreground" />
-          )}
-        </button>
+      <div
+        role="button"
+        tabIndex={busy ? -1 : 0}
+        aria-disabled={busy || undefined}
+        onClick={() => {
+          if (!busy) triggerPicker();
+        }}
+        onKeyDown={(e) => {
+          if (!busy && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            triggerPicker();
+          }
+        }}
+        className={cn(
+          'group flex items-center gap-3 py-2.5 px-3 rounded-lg border border-dashed border-border bg-muted/30',
+          'cursor-pointer transition-colors hover:border-primary/50 hover:bg-accent/40',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+          busy && 'cursor-wait opacity-70',
+        )}
+      >
+        <div className="shrink-0 flex items-center justify-center w-9 h-9 rounded-lg bg-muted transition-colors group-hover:bg-muted/80">
+          {busy ? <Loader2 size={14} className="text-muted-foreground animate-spin" /> : <Upload size={14} className="text-muted-foreground" />}
+        </div>
         <span className="typo-text flex-1 text-muted-foreground">{name}</span>
         {realUploadEnabled && (
           <input
