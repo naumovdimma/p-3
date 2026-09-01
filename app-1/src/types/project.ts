@@ -415,6 +415,12 @@ export interface ProductionExternalTask {
   done: boolean;
 }
 
+export interface AccessVehicle {
+  make_model: string;
+  plate: string;
+  driver: string;
+}
+
 /** Пункт чек-листа пусконаладочных работ (ПНР) */
 export interface PnrChecklistItem {
   id: string;
@@ -446,8 +452,8 @@ export interface ProductionStage {
   access_docs?: Record<string, boolean>;
   /** Список сотрудников на допуск (ФИО, по одному в строке) */
   access_employees?: string;
-  /** Автомобили на пропуск (марка / госномер) */
-  access_vehicles?: string;
+  /** Автомобили на пропуск; string сохраняет совместимость со старыми данными */
+  access_vehicles?: AccessVehicle[] | string;
   /** Ответственный за производство работ */
   works_responsible?: string;
   /** ── Проектирование (процесс 9): задача проектировщику после обследования ── */

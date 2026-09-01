@@ -2,6 +2,8 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { R3_COMPANY, R3_MARGIN, registerR3Fonts } from './pdf/r3-cp-layout';
 import { R3_LOGO_PNG, R3_SEAL_JPG } from './assets/r3-brand';
+import { normalizeAccessVehicles } from './access-vehicles';
+import type { AccessVehicle } from '@/types/project';
 
 export type AccessDocKind =
   | 'responsible_letter'
@@ -19,8 +21,8 @@ export interface AccessPermitsPdfInput {
   worksResponsible?: string;
   /** ФИО сотрудников — по одному в строке */
   employees?: string;
-  /** Автомобили — по одной строке (марка, госномер) */
-  vehicles?: string;
+  /** Структурированный список автомобилей (старый текст тоже поддерживается) */
+  vehicles?: AccessVehicle[] | string;
 }
 
 const MONTH_GEN = [
@@ -152,7 +154,7 @@ export function generateAccessPermitPdf(
   const contentW = pageW - R3_MARGIN * 2;
   const responsible = input.worksResponsible?.trim() || '________________________';
   const employees = splitLines(input.employees);
-  const vehicles = splitLines(input.vehicles);
+  const vehicles = normalizeAccessVehicles(input.vehicles);
   const obj = objectLine(input);
   let y: number;
   let fileName: string;
@@ -240,10 +242,7 @@ export function generateAccessPermitPdf(
       startY: y,
       margin: { left: R3_MARGIN, right: R3_MARGIN },
       head: [['№', 'Марка, модель', 'Госномер', 'Водитель']],
-      body: (vehicles.length ? vehicles : ['—']).map((row, i) => {
-        const parts = row.split(/[,;]/).map((p) => p.trim());
-        return [String(i + 1), parts[0] ?? '', parts[1] ?? '', parts[2] ?? ''];
-      }),
+      body: vehicles.map((vehicle, i) => [String(i + 1), vehicle.make_model || '—', vehicle.plate, vehicle.driver]),
       styles: { font: 'Roboto', fontSize: 9.5, cellPadding: 2, lineColor: [0, 0, 0], lineWidth: 0.2 },
       headStyles: { font: 'Roboto', fontStyle: 'bold', fillColor: [217, 217, 217], textColor: [0, 0, 0] },
       columnStyles: { 0: { cellWidth: 12 } },
