@@ -1,8 +1,8 @@
-import type { ContractData, ContractSection } from '@/services/contract-pdf-generator';
+import { contractObjectPhrase, formatContractAddresses, type ContractData, type ContractSection } from '@/services/contract-pdf-generator';
 
 const dynamicValueLabels = (data: ContractData) => [
   ['Номер договора', data.number], ['Город', data.city], ['Заказчик', data.customer.name],
-  ['Юридический адрес', data.customer.address], ['Адрес объекта', data.object_address],
+  ['Юридический адрес', data.customer.address], ['Адреса объектов', formatContractAddresses(data.object_address)],
   ['Наименование объекта', data.object_name], ['Ответственный подрядчика', data.responsible_contractor],
   ['Ответственный заказчика', data.responsible_customer],
   // Single-character values (especially numeric CRM values) are too
@@ -34,8 +34,8 @@ export function highlightedEditorHtml(text: string, data: ContractData): string 
 }
 
 export function updateDynamicValues(text: string, previous: ContractData, current: ContractData): string {
-  const oldValues = [previous.number, previous.city, previous.customer.name, previous.customer.address, previous.object_address, previous.object_name, previous.responsible_contractor, previous.responsible_customer];
-  const newValues = [current.number, current.city, current.customer.name, current.customer.address, current.object_address, current.object_name, current.responsible_contractor, current.responsible_customer];
+  const oldValues = [previous.number, previous.city, previous.customer.name, previous.customer.address, formatContractAddresses(previous.object_address), previous.object_name, previous.responsible_contractor, previous.responsible_customer];
+  const newValues = [current.number, current.city, current.customer.name, current.customer.address, formatContractAddresses(current.object_address), current.object_name, current.responsible_contractor, current.responsible_customer];
   let result = oldValues.reduce((value, oldValue, index) => {
     const nextValue = newValues[index];
     return oldValue && nextValue && oldValue !== nextValue ? value.split(oldValue).join(nextValue) : value;
@@ -53,7 +53,7 @@ export function updateDynamicValues(text: string, previous: ContractData, curren
   replaceLine('г.', current.city);
   replaceLine('Заказчик:', current.customer.name);
   replaceLine('Юридический адрес:', current.customer.address);
-  result = result.replace(/(1\.1\. Подрядчик обязуется выполнить комплекс работ на объекте: )[^.\n]*(\.)/, `$1${[current.object_name, current.object_address && `расположенном по адресу: ${current.object_address}`].filter(Boolean).join(', ') || '—'}$2`);
+  result = result.replace(/(1\.1\. Подрядчик обязуется выполнить комплекс работ на объекте: )[^.\n]*(\.)/, `$1${contractObjectPhrase(current) || '—'}$2`);
   return result;
 }
 

@@ -79,6 +79,19 @@ export interface ContractData {
   copies: number;
 }
 
+/** Юридически читаемый список адресов для предмета договора. */
+export function formatContractAddresses(value: string): string {
+  const addresses = value.split(/\s*;\s*|\s*\n\s*/).map((address) => address.trim()).filter(Boolean);
+  return addresses.join('; ');
+}
+
+export function contractObjectPhrase(data: Pick<ContractData, 'object_name' | 'object_address'>): string {
+  const name = data.object_name.trim();
+  const addresses = formatContractAddresses(data.object_address);
+  const addressPhrase = addresses ? `расположенном${name ? '' : 'ых'} по адрес${addresses.includes(';') ? 'ам' : 'у'}: ${addresses}` : '';
+  return [name, addressPhrase].filter(Boolean).join(', ');
+}
+
 export function contractTotals(data: ContractData) {
   const total = data.estimate.reduce((s, l) => s + l.qty * l.price, 0);
   const vat = data.vat_percent > 0 ? (total * data.vat_percent) / (100 + data.vat_percent) : 0;
@@ -108,9 +121,7 @@ export function buildContractSections(data: ContractData): ContractSection[] {
   const vatPhrase = data.vat_percent > 0
     ? `, в т.ч. НДС ${data.vat_percent}% — ${moneyWithWords(vat)}`
     : ', НДС не облагается';
-  const objectPhrase = [data.object_name, data.object_address && `расположенном по адресу: ${data.object_address}`]
-    .filter(Boolean)
-    .join(', ');
+  const objectPhrase = contractObjectPhrase(data);
 
   return [
     {

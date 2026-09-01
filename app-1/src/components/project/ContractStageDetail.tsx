@@ -340,10 +340,15 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
   // Автозаполнение договора из данных проекта и последней версии КП
   const lastCp = (sales.cp_versions ?? []).slice().sort((a, b) => b.version - a.version)[0];
   const qd = sales.questionnaire_data;
+  const contractAddresses = Array.from(new Set([
+    ...(project.sites ?? []).map((site) => site.address.trim()),
+    project.address.trim(),
+    qd?.object_address?.trim() ?? '',
+  ].filter(Boolean))).join('; ');
   const contractPrefill: ContractPrefill = {
     number: String(project.request_number || ''),
     object_name: qd?.object_name || project.title || '',
-    object_address: qd?.object_address || project.address || '',
+    object_address: contractAddresses,
     advance_percent: sales.advance_is_percent && sales.advance_amount ? sales.advance_amount : 100,
     customer: {
       name: qd?.full_name || project.client_name || '',

@@ -196,7 +196,7 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
       dynamicDataRef.current = { ...data, sections: nextSections };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, sections.length]);
+  }, [open, sections.length, number, city, objectName, objectAddress, customer.name]);
   const { total, vat, advance } = contractTotals(data);
   const patchLine = (id: string, patch: Partial<ContractEstimateLine>) => {
     setEstimate((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
@@ -307,8 +307,8 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
               <Input className="h-9 text-sm" value={objectName} onChange={(e) => setObjectName(e.target.value)} placeholder="Сопряжение систем БЦ «Северный»" />
             </div>
             <div className="space-y-1">
-              <Label className="typo-descriptor">Адрес объекта</Label>
-              <Input className="h-9 text-sm" value={objectAddress} onChange={(e) => setObjectAddress(e.target.value)} placeholder="г. Москва, ул. ..." />
+              <Label className="typo-descriptor">Адреса объектов</Label>
+                <Input className="h-9 text-sm" value={objectAddress} onChange={(e) => setObjectAddress(e.target.value)} placeholder="По одному адресу в строке или через ;" />
             </div>
           </div>
 
