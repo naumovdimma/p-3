@@ -102,7 +102,6 @@ function buildBuiltinStageTasks(project: Project): ProjectTask[] {
         { id: 'st-survey-2', title: 'Назначить дату обследования', done: false },
         { id: 'st-survey-3', title: 'Провести обследование объекта', done: false },
         { id: 'st-survey-4', title: 'Приложить фотографии объекта', done: false },
-        { id: 'st-survey-5', title: 'Заполнить результат обследования', done: false },
       ],
       scheduledDate: project.sales.survey_date,
     });

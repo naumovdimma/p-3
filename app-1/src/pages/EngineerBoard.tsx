@@ -1824,6 +1824,25 @@ export default function EngineerBoard() {
         return backend ? { ...task, _backendId: String(backend.id) } : task;
       });
 
+      // Reconcile already completed survey tasks as well as newly completed ones.
+      // This covers tasks completed before the project card learned this rule.
+      const surveyTask = materializedAuto.find(task => task.id.endsWith('-at2b') || task.id === 'at2b');
+      const surveyBackend = surveyTask && backendAuto.get(
+        `${surveyTask.project_id}:${surveyTask.stage}:${surveyTask.title}:${surveyTask.assignee_role}`,
+      );
+      if (surveyTask && surveyBackend?.status === 'done' && !projectMap.get(surveyTask.project_id)?.sales.survey_completed_at) {
+        const surveyFiles = await filesApi.getByTask(Number(surveyBackend.id)).catch(() => []);
+        const surveyProject = projectMap.get(surveyTask.project_id);
+        if (surveyFiles.length > 0 && surveyProject) {
+          const completedAt = new Date().toISOString();
+          await projectsApi.update(surveyProject.id, {
+            sales: { ...surveyProject.sales, survey_completed_at: completedAt },
+          }).catch(error => console.warn('[EngineerBoard] Failed to reconcile survey completion', error));
+          surveyProject.sales = { ...surveyProject.sales, survey_completed_at: completedAt };
+          setProjects([...loadedProjects]);
+        }
+      }
+
 
       // Also load localStorage manual tasks as fallback
       let localManual: ProjectTask[] = [];
@@ -1920,6 +1939,35 @@ export default function EngineerBoard() {
     return Array.from(roles).sort();
   }, [allTasks]);
 
+  const syncSurveyCompletion = async (task: ProjectTask, status: TaskStatus) => {
+    // Generated project tasks are prefixed with the project id; manual tasks
+    // use the `manual-` prefix and must never drive survey state.
+    const isSurveyTask = !task.id.startsWith('manual-')
+      && (task.id.endsWith('-at2b') || task.id === 'at2b');
+    if (!isSurveyTask || status !== 'done') return;
+
+    const backendId = Number((task as ProjectTask & { _backendId?: string })._backendId);
+    const taskFiles = Number.isInteger(backendId) && backendId > 0
+      ? await filesApi.getByTask(backendId).catch(() => [])
+      : task.attachments || [];
+    if (taskFiles.length === 0) return;
+
+    const project = projects.find(candidate => String(candidate.id) === String(task.project_id));
+    if (!project || project.sales.survey_completed_at) return;
+
+    const completedAt = new Date().toISOString();
+    try {
+      await projectsApi.update(project.id, {
+        sales: { ...project.sales, survey_completed_at: completedAt },
+      });
+      setProjects(prev => prev.map(candidate => String(candidate.id) === String(project.id)
+        ? { ...candidate, sales: { ...candidate.sales, survey_completed_at: completedAt } }
+        : candidate));
+    } catch (error) {
+      console.warn('[EngineerBoard] Failed to mark survey completed', error);
+    }
+  };
+
   const handleDragStart = (_e: React.DragEvent, bt: BoardTask) => {
     setDraggedTask(bt);
   };
@@ -1949,6 +1997,7 @@ export default function EngineerBoard() {
         console.warn('[EngineerBoard] Failed to persist task status', e);
       });
     }
+    void syncSurveyCompletion(dragged.task, newTaskStatus);
 
     setDraggedTask(null);
     toast.success(`Задача перемещена в «${COLUMNS.find(c => c.key === targetStatus)?.label}»`);
@@ -1975,6 +2024,7 @@ export default function EngineerBoard() {
         console.warn('[EngineerBoard] Failed to persist task status', e);
       });
     }
+    void syncSurveyCompletion(bt.task, newTaskStatus);
     toast.success(`Задача перемещена в «${COLUMNS.find(c => c.key === targetStatus)?.label}»`);
   };
 

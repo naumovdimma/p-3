@@ -5,7 +5,6 @@ import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import {
@@ -329,7 +328,6 @@ function SurveyBlock({ project, onProjectUpdate }: {
   const sales = project.sales;
   const q = sales.questionnaire_data;
   const beforeCp = q?.needs_survey === true && q?.survey_stage === 'before_cp';
-  const [result, setResult] = useState(sales.survey_result || '');
   const { role } = useRole();
   const [engineers, setEngineers] = useState<Employee[]>([]);
   const { files: surveyFiles, loading: surveyFilesLoading } = useSurveyTaskFiles(project.id, sales.survey_engineer_id);
@@ -339,16 +337,10 @@ function SurveyBlock({ project, onProjectUpdate }: {
 
   useEffect(() => { if (canAssign && !sales.survey_engineer_id) employeesApi.getByRole('engineer').then(setEngineers).catch(() => setEngineers([])); }, [canAssign, sales.survey_engineer_id]);
 
-  useEffect(() => {
-    setResult(sales.survey_result || '');
-  }, [sales.survey_result]);
-
   const patch = (updates: Partial<Project['sales']>) => {
     onProjectUpdate?.({ sales: { ...sales, ...updates } });
   };
 
-  const attachmentsReady = surveyFiles.length > 0;
-  const canComplete = !!sales.survey_date && !!sales.survey_engineer_id && attachmentsReady && result.trim().length > 0;
   const done = !!sales.survey_completed_at;
 
   if (!q?.needs_survey) {
@@ -402,18 +394,7 @@ function SurveyBlock({ project, onProjectUpdate }: {
           <SurveyFilesList files={surveyFiles} loading={surveyFilesLoading} />
         </div>
 
-        <div className="space-y-1.5">
-          <Label className="typo-text font-medium">Результат обследования</Label>
-          <Textarea
-            placeholder="Что установлено на объекте, что требуется, особенности монтажа..."
-            value={result}
-            onChange={e => setResult(e.target.value)}
-            onBlur={() => { if (result !== (sales.survey_result || '')) patch({ survey_result: result }); }}
-            rows={3}
-          />
-        </div>
-
-        {done ? (
+        {done && (
           <div className="flex items-center justify-between gap-2">
             <p className="typo-descriptor">
               Проведено {new Date(sales.survey_completed_at!).toLocaleDateString('ru-RU')}
@@ -425,25 +406,6 @@ function SurveyBlock({ project, onProjectUpdate }: {
             }}>
               Отменить отметку
             </Button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              className="gap-1.5"
-              disabled={!canComplete}
-              onClick={() => {
-                patch({ survey_result: result, survey_completed_at: new Date().toISOString() });
-                toast.success('Обследование отмечено проведённым');
-              }}
-            >
-              <CheckCircle2 size={14} /> Обследование проведено
-            </Button>
-            {!canComplete && (
-              <span className="typo-descriptor text-muted-foreground">
-                Нужны дата, инженер, хотя бы один файл и результат
-              </span>
-            )}
           </div>
         )}
       </div>
