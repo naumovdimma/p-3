@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { FileText, Plus, Trash2, FileDown, Landmark, User, Loader2, RefreshCw, ListChecks, Pencil, RotateCcw, Database } from 'lucide-react';
+import { FileText, Plus, Trash2, FileDown, Landmark, User, Loader2, ListChecks, Pencil, RotateCcw, Database } from 'lucide-react';
 import { toast } from 'sonner';
 import { filesApi } from '@/services/api';
 import { R3_BANK_DEFAULTS, type BankDetails } from '@/services/invoice-pdf-generator';
@@ -21,6 +21,7 @@ import {
   type ContractSection,
 } from '@/services/contract-pdf-generator';
 import { rubInWords } from '@/services/rub-in-words';
+import { ContractEditor } from './ContractEditor';
 const BANK_STORAGE_KEY = 'r3-invoice-bank-details';
 function loadBank(): BankDetails {
   try {
@@ -57,6 +58,20 @@ function highlightedEditorHtml(text: string, data: ContractData): string {
   });
   return html.replace(/\n/g, '<br />');
 }
+function dynamicValues(data: ContractData): string[] {
+  return [
+    data.number, data.city, data.customer.name, data.customer.address,
+    data.object_address, data.object_name, data.responsible_contractor, data.responsible_customer,
+  ];
+}
+function updateDynamicValues(text: string, previous: ContractData, current: ContractData): string {
+  const oldValues = dynamicValues(previous);
+  const newValues = dynamicValues(current);
+  return oldValues.reduce((result, oldValue, index) => {
+    const nextValue = newValues[index];
+    return oldValue && nextValue && oldValue !== nextValue ? result.split(oldValue).join(nextValue) : result;
+  }, text);
+}
 function sectionsFromEditorText(text: string, original: ContractSection[]): ContractSection[] {
   return original.map((section, index) => {
     const start = text.indexOf(section.title);
@@ -79,7 +94,6 @@ export interface ContractPrefill {
   responsible_contractor?: string;
   responsible_customer?: string;
 }
-
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -91,7 +105,6 @@ interface Props {
   /** Заголовок модалки */
   titleText?: string;
 }
-
 export function ContractModal({ open, onOpenChange, prefill, projectId, onGenerated, titleText }: Props) {
   const [number, setNumber] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -116,7 +129,7 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
   const [editorText, setEditorText] = useState('');
   const [editing, setEditing] = useState(true);
   const [busy, setBusy] = useState(false);
-
+  const dynamicDataRef = useRef<ContractData | null>(null);
   const patchCustomer = (patch: Partial<ContractParty>) => setCustomer((prev) => ({ ...prev, ...patch }));
   const data: ContractData = useMemo(
     () => ({
@@ -163,8 +176,9 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
     setEstimate(lines);
     setTzText(prefill?.tz_text ?? '');
     setSections([]);
-    setEditorText('');
-    setEditing(true);
+      setEditorText('');
+      setEditing(true);
+      dynamicDataRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   // Текст пунктов пересобираем только по кнопке (чтобы не терять правки), но первый раз — автоматически
@@ -172,7 +186,9 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
     if (open && sections.length === 0) {
       const nextSections = buildContractSections({ ...data, sections: [] });
       setSections(nextSections);
-      setEditorText(editorTextFor(nextSections, data));
+      const initialText = editorTextFor(nextSections, data);
+      setEditorText(initialText);
+      dynamicDataRef.current = { ...data, sections: nextSections };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, sections.length]);
@@ -180,28 +196,21 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
   const patchLine = (id: string, patch: Partial<ContractEstimateLine>) => {
     setEstimate((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
   };
-  const rebuild = () => {
-    if (!window.confirm('Пересобрать договор по данным CRM? Ручные изменения в тексте будут заменены.')) return;
-    const nextSections = buildContractSections({ ...data, sections: [] });
-    setSections(nextSections);
-    setEditorText(editorTextFor(nextSections, data));
-    setEditing(false);
-    toast.success('Текст договора пересобран по актуальным данным');
-  };
   const rollback = () => {
     if (!window.confirm('Вы уверены? Все ручные изменения в тексте договора будут потеряны.')) return;
     const nextSections = buildContractSections({ ...data, sections: [] });
     setSections(nextSections);
     setEditorText(editorTextFor(nextSections, data));
     setEditing(false);
+    dynamicDataRef.current = { ...data, sections: nextSections };
     toast.success('Договор возвращён к исходному тексту');
   };
 
   const refill = () => {
-    const nextSections = buildContractSections({ ...data, sections: [] });
-    setSections(nextSections);
-    setEditorText(editorTextFor(nextSections, data));
-    setEditing(false);
+    const previousData = dynamicDataRef.current;
+    const nextText = previousData ? updateDynamicValues(editorText, previousData, data) : editorText;
+    setEditorText(nextText);
+    dynamicDataRef.current = { ...data, sections };
     toast.success('Данные CRM подставлены в договор');
   };
 
@@ -462,31 +471,22 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
                 <Button variant="outline" size="sm" className="gap-1.5" onClick={rollback}>
                   <RotateCcw size={14} /> Вернуть исходный текст
                 </Button>
-                <Button variant="outline" size="sm" className="gap-1.5" onClick={rebuild}>
-                  <RefreshCw size={14} /> Пересобрать
-                </Button>
               </div>
             </div>
             <div className="contract-editor-paper rounded-xl border border-border bg-background p-6 shadow-sm">
-              <div
-                key={editing ? 'editing' : 'highlighted'}
-                contentEditable={editing}
-                suppressContentEditableWarning
-                role="textbox"
-                aria-label="Текст договора"
-                aria-multiline="true"
-                className="min-h-[520px] whitespace-pre-wrap text-[14px] leading-7 outline-none"
-                onInput={(event) => setEditorText(event.currentTarget.innerText)}
-                dangerouslySetInnerHTML={{ __html: editing ? escapeHtml(editorText).replace(/\n/g, '<br />') : highlightedEditorHtml(editorText, data) }}
+              <ContractEditor
+                text={editorText}
+                editing={editing}
+                html={highlightedEditorHtml(editorText, data)}
+                onTextChange={setEditorText}
               />
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5"><span className="inline-block h-3 w-6 rounded bg-primary/15 ring-1 ring-primary/30" /> Динамические данные CRM</span>
-              <span>При «Дозаполнить» актуальные значения заменят текст договора.</span>
+              <span>«Дозаполнить» обновляет только динамические данные CRM и сохраняет ручные правки.</span>
             </div>
           </div>
         </div>
-
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Отмена</Button>
           <Button className="gap-2" onClick={generate} disabled={busy}>
