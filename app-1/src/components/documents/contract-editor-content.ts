@@ -5,7 +5,10 @@ const dynamicValueLabels = (data: ContractData) => [
   ['Юридический адрес', data.customer.address], ['Адрес объекта', data.object_address],
   ['Наименование объекта', data.object_name], ['Ответственный подрядчика', data.responsible_contractor],
   ['Ответственный заказчика', data.responsible_customer],
-].filter(([, value]) => value.trim().length > 0) as [string, string][];
+  // Single-character values (especially numeric CRM values) are too
+  // ambiguous to decorate by substring: a value of "1" would turn every
+  // section number into a new <mark>, constantly reshaping the editor DOM.
+  ].filter(([, value]) => value.trim().length > 1) as [string, string][];
 
 export function editorTextFor(sections: ContractSection[], data: ContractData): string {
   const heading = [`ДОГОВОР № ${data.number || '—'}`, `г. ${data.city || '—'}`, `Заказчик: ${data.customer.name || '—'}`,

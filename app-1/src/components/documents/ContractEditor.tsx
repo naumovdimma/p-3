@@ -9,20 +9,31 @@ interface ContractEditorProps {
 
 export function ContractEditor({ text, html, editing, onTextChange }: ContractEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
+  const lastSyncedTextRef = useRef<string | null>(null);
 
   useEffect(() => {
     const element = editorRef.current;
     if (!element) return;
 
-    // React must not receive `dangerouslySetInnerHTML` here. Updating innerHTML
-    // on every controlled render destroys the browser selection, so the next
-    // character is inserted at the beginning of the document. Only reconcile
-    // when text really changed outside the editor (CRM refill, reset, opening).
-    const currentText = element.innerText.replace(/\u00a0/g, ' ');
-    if (currentText !== text || element.contentEditable !== String(editing)) {
+    // The editor is intentionally uncontrolled while the user is typing.
+    // Replacing innerHTML during an input-driven parent render rebuilds mark
+    // nodes and makes the browser lose its selection. Keep a separate commit
+    // marker so only an external document change (open, refill, or reset)
+    // reconciles the DOM.
+    if (lastSyncedTextRef.current === null || lastSyncedTextRef.current !== text) {
       element.innerHTML = html;
+      lastSyncedTextRef.current = text;
     }
+    element.contentEditable = String(editing);
   }, [editing, html, text]);
+
+  const handleInput = (event: React.FormEvent<HTMLDivElement>) => {
+    const nextText = event.currentTarget.innerText.replace(/\u00a0/g, ' ');
+    // Mark this DOM state as current before notifying the parent. The parent
+    // render must not be mistaken for an external update.
+    lastSyncedTextRef.current = nextText;
+    onTextChange(nextText);
+  };
 
   return (
     <div
@@ -33,7 +44,7 @@ export function ContractEditor({ text, html, editing, onTextChange }: ContractEd
       aria-label="Текст договора"
       aria-multiline="true"
       className="min-h-[520px] whitespace-pre-wrap text-[14px] leading-7 outline-none"
-      onInput={(event) => onTextChange(event.currentTarget.innerText)}
+      onInput={handleInput}
     />
   );
 }
