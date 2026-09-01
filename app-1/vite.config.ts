@@ -12,7 +12,10 @@ export default defineConfig(({ mode }) => ({
     port: Number(process.env.PORT) || 5173,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:8000",
+        // Frontend and backend run as independent Amazi applications in dev.
+        // The runtime-provided URL keeps this proxy connected without
+        // hard-coding a generated preview hostname.
+        target: process.env.BACKEND_DEVELOPMENT_URL || "http://127.0.0.1:8000",
         changeOrigin: true,
       },
     },
