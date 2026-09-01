@@ -8,6 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { filesApi } from '@/services/api';
+import { resolveBackendAssetUrl } from '@/services/asset-url';
 import {
   Select,
   SelectContent,
@@ -52,12 +53,8 @@ function BoolField({ label, value, icon }: { label: string; value: boolean; icon
   );
 }
 
-const FILE_BASE_URL = (import.meta.env.VITE_API_URL || 'https://backend-lly-crm.ruyou.ru/api').replace(/\/api$/, '');
-
 function resolveFileUrl(url?: string): string | undefined {
-  if (!url) return undefined;
-  if (/^(https?:|blob:)/.test(url)) return url;
-  return `${FILE_BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
+  return resolveBackendAssetUrl(url);
 }
 
 function DocumentCard({

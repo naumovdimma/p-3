@@ -9,10 +9,9 @@ import {
 import { toast } from 'sonner';
 import { filesApi } from '@/services/api';
 import { cn } from '@/lib/utils';
+import { resolveBackendAssetUrl } from '@/services/asset-url';
 import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
-
-const BASE_URL = import.meta.env.VITE_API_URL || 'https://backend-lly-crm.ruyou.ru/api';
 
 interface DocumentsTabProps {
   project: Project;
@@ -43,7 +42,7 @@ function formatSize(bytes: number): string {
 
 function FileRow({ file, onDelete, readOnly }: { file: BackendFile; onDelete: (id: number) => void; readOnly?: boolean }) {
   const Icon = fileIcon(file.mime_type);
-  const downloadUrl = `${BASE_URL.replace(/\/api$/, '')}${file.path}`;
+  const downloadUrl = resolveBackendAssetUrl(file.path) || '#';
 
   const content = (
     <>
@@ -248,7 +247,7 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
                 <p className="typo-section-label mb-2">Изображения</p>
                 <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 gap-2">
                   {images.map(img => {
-                    const url = `${BASE_URL.replace(/\/api$/, '')}${img.path}`;
+                    const url = resolveBackendAssetUrl(img.path) || '#';
                     return (
                       <div
                         key={img.id}

@@ -17,6 +17,7 @@ import type { Lead } from '@/types/lead';
 import { STATUS_LABELS as LEAD_STATUS_LABELS } from '@/types/lead';
 import { objectsApi, openObjectPassport, subscribeObjects } from '@/services/object-passports';
 import { getLeads } from '@/services/leads-data';
+import { resolveBackendAssetUrl } from '@/services/asset-url';
 import { normAddr, monthlyStageLabel } from '@/services/object-links';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -1407,7 +1408,7 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                     {projectFiles.length > 0 ? (
                       <div className="space-y-1.5">
                         {projectFiles.map((f) => {
-                          const fileUrl = `${(import.meta.env.VITE_API_BASE_URL || 'https://backend-lly-crm.ruyou.ru/api').replace(/\/api$/, '')}${f.path}`;
+                          const fileUrl = resolveBackendAssetUrl(f.path) || '#';
                           return (
                             <a
                               key={f.id}

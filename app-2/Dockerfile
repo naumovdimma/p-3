@@ -14,6 +14,9 @@ COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /app
 
+# File records point to this directory; keep it across container replacement.
+VOLUME ["/app/backend/web/uploads"]
+
 COPY docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
 
 FROM base AS development

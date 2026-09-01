@@ -13,9 +13,8 @@ import {
 import { CPConstructorModal } from './CPConstructorModal';
 import { useProjectFiles } from '@/hooks/useProjectFiles';
 import { legalEntitiesApi, subscribeLegalEntities, type LegalEntity } from '@/services/legal-entities';
+import { resolveBackendAssetUrl } from '@/services/asset-url';
 
-
-const FILE_BASE_URL = (import.meta.env.VITE_API_URL || 'https://backend-lly-crm.ruyou.ru/api').replace(/\/api$/, '');
 
 function SectionCard({ title, children, icon, actions }: { title: string; children: React.ReactNode; icon?: React.ReactNode; actions?: React.ReactNode }) {
   return (
@@ -93,7 +92,7 @@ export function CPApprovalStageDetail({ project, onProjectUpdate }: Props) {
     })[0];
   })();
 
-  const cpFileUrl = cpFile ? `${FILE_BASE_URL}${cpFile.path.startsWith('/') ? '' : '/'}${cpFile.path}` : undefined;
+  const cpFileUrl = cpFile ? resolveBackendAssetUrl(cpFile.path) : undefined;
 
   return (
     <div className="space-y-4">
@@ -191,7 +190,7 @@ function CPVersionsCard({ project, onProjectUpdate }: Props) {
                 <div className="flex flex-wrap gap-2 mt-2">
                   {v.files.map((fileName) => {
                     const file = projectFiles.find((candidate) => candidate.original_name === fileName);
-                    const href = file ? `${FILE_BASE_URL}${file.path.startsWith('/') ? '' : '/'}${file.path}` : undefined;
+                    const href = file ? resolveBackendAssetUrl(file.path) : undefined;
                     const isWord = /\.docx$/i.test(fileName);
                     return href ? (
                       <a key={fileName} href={href} download={fileName} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs text-foreground hover:bg-accent">
@@ -244,7 +243,7 @@ function PartnerCPsCard({ project }: Props) {
                     key={fileName}
                     href={(() => {
                       const file = files.find((candidate) => candidate.original_name === fileName);
-                      return file ? `${FILE_BASE_URL}${file.path.startsWith('/') ? '' : '/'}${file.path}` : '#';
+                      return file ? (resolveBackendAssetUrl(file.path) || '#') : '#';
                     })()}
                     target="_blank"
                     rel="noopener noreferrer"

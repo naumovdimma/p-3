@@ -54,13 +54,15 @@ class FileController extends BaseApiController
         }
 
         $uploadDir = Yii::getAlias('@app/web/uploads');
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
+        if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
+            throw new \yii\web\ServerErrorHttpException('Failed to create upload directory');
         }
 
-        $fileName = uniqid() . '_' . $file->name;
+        $fileName = uniqid('', true) . '_' . basename($file->name);
         $filePath = $uploadDir . '/' . $fileName;
-        $file->saveAs($filePath);
+        if (!$file->saveAs($filePath)) {
+            throw new \yii\web\ServerErrorHttpException('Failed to save uploaded file');
+        }
 
         $model = new File();
         $model->entity_type = Yii::$app->request->post('entity_type', 'project');
