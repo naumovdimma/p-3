@@ -33,7 +33,7 @@ function SectionCard({ title, children, icon, actions }: { title: string; childr
 
 interface Props {
   project: Project;
-  onProjectUpdate?: (updates: Partial<Project>) => void;
+  onProjectUpdate?: (updates: Partial<Project>) => void | Promise<Project | void>;
 }
 
 export function ProductionStageDetail({ project, onProjectUpdate }: Props) {

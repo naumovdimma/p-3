@@ -38,7 +38,7 @@ interface ProjectSheetProps {
   project: Project | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onProjectUpdate?: (updates: Partial<Project>) => void;
+  onProjectUpdate?: (updates: Partial<Project>) => void | Promise<Project | void>;
   onMoveToColumn?: (projectId: string, column: KanbanColumn) => void;
   onCloseProject?: (projectId: string, reason: string) => void;
   scrollToComments?: boolean;

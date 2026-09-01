@@ -47,7 +47,7 @@ const NEXT_COLUMN: Partial<Record<KanbanColumn, KanbanColumn>> = {
 
 interface WorkspaceTabProps {
   project: Project;
-  onProjectUpdate?: (updates: Partial<Project>) => void;
+  onProjectUpdate?: (updates: Partial<Project>) => void | Promise<Project | void>;
   onQuizOpenChange?: (open: boolean) => void;
   onMoveToNextStage?: () => void;
   readOnly?: boolean;

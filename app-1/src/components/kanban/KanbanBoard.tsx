@@ -275,6 +275,7 @@ export function KanbanBoard() {
             const fresh = await result;
             setSelectedProject(fresh);
             setProjects(prev => prev.map(p => p.id === fresh.id ? fresh : p));
+            return fresh;
           } catch (e) {
             console.error('[KanbanBoard] Failed to persist project update', e);
             toast.error('Не удалось сохранить изменения проекта. Проверьте соединение и повторите попытку.');
