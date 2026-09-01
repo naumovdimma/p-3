@@ -6,6 +6,13 @@ import { tanstackRouterGenerator } from "@tanstack/router-plugin/vite";
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
+  // Expose the runtime-managed backend URL to browser code as well as to the
+  // dev proxy. Relative /api URLs are fine for API calls, but a download
+  // anchor bypasses Vite's proxy and would otherwise resolve /uploads on the
+  // frontend SPA (which returns index.html).
+  define: {
+    'import.meta.env.VITE_BACKEND_URL': JSON.stringify(process.env.BACKEND_DEVELOPMENT_URL || ''),
+  },
   server: {
     allowedHosts: true,
     host: "::",

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script type="module">import { injectIntoGlobalHook } from "/@react-refresh";
+injectIntoGlobalHook(window);
+window.$RefreshReg$ = () => {};
+window.$RefreshSig$ = () => (type) => type;</script>
+
+    <script type="module" src="/@vite/client"></script>
+
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- TODO: Set the document title to the name of your application -->
+    <title>R-3 group</title>
+    <meta name="description" content="ERP панель">
+    <meta name="author" content="Lovable" />
+
+    <!-- TODO: Update og:title to match your application name -->
+    
+    
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://p-3group.ruyou.ru/og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://p-3group.ruyou.ru/og-image.jpg" />
+
+    
+  
+  
+  
+  
+  
+  
+  
+  <link rel="icon" type="image/svg+xml" href="https://storage.googleapis.com/gpt-engineer-file-uploads/FaXJbqn3EdawzsT0F4VgNpkE8Zt2/uploads/1770891525298-Exclude.svg">
+  <meta property="og:title" content="R-3 group">
+  <meta name="twitter:title" content="R-3 group">
+  <meta property="og:description" content="ERP панель">
+  <meta name="twitter:description" content="ERP панель">
+  <script src="/__amazi/preview-route-bridge.js"></script>
+</head>
+
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx?t=1788252604548"></script>
+  <aside id="amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521" class="amazi-branding-preview" aria-label="Development preview" hidden>
+  <style>
+    #amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521 {
+      --amazi-branding-accent: #45a2ee;
+      --amazi-branding-accent-soft: rgb(69 162 238 / 16%);
+      --amazi-branding-background: rgb(16 24 40 / 96%);
+      --amazi-branding-border: rgb(152 162 179 / 28%);
+      --amazi-branding-foreground: #f9fafb;
+      --amazi-branding-muted: #b2bac6;
+      --amazi-branding-hover: rgb(255 255 255 / 9%);
+      align-items: center;
+      backdrop-filter: blur(16px);
+      background: linear-gradient(135deg, var(--amazi-branding-background), rgb(23 33 54 / 96%));
+      border: 1px solid var(--amazi-branding-border);
+      border-radius: 14px;
+      bottom: 16px;
+      box-shadow: 0 18px 48px rgb(0 0 0 / 32%);
+      box-sizing: border-box;
+      color: var(--amazi-branding-foreground);
+      display: flex;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      gap: 12px;
+      min-height: 72px;
+      padding: 12px;
+      position: fixed;
+      right: 16px;
+      width: min(360px, calc(100vw - 32px));
+      z-index: 2147483647;
+    }
+
+    #amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521[hidden] {
+      display: none;
+    }
+
+    #amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521 .amazi-branding-logo {
+      align-items: center;
+      align-self: stretch;
+      background: var(--amazi-branding-accent-soft);
+      border: 1px solid rgb(69 162 238 / 24%);
+      border-radius: 10px;
+      display: flex;
+      flex: 0 0 44px;
+      justify-content: center;
+    }
+
+    #amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521 .amazi-branding-logo svg {
+      height: 25px;
+      width: 25px;
+    }
+
+    #amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521 .amazi-branding-content {
+      align-self: center;
+      flex: 1;
+      min-width: 0;
+    }
+
+    #amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521 .amazi-branding-title {
+      align-items: center;
+      display: flex;
+      font-size: 13px;
+      font-weight: 650;
+      gap: 7px;
+      letter-spacing: -0.01em;
+      line-height: 18px;
+    }
+
+    #amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521 .amazi-branding-preview-dot {
+      background: #fdb022;
+      border-radius: 9999px;
+      box-shadow: 0 0 0 3px rgb(253 176 34 / 14%);
+      display: inline-block;
+      flex: 0 0 auto;
+      height: 7px;
+      width: 7px;
+    }
+
+    #amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521 .amazi-branding-body {
+      color: var(--amazi-branding-muted);
+      display: block;
+      font-size: 11px;
+      line-height: 16px;
+      margin-top: 3px;
+    }
+
+    #amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521 .amazi-branding-close {
+      align-items: center;
+      appearance: none;
+      align-self: flex-start;
+      background: transparent;
+      border: 0;
+      border-radius: 7px;
+      color: var(--amazi-branding-muted);
+      cursor: pointer;
+      display: flex;
+      flex: 0 0 auto;
+      height: 28px;
+      justify-content: center;
+      margin: -4px -4px 0 0;
+      padding: 0;
+      width: 28px;
+    }
+
+    #amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521 .amazi-branding-close:hover {
+      background: var(--amazi-branding-hover);
+      color: var(--amazi-branding-foreground);
+    }
+
+    #amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521 .amazi-branding-close svg {
+      height: 15px;
+      width: 15px;
+    }
+
+    @media (max-width: 640px) {
+      #amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521 {
+        bottom: 8px;
+        right: 8px;
+        width: min(360px, calc(100vw - 16px));
+      }
+    }
+  </style>
+  <span class="amazi-branding-logo" aria-hidden="true">
+    <svg viewBox="0 0 26 26" fill="none">
+      <path d="M24.3421 18.7436C25.1937 20.2186 24.1292 22.0623 22.426 22.0623C21.6362 22.0623 20.9217 21.6288 20.4405 21.0025C18.6584 18.683 15.8565 17.1879 12.7053 17.1879C9.55418 17.1879 6.75232 18.683 4.9702 21.0025C4.48901 21.6288 3.77445 22.0623 2.98464 22.0623C1.2814 22.0623 0.216873 20.2185 1.0685 18.7435L10.4835 2.43617C11.471 0.725829 13.9397 0.725832 14.9271 2.43618L24.3421 18.7436Z" fill="var(--amazi-branding-accent)"/>
+    </svg>
+  </span>
+  <span class="amazi-branding-content">
+    <span class="amazi-branding-title">
+      <span class="amazi-branding-preview-dot" aria-hidden="true"></span>
+      Development preview
+    </span>
+    <span class="amazi-branding-body">Changes shown here are not published to production.</span>
+  </span>
+    <button class="amazi-branding-close" type="button" aria-label="Close development preview">
+      <svg aria-hidden="true" viewBox="0 0 16 16" fill="none">
+        <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+    </button>
+  <script>
+    (() => {
+      const banner = document.getElementById("amazi-preview-banner-3fc62e08-bec5-4b90-857e-3311c1539521");
+      if (!banner) return;
+      const isAutomatedCapture =
+        navigator.webdriver || navigator.userAgent.includes("HeadlessChrome");
+      if (window.self !== window.top || isAutomatedCapture) {
+        banner.remove();
+        return;
+      }
+      banner.querySelector(".amazi-branding-close")?.addEventListener("click", () => {
+        banner.remove();
+      });
+      banner.hidden = false;
+    })();
+  </script>
+</aside></body>
+</html>
