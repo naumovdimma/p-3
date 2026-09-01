@@ -53,6 +53,13 @@ export interface ContractSection {
   body: string;
 }
 
+export interface ContractObject {
+  /** Порядковый номер объекта в проекте. */
+  number: string;
+  name: string;
+  address: string;
+}
+
 export interface ContractData {
   number: string;
   /** ISO-дата договора */
@@ -63,6 +70,8 @@ export interface ContractData {
   bank: BankDetails;
   object_name: string;
   object_address: string;
+  /** Структурированный список объектов; legacy fields выше остаются для старых шаблонов. */
+  objects?: ContractObject[];
   vat_percent: number;
   /** Аванс в процентах от стоимости работ (100 — полная предоплата) */
   advance_percent: number;
@@ -85,7 +94,19 @@ export function formatContractAddresses(value: string): string {
   return addresses.join('; ');
 }
 
-export function contractObjectPhrase(data: Pick<ContractData, 'object_name' | 'object_address'>): string {
+export function formatContractObjects(objects: ContractObject[] | undefined): string {
+  return (objects ?? []).map((object) => {
+    const name = object.name.trim();
+    const address = object.address.trim();
+    const number = object.number.trim();
+    const label = [number && `объект № ${number}`, name && `«${name}»`].filter(Boolean).join(' ');
+    return [label, address && `расположенный по адресу: ${address}`].filter(Boolean).join(', ');
+  }).filter(Boolean).join('; ');
+}
+
+export function contractObjectPhrase(data: Pick<ContractData, 'object_name' | 'object_address' | 'objects'>): string {
+  const structured = formatContractObjects(data.objects);
+  if (structured) return structured;
   const name = data.object_name.trim();
   const addresses = formatContractAddresses(data.object_address);
   const addressPhrase = addresses ? `расположенном${name ? '' : 'ых'} по адрес${addresses.includes(';') ? 'ам' : 'у'}: ${addresses}` : '';
@@ -431,7 +452,7 @@ export function generateContractPdf(data: ContractData): Blob {
   doc.text('ТЕХНИЧЕСКОЕ ЗАДАНИЕ', pageW / 2, y, { align: 'center' });
   y += 9;
 
-  paragraph(`Объект: ${[data.object_name, data.object_address].filter(Boolean).join(', ') || '—'}`, { bold: true, gap: 4 });
+  paragraph(`Объект: ${contractObjectPhrase(data) || '—'}`, { bold: true, gap: 4 });
   const tz = data.tz_text.split('\n').map((p) => p.trim()).filter(Boolean);
   (tz.length ? tz : ['Состав и объём работ определяются Сметным расчётом (Приложение № 1).']).forEach((p) => paragraph(p));
   y += 6;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contractObjectPhrase, formatContractAddresses, type ContractData } from '@/services/contract-pdf-generator';
+import { contractObjectPhrase, formatContractAddresses, formatContractObjects, type ContractData } from '@/services/contract-pdf-generator';
 import { editorTextFor, highlightedEditorHtml, updateDynamicValues } from './contract-editor-content';
 
 const data = (objectAddress: string): ContractData => ({
@@ -12,6 +12,15 @@ const data = (objectAddress: string): ContractData => ({
 });
 
 describe('contract address CRM values', () => {
+  it('keeps each project object number, name, and address together', () => {
+    const objects = [
+      { number: '1', name: 'Северный', address: 'ул. Ленина, 1' },
+      { number: '2', name: 'Южный', address: 'ул. Мира, 2' },
+    ];
+    expect(formatContractObjects(objects)).toBe('объект № 1 «Северный», расположенный по адресу: ул. Ленина, 1; объект № 2 «Южный», расположенный по адресу: ул. Мира, 2');
+    expect(contractObjectPhrase({ ...data(''), objects })).toContain('объект № 2 «Южный»');
+  });
+
   it('normalizes one or several addresses and handles absence', () => {
     expect(formatContractAddresses('  ул. Ленина, 1;\n ул. Мира, 2 ')).toBe('ул. Ленина, 1; ул. Мира, 2');
     expect(contractObjectPhrase(data('ул. Ленина, 1; ул. Мира, 2'))).toContain('расположенном по адресам: ул. Ленина, 1; ул. Мира, 2');

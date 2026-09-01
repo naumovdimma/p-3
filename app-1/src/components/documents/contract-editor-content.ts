@@ -1,9 +1,9 @@
-import { contractObjectPhrase, formatContractAddresses, type ContractData, type ContractSection } from '@/services/contract-pdf-generator';
+import { contractObjectPhrase, formatContractAddresses, formatContractObjects, type ContractData, type ContractSection } from '@/services/contract-pdf-generator';
 
 const dynamicValueLabels = (data: ContractData) => [
   ['Номер договора', data.number], ['Город', data.city], ['Заказчик', data.customer.name],
-  ['Юридический адрес', data.customer.address], ['Адреса объектов', formatContractAddresses(data.object_address)],
-  ['Наименование объекта', data.object_name], ['Ответственный подрядчика', data.responsible_contractor],
+  ['Юридический адрес', data.customer.address], ['Объекты проекта', formatContractObjects(data.objects) || formatContractAddresses(data.object_address)],
+  ['Ответственный подрядчика', data.responsible_contractor],
   ['Ответственный заказчика', data.responsible_customer],
   // Single-character values (especially numeric CRM values) are too
   // ambiguous to decorate by substring: a value of "1" would turn every
@@ -34,8 +34,8 @@ export function highlightedEditorHtml(text: string, data: ContractData): string 
 }
 
 export function updateDynamicValues(text: string, previous: ContractData, current: ContractData): string {
-  const oldValues = [previous.number, previous.city, previous.customer.name, previous.customer.address, formatContractAddresses(previous.object_address), previous.object_name, previous.responsible_contractor, previous.responsible_customer];
-  const newValues = [current.number, current.city, current.customer.name, current.customer.address, formatContractAddresses(current.object_address), current.object_name, current.responsible_contractor, current.responsible_customer];
+  const oldValues = [previous.number, previous.city, previous.customer.name, previous.customer.address, formatContractObjects(previous.objects) || formatContractAddresses(previous.object_address), previous.object_name, previous.responsible_contractor, previous.responsible_customer];
+  const newValues = [current.number, current.city, current.customer.name, current.customer.address, formatContractObjects(current.objects) || formatContractAddresses(current.object_address), current.object_name, current.responsible_contractor, current.responsible_customer];
   let result = oldValues.reduce((value, oldValue, index) => {
     const nextValue = newValues[index];
     return oldValue && nextValue && oldValue !== nextValue ? value.split(oldValue).join(nextValue) : value;

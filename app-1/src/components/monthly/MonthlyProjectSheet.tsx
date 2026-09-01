@@ -1233,6 +1233,11 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
           number: String(project.request_number || ''),
           object_name: project.title || '',
           object_address: project.addresses?.[0]?.address || '',
+          objects: (project.addresses ?? []).map((site, index) => ({
+            number: String(index + 1),
+            name: project.title || '',
+            address: site.address,
+          })),
           customer: {
             name: project.client_name || '',
             inn: project.client_inn || '',

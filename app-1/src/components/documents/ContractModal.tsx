@@ -19,11 +19,13 @@ import {
   type ContractEstimateLine,
   type ContractParty,
   type ContractSection,
+  type ContractObject,
 } from '@/services/contract-pdf-generator';
 import { rubInWords } from '@/services/rub-in-words';
 import { legalEntitiesApi, subscribeLegalEntities, type LegalEntity } from '@/services/legal-entities';
 import { ContractEditor } from './ContractEditor';
 import { ContractRequisitesSection } from './ContractRequisitesSection';
+import { ContractObjectsFields } from './ContractObjectsFields';
 import { editorTextFor, highlightedEditorHtml, sectionsFromEditorText, updateDynamicValues } from './contract-editor-content';
 const BANK_STORAGE_KEY = 'r3-invoice-bank-details';
 function loadBank(): BankDetails {
@@ -43,6 +45,7 @@ export interface ContractPrefill {
   city?: string;
   object_name?: string;
   object_address?: string;
+  objects?: ContractObject[];
   customer?: Partial<ContractParty>;
   estimate?: ContractEstimateLine[];
   tz_text?: string;
@@ -71,8 +74,7 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
   const [selectedLegalEntityId, setSelectedLegalEntityId] = useState('');
   const [legalEntitiesState, setLegalEntitiesState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [showBank, setShowBank] = useState(false);
-  const [objectName, setObjectName] = useState('');
-  const [objectAddress, setObjectAddress] = useState('');
+  const [objects, setObjects] = useState<ContractObject[]>([]);
   const [vatPercent, setVatPercent] = useState(5);
   const [advancePercent, setAdvancePercent] = useState(100);
   const [advanceDays, setAdvanceDays] = useState(3);
@@ -101,8 +103,9 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
       city,
       customer,
       bank,
-      object_name: objectName,
-      object_address: objectAddress,
+      object_name: objects[0]?.name ?? '',
+      object_address: objects[0]?.address ?? '',
+      objects,
       vat_percent: vatPercent,
       advance_percent: advancePercent,
       advance_days: advanceDays,
@@ -116,7 +119,7 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
       tz_text: tzText,
       copies,
     }),
-    [number, date, city, customer, bank, objectName, objectAddress, vatPercent, advancePercent, advanceDays,
+    [number, date, city, customer, bank, objects, vatPercent, advancePercent, advanceDays,
       workDays, warrantyMonths, penaltyPercent, respContractor, respCustomer, sections, estimate, tzText, copies],
   );
   // Подставляем данные проекта/КП при каждом открытии
@@ -145,8 +148,9 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
     setBank(saved);
     setSelectedLegalEntityId(selected?.id ?? '');
     setShowBank(!saved.account && !saved.bik);
-    setObjectName(prefill?.object_name ?? '');
-    setObjectAddress(prefill?.object_address ?? '');
+    setObjects(prefill?.objects?.length ? prefill.objects.map((object) => ({ ...object })) : [{
+      number: '1', name: prefill?.object_name ?? '', address: prefill?.object_address ?? '',
+    }]);
     setAdvancePercent(prefill?.advance_percent ?? 100);
     setRespContractor(prefill?.responsible_contractor ?? '');
     setRespCustomer(prefill?.responsible_customer ?? '');
@@ -196,8 +200,16 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
       dynamicDataRef.current = { ...data, sections: nextSections };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, sections.length, number, city, objectName, objectAddress, customer.name]);
+  }, [open, sections.length, number, city, objects, customer.name]);
   const { total, vat, advance } = contractTotals(data);
+  const patchObject = (number: string, patch: Partial<ContractObject>) => {
+    setObjects((prev) => prev.map((object) => (object.number === number ? { ...object, ...patch } : object)));
+  };
+  const addObject = () => setObjects((prev) => [...prev, { number: String(prev.length + 1), name: '', address: '' }]);
+  const removeObject = (number: string) => setObjects((prev) => {
+    const next = prev.filter((object) => object.number !== number);
+    return next.map((object, index) => ({ ...object, number: String(index + 1) }));
+  });
   const patchLine = (id: string, patch: Partial<ContractEstimateLine>) => {
     setEstimate((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
   };
@@ -300,17 +312,7 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
             </div>
           </div>
 
-          {/* Объект */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <Label className="typo-descriptor">Наименование объекта</Label>
-              <Input className="h-9 text-sm" value={objectName} onChange={(e) => setObjectName(e.target.value)} placeholder="Сопряжение систем БЦ «Северный»" />
-            </div>
-            <div className="space-y-1">
-              <Label className="typo-descriptor">Адреса объектов</Label>
-                <Input className="h-9 text-sm" value={objectAddress} onChange={(e) => setObjectAddress(e.target.value)} placeholder="По одному адресу в строке или через ;" />
-            </div>
-          </div>
+          <ContractObjectsFields objects={objects} onChange={patchObject} onAdd={addObject} onRemove={removeObject} />
 
           {/* Заказчик */}
           <div className="rounded-xl border border-border p-3 space-y-3">
