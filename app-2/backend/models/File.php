@@ -15,7 +15,7 @@ class File extends ActiveRecord
     {
         return [
             [['entity_type', 'entity_id', 'original_name', 'path'], 'required'],
-            [['project_id', 'task_id', 'entity_id', 'size'], 'integer'],
+            [['project_id', 'task_id', 'entity_id', 'size', 'uploaded_by_employee_id'], 'integer'],
             ['entity_type', 'string', 'max' => 50],
             ['category', 'string', 'max' => 100],
             ['original_name', 'string', 'max' => 500],

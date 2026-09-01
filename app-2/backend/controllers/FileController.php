@@ -7,6 +7,8 @@ use backend\models\Project;
 use backend\models\Task;
 use Yii;
 use yii\web\UploadedFile;
+use backend\models\Employee;
+use backend\services\AuthenticationService;
 
 class FileController extends BaseApiController
 {
@@ -86,6 +88,9 @@ class FileController extends BaseApiController
         $model->path = '/uploads/' . $fileName;
         $model->mime_type = $file->type;
         $model->size = $file->size;
+        $user = AuthenticationService::currentUser();
+        $uploader = Employee::findOne(['user_id' => $user->id]);
+        $model->uploaded_by_employee_id = $uploader?->id;
 
         if (!$model->save()) {
             throw new \yii\web\ServerErrorHttpException('Failed to save file record: ' . implode(', ', $model->getFirstErrors()));
@@ -93,5 +98,11 @@ class FileController extends BaseApiController
 
         Yii::$app->response->statusCode = 201;
         return $model;
+    }
+
+    public function actionProjectPnr(int $project_id): array
+    {
+        $designerId = (int) Yii::$app->request->get('designer_id');
+        return File::find()->alias('f')->innerJoin('{{%task}} t', 't.id = f.task_id')->where(['f.project_id' => $project_id, 't.stage' => 'commissioning', 't.assignee_employee_id' => $designerId, 'f.uploaded_by_employee_id' => $designerId])->orderBy(['f.created_at' => SORT_DESC])->all();
     }
 }

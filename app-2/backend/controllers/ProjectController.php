@@ -8,6 +8,7 @@ use backend\models\ProjectTimeline;
 use backend\models\Task;
 use backend\services\AuthorizationService;
 use backend\services\InstallerAssignmentService;
+use backend\services\DesignerAssignmentService;
 use backend\services\ProjectTaskCleanupService;
 use Yii;
 use yii\web\BadRequestHttpException;
@@ -105,6 +106,20 @@ class ProjectController extends BaseApiController
         $project = Project::findOne($id);
         if (!$project) throw new NotFoundHttpException('Project not found');
         return ['success' => true] + InstallerAssignmentService::request($project);
+    }
+
+    public function actionRequestDesigner(int $id): array
+    {
+        $project = Project::findOne($id);
+        if (!$project) throw new NotFoundHttpException('Project not found');
+        return ['success' => true] + DesignerAssignmentService::request($project);
+    }
+
+    public function actionAssignDesigner(int $id): array
+    {
+        $project = Project::findOne($id);
+        if (!$project) throw new NotFoundHttpException('Project not found');
+        return ['success' => true] + DesignerAssignmentService::assign($project, (int) Yii::$app->request->post('employee_id'));
     }
 
     /**

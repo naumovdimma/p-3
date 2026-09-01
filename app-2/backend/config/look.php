@@ -73,11 +73,14 @@ return [
                 'POST api/stage-deadline/upsert' => 'stage-deadline/upsert',
                 'POST api/project/<id:\d+>/assign-installer' => 'project/assign-installer',
                 'POST api/project/<id:\d+>/request-installer' => 'project/request-installer',
+                'POST api/project/<id:\d+>/request-designer' => 'project/request-designer',
+                'POST api/project/<id:\d+>/assign-designer' => 'project/assign-designer',
                 'PUT api/task-status-override/upsert' => 'task-status-override/upsert',
                 'POST api/task-status-override/upsert' => 'task-status-override/upsert',
                 'GET api/task-status-override' => 'task-status-override/index',
                 'DELETE api/task-status-override/<id>' => 'task-status-override/delete',
                 'POST api/task/sync-auto' => 'task/sync-auto',
+                'GET api/file/project-pnr' => 'file/project-pnr',
 
                 // ── Notifications ──
                 'GET    api/notifications'                  => 'notification/index',
