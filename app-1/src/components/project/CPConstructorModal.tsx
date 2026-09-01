@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Project, PaymentType, DirectCommercialFormat, AuctionFZ, CPVersion, CPEntityPricing } from '@/types/project';
+import { Project, PaymentType, DirectCommercialFormat, AuctionFZ, CPVersion, CPVersionItem, CPEntityPricing } from '@/types/project';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -84,6 +84,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
   const [generating, setGenerating] = useState(false);
   const [entities, setEntities] = useState<LegalEntity[]>(() => legalEntitiesApi.list());
   const [activeTab, setActiveTab] = useState<string>('all');
+  const [hydrationWarning, setHydrationWarning] = useState<string | undefined>();
   useEffect(() => {
     if (!open) return;
     setCatalogState('loading');
@@ -92,6 +93,37 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
   }, [open]);
   useEffect(() => subscribeLegalEntities(() => setEntities(legalEntitiesApi.list())), []);
   useEffect(() => { if (open) void legalEntitiesApi.load().catch(() => undefined); }, [open]);
+  // Restore the last snapshot when editing. Older snapshots did not persist the
+  // catalog id or address scope, so resolve them by name and keep their legacy
+  // scope (or the address embedded by older clients) when available.
+  useEffect(() => {
+    if (!open || catalog.length === 0) return;
+    const latest = (sales.cp_versions ?? []).slice().sort((a, b) => b.version - a.version)[0];
+    if (!latest?.items?.length) {
+      setSelectedItems([]);
+      setHydrationWarning(undefined);
+      return;
+    }
+    const sites = project.sites && project.sites.length > 0 ? project.sites : [];
+    const restored: SelectedItem[] = [];
+    let missing = 0;
+    for (const saved of latest.items) {
+      const savedRecord = saved as CPVersionItem & { address?: string };
+      const item = catalog.find((candidate) =>
+        savedRecord.priceId != null
+          ? String(candidate.id) === String(savedRecord.priceId)
+          : candidate.name === savedRecord.name,
+      );
+      if (!item) { missing += 1; continue; }
+      const siteId = savedRecord.siteId
+        || sites.find((site) => site.address && site.address === savedRecord.address)?.id
+        || (sites.length === 1 ? sites[0].id : sites.length === 0 ? `legacy-${project.id}` : COMMON_SCOPE);
+      restored.push({ priceId: String(item.id), qty: Math.max(1, Number(saved.qty) || 1), siteId });
+    }
+    setSelectedItems(restored);
+    setHydrationWarning(missing > 0 ? `Не удалось восстановить позиций: ${missing}. Проверьте каталог.` : undefined);
+    if (missing > 0) toast.warning(`Часть позиций КП не найдена в каталоге: ${missing}`);
+  }, [open, catalog, sales.cp_versions, project.sites]);
   const [siteScope, setSiteScope] = useState<string>(() => {
     if (project.sites && project.sites[0]?.id) return project.sites[0].id;
     return `legacy-${project.id}`;
@@ -115,8 +147,8 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
     { id: COMMON_SCOPE, label: 'Общее' },
   ];
 
-  const updateSales = (partial: Partial<typeof sales>) => {
-    onProjectUpdate?.({ sales: { ...sales, ...partial } });
+  const updateSales = async (partial: Partial<typeof sales>) => {
+    await onProjectUpdate?.({ sales: { ...sales, ...partial } });
   };
 
   const selectedEntityIds = sales.cp_legal_entity_ids ?? (sales.cp_entity_pricing ? Object.keys(sales.cp_entity_pricing) : []);
@@ -209,6 +241,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
           <DialogDescription>
             Заявка {project.request_number} — {project.title}
           </DialogDescription>
+          {hydrationWarning && <p className="text-sm text-amber-600">{hydrationWarning}</p>}
         </DialogHeader>
 
         <div className="space-y-5">
@@ -684,7 +717,8 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                     try {
                       await filesApi.upload(project.id, file, 'cp');
                     } catch (e) {
-                      console.warn('Failed to upload CP to backend', e);
+                      console.error('Failed to upload CP to backend', e);
+                      throw new Error(`Не удалось сохранить файл «${g.fileName}»`);
                     }
                   }
                   const url = URL.createObjectURL(g.blob);
@@ -699,6 +733,8 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                   total_monthly: finalMonthly,
                   files: generated.map(g => g.fileName),
                   items: enrichedItems.map(e => ({
+                    priceId: e.priceId,
+                    siteId: e.siteId,
                     name: e.item.name,
                     unit: e.item.unit,
                     qty: e.qty,
@@ -706,7 +742,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                     is_monthly: e.isMonthly,
                   })),
                 };
-                updateSales({
+                await updateSales({
                   cp_generated: true,
                   cp_status: 'generated',
                   // Do not carry the removed user-facing КП kind into new snapshots.

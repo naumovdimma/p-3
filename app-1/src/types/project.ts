@@ -20,6 +20,9 @@ export const CP_KIND_LABELS: Record<CPKind, string> = { standard: 'Типово�
 
 /** Версия КП — фиксируется при каждой генерации */
 export interface CPVersionItem {
+  /** Stable catalog/scope references added in v2; optional for historic snapshots. */
+  priceId?: string;
+  siteId?: string;
   name: string;
   unit: string;
   qty: number;

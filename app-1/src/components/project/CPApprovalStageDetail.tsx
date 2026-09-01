@@ -236,9 +236,9 @@ function PartnerCPsCard({ project }: Props) {
   const [entities, setEntities] = useState<LegalEntity[]>(() => legalEntitiesApi.list());
   const { files } = useProjectFiles(String(project.id));
   useEffect(() => subscribeLegalEntities(() => setEntities(legalEntitiesApi.list())), []);
-  const primary = entities.find((entity) => entity.is_default) ?? legalEntitiesApi.default();
   const generated = Object.values(project.sales.cp_entity_pricing ?? {})
-    .filter((entry) => entry.legal_entity_id !== primary.id && entry.files.length > 0)
+    // НМЦК включает КП основного и всех выбранных дополнительных юрлиц.
+    .filter((entry) => entry.files.length > 0)
     .map((entry) => ({ entry, entity: entities.find((candidate) => candidate.id === entry.legal_entity_id) }))
     .filter((row): row is { entry: NonNullable<typeof row.entry>; entity: LegalEntity } => Boolean(row.entity));
 

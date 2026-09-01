@@ -12,6 +12,7 @@ import { useRole } from '@/contexts/RoleContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { canCreateProject, canEditProject, getProjectAccessMode } from '@/lib/permissions';
 import { Eye, MessageSquare } from 'lucide-react';
+import { toast } from 'sonner';
 
 const ALL_COLUMNS: KanbanColumn[] = ['incoming', 'sales_quiz', 'cp_approval', 'supply', 'installation', 'mounting', 'commissioning', 'handover_112', 'documents', 'maintenance', 'completed', 'cancelled'];
 const AGENT_COLUMNS: KanbanColumn[] = ['incoming', 'sales_quiz', 'cp_approval', 'supply'];
@@ -263,7 +264,11 @@ export function KanbanBoard() {
             setSelectedProject(fresh);
             setProjects(prev => prev.map(p => p.id === fresh.id ? fresh : p));
           } catch (e) {
-            console.warn('[KanbanBoard] Failed to persist project update', e);
+            console.error('[KanbanBoard] Failed to persist project update', e);
+            setSelectedProject(selectedProject);
+            setProjects(prev => prev.map(p => p.id === selectedProject.id ? selectedProject : p));
+            toast.error('Не удалось сохранить изменения проекта. Проверьте соединение и повторите попытку.');
+            throw e;
           }
         }}
         onMoveToColumn={(projectId, column) => {
