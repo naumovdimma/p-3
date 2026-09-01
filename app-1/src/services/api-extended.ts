@@ -18,6 +18,17 @@ export interface TaskPayload {
   created_by?: string;
 }
 
+export interface AutoTaskSyncPayload {
+  project_id: number | string;
+  title: string;
+  description?: string;
+  assignee_role: string;
+  status?: string;
+  priority?: string;
+  deadline?: string | null;
+  stage: string;
+}
+
 export const tasksApi = {
   async getAll(filters?: {
     project_id?: string;
@@ -57,6 +68,11 @@ export const tasksApi = {
       }
     }
     return { id: `t_${Date.now()}`, ...data, created_at: new Date().toISOString() };
+  },
+
+  async syncAuto(data: AutoTaskSyncPayload): Promise<any> {
+    if (!(await isBackendAvailable())) throw new Error('Бэкенд недоступен — задача не синхронизирована');
+    return http.post<any>('/task/sync-auto', data);
   },
 
   async update(id: string, data: Partial<TaskPayload>): Promise<any> {

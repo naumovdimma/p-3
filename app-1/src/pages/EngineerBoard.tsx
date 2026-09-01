@@ -691,9 +691,16 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
   }, [project?.id, open]);
 
   useEffect(() => {
-    if (bt && open) {
+    if (!bt || !open) return;
+    setDeadline(bt.task.deadline ? new Date(bt.task.deadline) : undefined);
+    const backendId = Number((bt.task as ProjectTask & { _backendId?: string })._backendId);
+    if (Number.isInteger(backendId) && backendId > 0) {
+      filesApi.getByTask(backendId).then((files) => setAttachments(files.map((file: any) => ({
+        id: String(file.id), name: file.original_name, size: Number(file.size || 0),
+        uploaded_at: file.created_at, url: file.path,
+      })))).catch(() => setAttachments(getTaskAttachments(bt.task.id)));
+    } else {
       setAttachments(getTaskAttachments(bt.task.id));
-      setDeadline(bt.task.deadline ? new Date(bt.task.deadline) : undefined);
     }
   }, [bt?.task.id, bt?.task.deadline, open]);
   const [fileDragOver, setFileDragOver] = useState(false);
@@ -708,9 +715,27 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
 
   const processDroppedFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const numericTaskId = Number(t.id);
-    if (!Number.isInteger(numericTaskId) || numericTaskId <= 0) {
-      toast.error('Вложение доступно только для синхронизированной задачи с backend ID');
+    let numericTaskId = Number((t as ProjectTask & { _backendId?: string })._backendId);
+    try {
+      if (!Number.isInteger(numericTaskId) || numericTaskId <= 0) {
+        if (!project) throw new Error('Не удалось определить проект задачи');
+        const synced = await tasksApi.syncAuto({
+          project_id: project.id,
+          title: t.title,
+          description: t.description,
+          assignee_role: t.assignee_role,
+          status: t.status,
+          priority: t.priority,
+          deadline: t.deadline || null,
+          stage: t.stage,
+        });
+        numericTaskId = Number(synced.id);
+        if (!Number.isInteger(numericTaskId) || numericTaskId <= 0) {
+          throw new Error('Синхронизация задачи вернула некорректный идентификатор');
+        }
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось синхронизировать задачу');
       return;
     }
     const newAttachments: TaskAttachment[] = [];
@@ -1821,6 +1846,19 @@ export default function EngineerBoard() {
         } as ProjectTask;
       });
 
+      // A generated task becomes a backend task only when it is first used.
+      // Keep the stable generated card as the visual source and attach the
+      // backend id to it, instead of rendering a second card from the pool.
+      const backendAuto = new Map(
+        (backendTasks as any[])
+          .filter((t: any) => !t.is_manual)
+          .map((t: any) => [`${t.project_id}:${t.stage}:${t.title}:${t.assignee_role}`, t]),
+      );
+      const materializedAuto = projectTasks.map((task) => {
+        const backend = backendAuto.get(`${task.project_id}:${task.stage}:${task.title}:${task.assignee_role}`);
+        return backend ? { ...task, _backendId: String(backend.id) } : task;
+      });
+
 
       // Also load localStorage manual tasks as fallback
       let localManual: ProjectTask[] = [];
@@ -1846,7 +1884,7 @@ export default function EngineerBoard() {
         visibleAuto = projectTasks.filter(t => roleFilters.includes(t.assignee_role));
       }
 
-      let allManual = [...backendManual, ...localManual];
+      let allManual = [...backendManual.filter((task) => !(backendAuto.has(`${task.project_id}:${task.stage}:${task.title}:${task.assignee_role}`))), ...localManual];
       // Deduplicate by title+project_id (prefer backend)
       const seen = new Set(backendManual.map(t => `${t.project_id}:${t.title}`));
       allManual = [...backendManual, ...localManual.filter(t => !seen.has(`${t.project_id}:${t.title}`))];
@@ -1858,7 +1896,7 @@ export default function EngineerBoard() {
       const subtaskOverrides = getSubtaskOverrides();
       const statusOverrides = getTaskStatusOverrides();
 
-      const combined = filterCancelledProjectTasks([...visibleAuto, ...allManual].map(task => {
+      const combined = filterCancelledProjectTasks([...materializedAuto.filter(t => !roleFilters || roleFilters.includes(t.assignee_role)), ...allManual].map(task => {
         const hasDeadline = Object.prototype.hasOwnProperty.call(deadlineOverrides, task.id);
         const hasSubtasks = Object.prototype.hasOwnProperty.call(subtaskOverrides, task.id);
         const overrideStatus = statusOverrides[task.id];

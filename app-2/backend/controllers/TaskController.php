@@ -3,6 +3,7 @@
 namespace backend\controllers;
 
 use backend\models\Task;
+use Yii;
 
 class TaskController extends BaseApiController
 {
@@ -13,6 +14,42 @@ class TaskController extends BaseApiController
         $actions = parent::actions();
         $actions['index']['prepareDataProvider'] = [$this, 'prepareDataProvider'];
         return $actions;
+    }
+
+    /** Materialize an auto-generated task once, keeping the operation idempotent. */
+    public function actionSyncAuto(): Task
+    {
+        $body = Yii::$app->request->bodyParams;
+        $projectId = (int) ($body['project_id'] ?? 0);
+        $title = trim((string) ($body['title'] ?? ''));
+        $stage = trim((string) ($body['stage'] ?? ''));
+        $assigneeRole = trim((string) ($body['assignee_role'] ?? ''));
+        if (!$projectId || $title === '' || $stage === '' || $assigneeRole === '') {
+            throw new \yii\web\BadRequestHttpException('Недостаточно данных для синхронизации задачи');
+        }
+
+        $task = Task::find()->where([
+            'project_id' => $projectId, 'title' => $title, 'stage' => $stage,
+            'assignee_role' => $assigneeRole, 'is_manual' => false,
+        ])->orderBy(['id' => SORT_ASC])->one();
+
+        if (!$task) {
+            $task = new Task();
+            $task->setAttributes([
+                'project_id' => $projectId, 'title' => $title,
+                'description' => $body['description'] ?? null,
+                'assignee_role' => $assigneeRole, 'status' => $body['status'] ?? 'todo',
+                'priority' => $body['priority'] ?? 'medium', 'deadline' => $body['deadline'] ?? null,
+                'stage' => $stage, 'is_manual' => false, 'created_by' => 'auto-sync',
+            ], false);
+            if (!$task->save()) {
+                throw new \yii\web\ServerErrorHttpException(
+                    'Не удалось синхронизировать задачу: ' . implode(', ', $task->getFirstErrors())
+                );
+            }
+            Yii::$app->response->statusCode = 201;
+        }
+        return $task;
     }
 
     public function prepareDataProvider(): \yii\data\ActiveDataProvider

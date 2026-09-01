@@ -76,6 +76,7 @@ return [
                 'POST api/task-status-override/upsert' => 'task-status-override/upsert',
                 'GET api/task-status-override' => 'task-status-override/index',
                 'DELETE api/task-status-override/<id>' => 'task-status-override/delete',
+                'POST api/task/sync-auto' => 'task/sync-auto',
 
                 // ── Notifications ──
                 'GET    api/notifications'                  => 'notification/index',

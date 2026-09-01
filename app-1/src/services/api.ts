@@ -499,6 +499,11 @@ export const filesApi = {
       uploaded_at: res.created_at || new Date().toISOString() };
   },
 
+  async getByTask(taskId: number): Promise<any[]> {
+    if (!(await isBackendAvailable())) return [];
+    return http.get<any[]>('/file', { task_id: taskId });
+  },
+
   async delete(fileId: string): Promise<void> {
     if (await isBackendAvailable()) {
       try {
