@@ -184,6 +184,9 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
   const isManagement = role === 'director' || role === 'deputy_director';
   const [createOpen, setCreateOpen] = useState(false);
   const [manualTasks, setManualTasks] = useState<ProjectTask[]>([]);
+  // Auto tasks are rendered from the stable in-code catalog.  Backend rows are
+  // only their persisted state (and attachments), never additional cards.
+  const [backendAutoTasks, setBackendAutoTasks] = useState<any[]>([]);
   const [loadingTasks, setLoadingTasks] = useState(false);
 
   // Load manual tasks from backend
@@ -194,7 +197,9 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
         project_id: project.id,
         stage: project.column,
       });
-      const mapped: ProjectTask[] = backendTasks.map((t: any) => {
+      const isManualTask = (task: any) => task.is_manual === true;
+      setBackendAutoTasks(backendTasks.filter((task: any) => !isManualTask(task)));
+      const mapped: ProjectTask[] = backendTasks.filter(isManualTask).map((t: any) => {
         const lines = String(t.description || '').split('\n');
         const nameLine = lines.find((l: string) => l.startsWith('Исполнитель: '));
         const body = lines.filter((l: string) => !l.startsWith('Исполнитель: ')).join('\n').trim();
@@ -247,7 +252,32 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
     };
   }, [loadManualTasks]);
 
-  const tasks = [...autoTasks, ...manualTasks];
+  const autoTasksWithBackendState = autoTasks.map((task) => {
+    const backend = backendAutoTasks.find((candidate) => (
+      String(candidate.project_id) === String(task.project_id)
+      && candidate.stage === task.stage
+      && candidate.title === task.title
+      && candidate.assignee_role === task.assignee_role
+    ));
+    if (!backend) return task;
+
+    const attachments = Array.isArray(backend.files)
+      ? backend.files.map((file: any) => ({
+        id: String(file.id),
+        name: file.original_name || file.name,
+        size: Number(file.size || 0),
+        uploaded_at: file.created_at,
+        url: file.path,
+      }))
+      : task.attachments;
+    return {
+      ...task,
+      _backendId: String(backend.id),
+      status: backend.status || task.status,
+      ...(attachments ? { attachments } : {}),
+    } as ProjectTask;
+  });
+  const tasks = [...autoTasksWithBackendState, ...manualTasks];
 
   const STAGE_OPTIONS: KanbanColumn[] = ['incoming', 'sales_quiz', 'cp_approval', 'supply', 'installation', 'mounting', 'commissioning', 'handover_112', 'documents', 'maintenance'];
 
