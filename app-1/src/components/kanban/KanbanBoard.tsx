@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from '@/lib/router-compat';
 import { Project, KanbanColumn, Employee } from '@/types/project';
 import { projectsApi, employeesApi, timelineApi } from '@/services/api';
@@ -59,6 +59,7 @@ export function KanbanBoard() {
   const [scrollToComments, setScrollToComments] = useState(false);
   const [draggedProject, setDraggedProject] = useState<Project | null>(null);
   const [filters, setFilters] = useState<KanbanFilters>(emptyFilters);
+  const projectUpdateQueue = useRef(Promise.resolve());
   const [sortKey, setSortKey] = useState<SortKey>('priority');
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
   // Лиды агента. null = ещё не загружено
@@ -256,17 +257,26 @@ export function KanbanBoard() {
         onScrollToCommentsDone={() => setScrollToComments(false)}
         onProjectUpdate={async (updates) => {
           if (!selectedProject) return;
-          const updated = { ...selectedProject, ...updates };
+          const projectId = selectedProject.id;
+          const updated = {
+            ...selectedProject,
+            ...updates,
+            ...(updates.production
+              ? { production: { ...selectedProject.production, ...updates.production } }
+              : {}),
+          };
           setSelectedProject(updated);
-          setProjects(prev => prev.map(p => p.id === updated.id ? updated : p));
+          setProjects(prev => prev.map(p => p.id === projectId ? updated : p));
           try {
-            const fresh = await projectsApi.update(selectedProject.id, updates);
+            // Preserve ordering in the UI as well as in the server merge.
+            // This prevents a late refresh from replacing the latest draft.
+            const result = projectUpdateQueue.current.then(() => projectsApi.update(projectId, updates));
+            projectUpdateQueue.current = result.then(() => undefined, () => undefined);
+            const fresh = await result;
             setSelectedProject(fresh);
             setProjects(prev => prev.map(p => p.id === fresh.id ? fresh : p));
           } catch (e) {
             console.error('[KanbanBoard] Failed to persist project update', e);
-            setSelectedProject(selectedProject);
-            setProjects(prev => prev.map(p => p.id === selectedProject.id ? selectedProject : p));
             toast.error('Не удалось сохранить изменения проекта. Проверьте соединение и повторите попытку.');
             throw e;
           }

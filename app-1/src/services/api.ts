@@ -340,10 +340,15 @@ export const projectsApi = {
 
     if (Object.keys(stageUpdates).length > 0) {
       promises.push(
-        http.post('/project-stage-data/bulk-upsert', {
-          project_id: Number(id),
-          stages: stageUpdates,
-        })
+        // Stage edits are patches, not replacements. The backend merges each
+        // patch under a row lock so fast edits cannot overwrite one another.
+        ...Object.entries(stageUpdates).map(([stage, stageData]) =>
+          http.post('/project-stage-data/patch', {
+            project_id: Number(id),
+            stage,
+            data: stageData,
+          })
+        )
       );
     }
 

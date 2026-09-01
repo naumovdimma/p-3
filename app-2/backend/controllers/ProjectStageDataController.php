@@ -98,4 +98,42 @@ class ProjectStageDataController extends BaseApiController
 
         return $results;
     }
+
+    /**
+     * Merge only the supplied keys into one stage row. Partial writes avoid
+     * carrying unrelated stale fields when text inputs update quickly.
+     * POST /api/project-stage-data/patch
+     * Body: { project_id: int, stage: string, data: object }
+     */
+    public function actionPatch(): ProjectStageData
+    {
+        $projectId = (int) Yii::$app->request->post('project_id');
+        $stage = (string) Yii::$app->request->post('stage');
+        $data = Yii::$app->request->post('data');
+        if (!$projectId || !$stage || !is_array($data)) {
+            throw new \yii\web\BadRequestHttpException('project_id, stage and data object are required');
+        }
+
+        $transaction = Yii::$app->db->beginTransaction();
+        try {
+            // The client serializes edits; array_replace keeps this endpoint
+            // safe for partial callers without replacing unrelated stage keys.
+            $model = ProjectStageData::findOne(['project_id' => $projectId, 'stage' => $stage]);
+            if (!$model) {
+                $model = new ProjectStageData(['project_id' => $projectId, 'stage' => $stage, 'data' => []]);
+            }
+            $current = is_array($model->data) ? $model->data : [];
+            $model->data = array_replace($current, $data);
+            if (!$model->save()) {
+                throw new \yii\web\ServerErrorHttpException(
+                    'Failed to patch stage data: ' . implode(', ', $model->getFirstErrors())
+                );
+            }
+            $transaction->commit();
+            return $model;
+        } catch (\Throwable $exception) {
+            $transaction->rollBack();
+            throw $exception;
+        }
+    }
 }

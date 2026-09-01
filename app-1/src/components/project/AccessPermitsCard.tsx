@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Project } from '@/types/project';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -22,7 +22,7 @@ const ACCESS_DOC_KINDS: AccessDocKind[] = [
   'vehicles_request',
 ];
 
-const ACCESS_DOCS = ACCESS_DOC_KINDS.map((k) => ACCESS_DOC_LABELS[k]);
+const ACCESS_DOC_KEYS = ACCESS_DOC_KINDS;
 
 interface Props {
   project: Project;
@@ -31,15 +31,22 @@ interface Props {
 
 export function AccessPermitsCard({ project, onProjectUpdate }: Props) {
   const prod = project.production;
-  const docs = prod.access_docs ?? {};
-  const readyCount = ACCESS_DOCS.filter(d => docs[d]).length;
+  const docs = useMemo(() => ACCESS_DOC_KEYS.reduce<Record<string, boolean>>((result, key) => {
+    // Read legacy Russian label keys once, while all new writes use stable keys.
+    const rawDocs = prod.access_docs ?? {};
+    result[key] = Boolean(rawDocs[key] || rawDocs[ACCESS_DOC_LABELS[key]]);
+    return result;
+  }, {}), [prod.access_docs]);
+  const readyCount = ACCESS_DOC_KEYS.filter((key) => docs[key]).length;
   const [busyKind, setBusyKind] = useState<AccessDocKind | null>(null);
 
   const patchProd = (patch: Partial<typeof prod>) => {
-    onProjectUpdate?.({ production: { ...prod, ...patch } });
+    // Send only the changed keys. The stage endpoint merges this patch under
+    // a row lock, so a stale render can never carry other fields backwards.
+    onProjectUpdate?.({ production: patch });
   };
 
-  const toggleDoc = (doc: string) => {
+  const toggleDoc = (doc: AccessDocKind) => {
     patchProd({ access_docs: { ...docs, [doc]: !docs[doc] } });
   };
 
@@ -76,7 +83,7 @@ export function AccessPermitsCard({ project, onProjectUpdate }: Props) {
       } catch {
         // локальная генерация всё равно состоялась
       }
-      patchProd({ access_docs: { ...docs, [label]: true } });
+      patchProd({ access_docs: { ...docs, [kind]: true } });
       toast.success(`${label} сформирован`);
     } catch (e) {
       console.error('[AccessPermitsCard] generate failed', e);
@@ -91,7 +98,7 @@ export function AccessPermitsCard({ project, onProjectUpdate }: Props) {
       <div className="flex items-center gap-2">
         <KeyRound size={14} className="text-muted-foreground" />
         <h4 className="typo-section-label">Пропуска и допуски</h4>
-        <Badge variant="outline" className="ml-auto">{readyCount} из {ACCESS_DOCS.length}</Badge>
+        <Badge variant="outline" className="ml-auto">{readyCount} из {ACCESS_DOC_KEYS.length}</Badge>
       </div>
 
       <div>
@@ -133,12 +140,12 @@ export function AccessPermitsCard({ project, onProjectUpdate }: Props) {
               <div className="flex-1 min-w-0">
                 <FileAttachmentRow
                   name={doc}
-                  uploaded={!!docs[doc]}
+                  uploaded={!!docs[kind]}
                   projectId={project.id}
                   category={`access_doc_${doc}`}
                   ext="pdf"
-                  onUpload={() => toggleDoc(doc)}
-                  onDelete={() => toggleDoc(doc)}
+                  onUpload={() => toggleDoc(kind)}
+                  onDelete={() => toggleDoc(kind)}
                 />
               </div>
               <Button

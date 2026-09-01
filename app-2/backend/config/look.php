@@ -68,6 +68,7 @@ return [
                 // ── Custom actions ──
                 'POST api/project-stage-data/upsert' => 'project-stage-data/upsert',
                 'POST api/project-stage-data/bulk-upsert' => 'project-stage-data/bulk-upsert',
+                'POST api/project-stage-data/patch' => 'project-stage-data/patch',
                 'POST api/questionnaire/upsert' => 'questionnaire/upsert',
                 'POST api/stage-deadline/upsert' => 'stage-deadline/upsert',
                 'POST api/project/<id:\d+>/assign-installer' => 'project/assign-installer',
