@@ -8,10 +8,9 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import {
   User, Hash, Mail, Phone, MessageCircle, Send, Globe, Copy, Clock, MapPin,
-  Pencil, Check, FileText, Calculator, History, Users, FileCheck, Paperclip, Receipt,
+  Pencil, Check, FileText, Calculator, History, Users, FileCheck, Paperclip,
 } from 'lucide-react';
 import { CPConstructorModal } from './CPConstructorModal';
-import { InvoiceModal, type InvoicePrefill } from '@/components/documents/InvoiceModal';
 import { useProjectFiles } from '@/hooks/useProjectFiles';
 import { legalEntitiesApi, subscribeLegalEntities, type LegalEntity } from '@/services/legal-entities';
 
@@ -62,7 +61,6 @@ export function CPApprovalStageDetail({ project, onProjectUpdate }: Props) {
     client_comment: project.client_comment || '',
   });
   const [cpModalOpen, setCpModalOpen] = useState(false);
-  const [invoiceOpen, setInvoiceOpen] = useState(false);
 
   const handleSave = () => {
     onProjectUpdate?.(editData);
@@ -94,25 +92,6 @@ export function CPApprovalStageDetail({ project, onProjectUpdate }: Props) {
       return tb - ta;
     })[0];
   })();
-  // Автозаполнение счёта из последней версии КП
-  const lastCpVersion = (sales.cp_versions ?? []).slice().sort((a, b) => b.version - a.version)[0];
-  const qd = sales.questionnaire_data;
-  const invoicePrefill: InvoicePrefill = {
-    number: String(project.request_number || ''),
-    buyer_name: qd?.full_name || project.client_name || '',
-    buyer_inn: project.client_inn || qd?.inn || '',
-    buyer_address: qd?.object_address || project.address || '',
-    buyer_phone: project.client_phone || '',
-    lines: (lastCpVersion?.items ?? [])
-      .filter((it) => !it.is_monthly)
-      .map((it, i) => ({
-        id: `cp-${i}`,
-        name: it.name,
-        unit: it.unit,
-        qty: it.qty,
-        price: it.price,
-      })),
-  };
 
   const cpFileUrl = cpFile ? `${FILE_BASE_URL}${cpFile.path.startsWith('/') ? '' : '/'}${cpFile.path}` : undefined;
 
@@ -161,19 +140,6 @@ export function CPApprovalStageDetail({ project, onProjectUpdate }: Props) {
           <Calculator size={16} /> Сформировать КП
         </Button>
       )}
-
-      {sales.cp_generated && (
-        <Button variant="outline" className="w-full gap-2" onClick={() => setInvoiceOpen(true)}>
-          <Receipt size={14} /> Сформировать счёт по КП
-        </Button>
-      )}
-
-      <InvoiceModal
-        open={invoiceOpen}
-        onOpenChange={setInvoiceOpen}
-        projectId={project.id}
-        prefill={invoicePrefill}
-      />
 
       <CPConstructorModal
         open={cpModalOpen}

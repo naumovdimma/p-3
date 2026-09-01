@@ -13,10 +13,11 @@ import { cn } from '@/lib/utils';
 import {
   User, Hash, Mail, Phone, MessageCircle, Send, Globe, Copy, Clock, MapPin,
   Pencil, Check, FileText, Upload, Shield, Sparkles, Plus, X, CheckCircle2,
-  DollarSign, ListChecks, ClipboardList, Gavel, Store, Handshake, RefreshCw, FileSignature, AlertTriangle,
+  DollarSign, ListChecks, ClipboardList, Gavel, Store, Handshake, RefreshCw, FileSignature, AlertTriangle, Receipt,
 } from 'lucide-react';
 import { FileAttachmentRow } from './FileAttachmentRow';
 import { ContractModal, type ContractPrefill } from '@/components/documents/ContractModal';
+import { InvoiceModal, type InvoicePrefill } from '@/components/documents/InvoiceModal';
 import { TzAiAnalysisCard } from './TzAiAnalysisCard';
 import { lookupEisProcurement } from '@/services/eis';
 
@@ -110,6 +111,7 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
   const timeLabel = minutesAgo < 60 ? `${minutesAgo} мин. назад` : minutesAgo < 1440 ? `${Math.floor(minutesAgo / 60)} ч. назад` : `${Math.floor(minutesAgo / 1440)} дн. назад`;
 
   const [contractOpen, setContractOpen] = useState(false);
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [editing, setEditing] = useState(false);
 
   const [editData, setEditData] = useState({
@@ -120,10 +122,24 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
     client_comment: project.client_comment || '',
   });
 
+  // Счёт формируется на этапе заключения договора из последней версии КП.
+  const sales = project.sales;
+  const lastCpVersion = (sales.cp_versions ?? []).slice().sort((a, b) => b.version - a.version)[0];
+  const invoiceQd = sales.questionnaire_data;
+  const invoicePrefill: InvoicePrefill = {
+    number: String(project.request_number || ''),
+    buyer_name: invoiceQd?.full_name || project.client_name || '',
+    buyer_inn: project.client_inn || invoiceQd?.inn || '',
+    buyer_address: invoiceQd?.object_address || project.address || '',
+    buyer_phone: project.client_phone || '',
+    lines: (lastCpVersion?.items ?? [])
+      .filter((it) => !it.is_monthly)
+      .map((it, i) => ({ id: `cp-${i}`, name: it.name, unit: it.unit, qty: it.qty, price: it.price })),
+  };
+
   const [aiReviewing, setAiReviewing] = useState(false);
   const [newDoc, setNewDoc] = useState('');
 
-  const sales = project.sales;
   const isClientContract = sales.contract_status === 'client';
   const isOurContract = sales.contract_status === 'ours';
   const hasAdvance = sales.has_advance;
@@ -756,6 +772,15 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
             />
           </div>
         </SectionCard>
+      )}
+
+      {sales.cp_generated && (
+        <>
+          <Button variant="outline" className="w-full gap-2" onClick={() => setInvoiceOpen(true)}>
+            <Receipt size={14} /> Сформировать счёт по КП
+          </Button>
+          <InvoiceModal open={invoiceOpen} onOpenChange={setInvoiceOpen} projectId={project.id} prefill={invoicePrefill} />
+        </>
       )}
 
       {/* ── Advance Payment ── */}
