@@ -20,6 +20,7 @@ import { ContractModal, type ContractPrefill } from '@/components/documents/Cont
 import { InvoiceModal, type InvoicePrefill } from '@/components/documents/InvoiceModal';
 import { TzAiAnalysisCard } from './TzAiAnalysisCard';
 import { lookupEisProcurement } from '@/services/eis';
+import { useProjectFiles } from '@/hooks/useProjectFiles';
 
 
 
@@ -139,6 +140,8 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
 
   const [aiReviewing, setAiReviewing] = useState(false);
   const [newDoc, setNewDoc] = useState('');
+  const { files: contractFiles } = useProjectFiles(String(project.id));
+  const generatedContractFiles = contractFiles.filter((file) => file.category === 'contract_draft' && /\.(pdf|docx)$/i.test(file.original_name || ''));
 
   const isClientContract = sales.contract_status === 'client';
   const isOurContract = sales.contract_status === 'ours';
@@ -764,6 +767,15 @@ export function ContractStageDetail({ project, onProjectUpdate }: Props) {
               category="contract_draft"
               accept="application/pdf,.doc,.docx,image/*"
             />
+            <div className="flex flex-wrap gap-2">
+              {generatedContractFiles.map((file) => {
+                const href = `${(import.meta.env.VITE_API_URL || 'https://backend-lly-crm.ruyou.ru/api').replace(/\/api$/, '')}${file.path.startsWith('/') ? '' : '/'}${file.path}`;
+                const isWord = /\.docx$/i.test(file.original_name);
+                return <a key={file.id} href={href} download={file.original_name} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs hover:bg-accent">
+                  <FileText size={12} /> {isWord ? 'Скачать Word' : 'Скачать PDF'}
+                </a>;
+              })}
+            </div>
             <FileAttachmentRow
               name="Подписанный скан договора"
               uploaded={false}

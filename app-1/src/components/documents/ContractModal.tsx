@@ -27,6 +27,7 @@ import { ContractEditor } from './ContractEditor';
 import { ContractRequisitesSection } from './ContractRequisitesSection';
 import { ContractObjectsFields } from './ContractObjectsFields';
 import { editorTextFor, highlightedEditorHtml, sectionsFromEditorText, updateDynamicValues } from './contract-editor-content';
+import { downloadBlob, generateContractDocx } from '@/services/docx-generators';
 const BANK_STORAGE_KEY = 'r3-invoice-bank-details';
 function loadBank(): BankDetails {
   try {
@@ -235,7 +236,7 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
     toast.success('Данные CRM подставлены в договор');
   };
 
-  const generate = async () => {
+  const generate = async (format: 'pdf' | 'docx') => {
     if (!customer.name.trim()) {
       toast.error('Укажите заказчика');
       return;
@@ -248,15 +249,11 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
     try {
       localStorage.setItem(BANK_STORAGE_KEY, JSON.stringify(bank));
       const pdfData = { ...data, sections: sectionsFromEditorText(editorText, sections) };
-      const blob = generateContractPdf(pdfData);
-      const fileName = makeContractFileName(pdfData);
-
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      a.click();
-      URL.revokeObjectURL(url);
+      const pdfBlob = generateContractPdf(pdfData);
+      const pdfName = makeContractFileName(pdfData);
+      const blob = format === 'pdf' ? pdfBlob : await generateContractDocx(pdfData, pdfData.sections);
+      const fileName = format === 'pdf' ? pdfName : pdfName.replace(/\.pdf$/i, '.docx');
+      downloadBlob(blob, fileName);
 
       if (onGenerated) {
         try {
@@ -266,13 +263,12 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
         }
       } else if (projectId) {
         try {
-          await filesApi.upload(String(projectId), new File([blob], fileName, { type: 'application/pdf' }), 'contract_draft');
+          await filesApi.upload(String(projectId), new File([blob], fileName, { type: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), 'contract_draft');
         } catch (e) {
           console.warn('[ContractModal] upload failed', e);
         }
       }
-      toast.success('Договор сформирован');
-      onOpenChange(false);
+      toast.success(format === 'pdf' ? 'Договор в PDF сформирован' : 'Договор в Word сформирован');
     } catch (e) {
       console.error('[ContractModal] generate failed', e);
       toast.error('Не удалось сформировать договор');
@@ -481,10 +477,14 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Отмена</Button>
-          <Button className="gap-2" onClick={generate} disabled={busy}>
-            {busy ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />}
-            Сформировать договор
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" className="gap-2" onClick={() => generate('pdf')} disabled={busy}>
+              {busy ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />} Скачать PDF
+            </Button>
+            <Button className="gap-2" onClick={() => generate('docx')} disabled={busy}>
+              {busy ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />} Скачать Word
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

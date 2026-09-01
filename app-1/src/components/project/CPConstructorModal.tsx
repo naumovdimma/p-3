@@ -24,6 +24,7 @@ import { filesApi } from '@/services/api';
 import { refCategories } from '@/services/references-data';
 import { catalogPriceApi, type CatalogPriceItem } from '@/services/catalog-price';
 import { legalEntitiesApi, subscribeLegalEntities, toPdfCompany, type LegalEntity } from '@/services/legal-entities';
+import { downloadBlob, generateCPDocx } from '@/services/docx-generators';
 
 const MONTHLY_CATEGORIES = new Set(['price-maintenance', 'price-channels']);
 
@@ -693,15 +694,18 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
               try {
                 if (selectedEntities.length === 0) { toast.error('Выберите хотя бы одно юр. лицо'); return; }
                 const dateStr = new Date().toISOString().slice(0, 10);
-                const generated: Array<{ blob: Blob; fileName: string }> = [];
+                const generated: Array<{ blob: Blob; fileName: string; mime: string }> = [];
                 const nextPricing: Record<string, CPEntityPricing> = { ...baseEntityPricing };
                 for (const entity of selectedEntities) {
                   const pricing = getEntityPricing(entity);
                   const blob = generateCPPdf(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
                   const safeLabel = entity.name.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 40);
                   const fileName = `КП_${project.request_number}_${safeLabel}_v${pricing.version + 1}_${dateStr}.pdf`;
-                  generated.push({ blob, fileName });
-                  nextPricing[entity.id] = { ...pricing, version: pricing.version + 1, files: [fileName], updated_at: new Date().toISOString() };
+                  const docxBlob = await generateCPDocx(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly);
+                  const docxName = fileName.replace(/\.pdf$/i, '.docx');
+                  generated.push({ blob, fileName, mime: 'application/pdf' });
+                  generated.push({ blob: docxBlob, fileName: docxName, mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+                  nextPricing[entity.id] = { ...pricing, version: pricing.version + 1, files: [fileName, docxName], updated_at: new Date().toISOString() };
                 }
 
                 if (generated.length === 0) {
@@ -713,7 +717,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                   if (onGenerated) {
                     onGenerated(g.blob, g.fileName);
                   } else {
-                    const file = new File([g.blob], g.fileName, { type: 'application/pdf' });
+                    const file = new File([g.blob], g.fileName, { type: g.mime });
                     try {
                       await filesApi.upload(project.id, file, 'cp');
                     } catch (e) {
@@ -721,8 +725,12 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                       throw new Error(`Не удалось сохранить файл «${g.fileName}»`);
                     }
                   }
-                  const url = URL.createObjectURL(g.blob);
-                  window.open(url, '_blank');
+                  if (g.mime === 'application/pdf') {
+                    const url = URL.createObjectURL(g.blob);
+                    window.open(url, '_blank');
+                  } else {
+                    downloadBlob(g.blob, g.fileName);
+                  }
                 }
 
                 const nextVersion: CPVersion = {

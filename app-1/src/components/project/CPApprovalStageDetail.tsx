@@ -167,6 +167,7 @@ export function CPApprovalStageDetail({ project, onProjectUpdate }: Props) {
 function CPVersionsCard({ project, onProjectUpdate }: Props) {
   const sales = project.sales;
   const versions = sales.cp_versions ?? [];
+  const { files: projectFiles } = useProjectFiles(String(project.id));
   if (versions.length === 0) return null;
 
   return (
@@ -187,7 +188,22 @@ function CPVersionsCard({ project, onProjectUpdate }: Props) {
                 {typeof v.total_monthly === 'number' && v.total_monthly > 0 && ` · Ежемесячно: ${v.total_monthly.toLocaleString('ru-RU')} ₽`}
               </p>
               {v.files.length > 0 && (
-                <p className="typo-descriptor text-muted-foreground mt-0.5 truncate">{v.files.join(', ')}</p>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  {v.files.map((fileName) => {
+                    const file = projectFiles.find((candidate) => candidate.original_name === fileName);
+                    const href = file ? `${FILE_BASE_URL}${file.path.startsWith('/') ? '' : '/'}${file.path}` : undefined;
+                    const isWord = /\.docx$/i.test(fileName);
+                    return href ? (
+                      <a key={fileName} href={href} download={fileName} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs text-foreground hover:bg-accent">
+                        <FileText size={12} /> {isWord ? 'Скачать Word' : 'Скачать PDF'}
+                      </a>
+                    ) : (
+                      <span key={fileName} className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-border px-2 py-1 text-xs text-muted-foreground" title="Файл ещё не найден в хранилище">
+                        {isWord ? 'Word ещё не сформирован' : 'PDF ещё не найден'}
+                      </span>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </div>
