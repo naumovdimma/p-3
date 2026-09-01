@@ -20,7 +20,8 @@ import { employeesApi } from '@/services/api';
 import { installerAssignmentApi } from '@/services/api-extended';
 import { surveyAssignmentApi } from '@/services/survey-assignment-api';
 import { downloadCrewListPdf } from '@/services/crew-list-pdf-generator';
-import { FileAttachmentRow } from './FileAttachmentRow';
+import { useSurveyTaskFiles } from '@/hooks/useSurveyTaskFiles';
+import { SurveyFilesList } from './SurveyFilesList';
 
 
 /* ── Shared UI blocks ── */
@@ -331,6 +332,7 @@ function SurveyBlock({ project, onProjectUpdate }: {
   const [result, setResult] = useState(sales.survey_result || '');
   const { role } = useRole();
   const [engineers, setEngineers] = useState<Employee[]>([]);
+  const { files: surveyFiles, loading: surveyFilesLoading } = useSurveyTaskFiles(project.id, sales.survey_engineer_id);
   const canRequest = role === 'head_manager' || role === 'object_manager';
   const canAssign = role === 'tech_director' || role === 'director' || role === 'deputy_director';
   const surveyRequested = sales.survey_requested || !!sales.survey_engineer_id;
@@ -345,7 +347,7 @@ function SurveyBlock({ project, onProjectUpdate }: {
     onProjectUpdate?.({ sales: { ...sales, ...updates } });
   };
 
-  const attachmentsReady = !!sales.survey_photos_uploaded && !!sales.survey_schemes_uploaded;
+  const attachmentsReady = surveyFiles.length > 0;
   const canComplete = !!sales.survey_date && !!sales.survey_engineer_id && attachmentsReady && result.trim().length > 0;
   const done = !!sales.survey_completed_at;
 
@@ -397,38 +399,7 @@ function SurveyBlock({ project, onProjectUpdate }: {
 
         <div className="space-y-1.5">
           <Label className="typo-text font-medium">Материалы обследования</Label>
-          <div className="space-y-1.5">
-            <FileAttachmentRow
-              name="Фотографии объекта"
-              uploaded={!!sales.survey_photos_uploaded}
-              projectId={project.id}
-              category="survey_photos"
-              accept="image/*"
-              multiple
-              onUpload={() => patch({ survey_photos_uploaded: true })}
-              onDelete={() => patch({ survey_photos_uploaded: false })}
-            />
-            <FileAttachmentRow
-              name="Видео обхода (при необходимости)"
-              uploaded={!!sales.survey_video_uploaded}
-              projectId={project.id}
-              category="survey_video"
-              accept="video/*"
-              multiple
-              onUpload={() => patch({ survey_video_uploaded: true })}
-              onDelete={() => patch({ survey_video_uploaded: false })}
-            />
-            <FileAttachmentRow
-              name="Схемы и планы с замерами"
-              uploaded={!!sales.survey_schemes_uploaded}
-              projectId={project.id}
-              category="survey_schemes"
-              accept="application/pdf,image/*"
-              multiple
-              onUpload={() => patch({ survey_schemes_uploaded: true })}
-              onDelete={() => patch({ survey_schemes_uploaded: false })}
-            />
-          </div>
+          <SurveyFilesList files={surveyFiles} loading={surveyFilesLoading} />
         </div>
 
         <div className="space-y-1.5">
@@ -470,7 +441,7 @@ function SurveyBlock({ project, onProjectUpdate }: {
             </Button>
             {!canComplete && (
               <span className="typo-descriptor text-muted-foreground">
-                Нужны дата, инженер, фото, схемы и результат
+                Нужны дата, инженер, хотя бы один файл и результат
               </span>
             )}
           </div>
