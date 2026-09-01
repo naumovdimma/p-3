@@ -5,8 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
-import { FileText, Plus, Trash2, FileDown, Landmark, User, Loader2, RefreshCw, ListChecks } from 'lucide-react';
+import { FileText, Plus, Trash2, FileDown, Landmark, User, Loader2, RefreshCw, ListChecks, Pencil, RotateCcw, Database } from 'lucide-react';
 import { toast } from 'sonner';
 import { filesApi } from '@/services/api';
 import { R3_BANK_DEFAULTS, type BankDetails } from '@/services/invoice-pdf-generator';
@@ -22,9 +21,7 @@ import {
   type ContractSection,
 } from '@/services/contract-pdf-generator';
 import { rubInWords } from '@/services/rub-in-words';
-
 const BANK_STORAGE_KEY = 'r3-invoice-bank-details';
-
 function loadBank(): BankDetails {
   try {
     const raw = localStorage.getItem(BANK_STORAGE_KEY);
@@ -34,11 +31,42 @@ function loadBank(): BankDetails {
   }
   return R3_BANK_DEFAULTS;
 }
-
 function emptyLine(): ContractEstimateLine {
   return { id: `e-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: '', unit: 'шт.', qty: 1, price: 0 };
 }
+const dynamicValueLabels = (data: ContractData) => [
+  ['Номер договора', data.number], ['Город', data.city], ['Заказчик', data.customer.name],
+  ['Юридический адрес', data.customer.address], ['Адрес объекта', data.object_address],
+  ['Наименование объекта', data.object_name], ['Ответственный подрядчика', data.responsible_contractor],
+  ['Ответственный заказчика', data.responsible_customer],
+].filter(([, value]) => value.trim().length > 0) as [string, string][];
 
+function editorTextFor(sections: ContractSection[], data: ContractData): string {
+  const heading = [`ДОГОВОР № ${data.number || '—'}`, `г. ${data.city || '—'}`, `Заказчик: ${data.customer.name || '—'}`,
+    `Юридический адрес: ${data.customer.address || '—'}`, '', ''].join('\n');
+  return `${heading}${sections.map((section) => `${section.title}\n${section.body}`).join('\n\n')}`;
+}
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] ?? char));
+}
+function highlightedEditorHtml(text: string, data: ContractData): string {
+  let html = escapeHtml(text);
+  dynamicValueLabels(data).sort((a, b) => b[1].length - a[1].length).forEach(([label, value]) => {
+    const escaped = escapeHtml(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    html = html.replace(new RegExp(escaped, 'g'), `<mark class="contract-variable" title="${escapeHtml(label)} · значение из CRM">${escapeHtml(value)}</mark>`);
+  });
+  return html.replace(/\n/g, '<br />');
+}
+function sectionsFromEditorText(text: string, original: ContractSection[]): ContractSection[] {
+  return original.map((section, index) => {
+    const start = text.indexOf(section.title);
+    if (start < 0) return section;
+    const bodyStart = start + section.title.length;
+    const nextStarts = original.slice(index + 1).map((next) => text.indexOf(next.title, bodyStart)).filter((position) => position >= 0);
+    const body = text.slice(bodyStart, nextStarts[0] ?? text.length).replace(/^\s+/, '').trim();
+    return { ...section, body };
+  });
+}
 export interface ContractPrefill {
   number?: string;
   city?: string;
@@ -85,10 +113,11 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
   const [estimate, setEstimate] = useState<ContractEstimateLine[]>([emptyLine()]);
   const [tzText, setTzText] = useState('');
   const [sections, setSections] = useState<ContractSection[]>([]);
+  const [editorText, setEditorText] = useState('');
+  const [editing, setEditing] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const patchCustomer = (patch: Partial<ContractParty>) => setCustomer((prev) => ({ ...prev, ...patch }));
-
   const data: ContractData = useMemo(
     () => ({
       number,
@@ -114,7 +143,6 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
     [number, date, city, customer, bank, objectName, objectAddress, vatPercent, advancePercent, advanceDays,
       workDays, warrantyMonths, penaltyPercent, respContractor, respCustomer, sections, estimate, tzText, copies],
   );
-
   // Подставляем данные проекта/КП при каждом открытии
   useEffect(() => {
     if (!open) return;
@@ -135,26 +163,46 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
     setEstimate(lines);
     setTzText(prefill?.tz_text ?? '');
     setSections([]);
+    setEditorText('');
+    setEditing(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-
   // Текст пунктов пересобираем только по кнопке (чтобы не терять правки), но первый раз — автоматически
   useEffect(() => {
     if (open && sections.length === 0) {
-      setSections(buildContractSections({ ...data, sections: [] }));
+      const nextSections = buildContractSections({ ...data, sections: [] });
+      setSections(nextSections);
+      setEditorText(editorTextFor(nextSections, data));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, sections.length]);
-
   const { total, vat, advance } = contractTotals(data);
-
   const patchLine = (id: string, patch: Partial<ContractEstimateLine>) => {
     setEstimate((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
   };
-
   const rebuild = () => {
-    setSections(buildContractSections({ ...data, sections: [] }));
+    if (!window.confirm('Пересобрать договор по данным CRM? Ручные изменения в тексте будут заменены.')) return;
+    const nextSections = buildContractSections({ ...data, sections: [] });
+    setSections(nextSections);
+    setEditorText(editorTextFor(nextSections, data));
+    setEditing(false);
     toast.success('Текст договора пересобран по актуальным данным');
+  };
+  const rollback = () => {
+    if (!window.confirm('Вы уверены? Все ручные изменения в тексте договора будут потеряны.')) return;
+    const nextSections = buildContractSections({ ...data, sections: [] });
+    setSections(nextSections);
+    setEditorText(editorTextFor(nextSections, data));
+    setEditing(false);
+    toast.success('Договор возвращён к исходному тексту');
+  };
+
+  const refill = () => {
+    const nextSections = buildContractSections({ ...data, sections: [] });
+    setSections(nextSections);
+    setEditorText(editorTextFor(nextSections, data));
+    setEditing(false);
+    toast.success('Данные CRM подставлены в договор');
   };
 
   const generate = async () => {
@@ -169,8 +217,9 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
     setBusy(true);
     try {
       localStorage.setItem(BANK_STORAGE_KEY, JSON.stringify(bank));
-      const blob = generateContractPdf(data);
-      const fileName = makeContractFileName(data);
+      const pdfData = { ...data, sections: sectionsFromEditorText(editorText, sections) };
+      const blob = generateContractPdf(pdfData);
+      const fileName = makeContractFileName(pdfData);
 
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -396,33 +445,45 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
             <Textarea className="text-sm min-h-[110px]" value={tzText} onChange={(e) => setTzText(e.target.value)} placeholder="1. Общие требования...&#10;2. Состав работ..." />
           </div>
 
-          {/* Пункты договора */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="typo-section-label">Пункты договора</span>
-              <Button variant="outline" size="sm" className="gap-1.5" onClick={rebuild}>
-                <RefreshCw size={14} /> Пересобрать текст
-              </Button>
+          {/* Единый WYSIWYG-текст договора */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="typo-section-label">Текст договора</div>
+                <div className="text-xs text-muted-foreground mt-1">Редактируйте обычный текст прямо в документе. Выделенные места подтягиваются из CRM.</div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant={editing ? 'default' : 'outline'} size="sm" className="gap-1.5" onClick={() => setEditing((value) => !value)}>
+                  <Pencil size={14} /> {editing ? 'Завершить редактирование' : 'Редактировать'}
+                </Button>
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={refill}>
+                  <Database size={14} /> Дозаполнить
+                </Button>
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={rollback}>
+                  <RotateCcw size={14} /> Вернуть исходный текст
+                </Button>
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={rebuild}>
+                  <RefreshCw size={14} /> Пересобрать
+                </Button>
+              </div>
             </div>
-            <Accordion type="multiple" className="rounded-xl border border-border divide-y divide-border">
-              {sections.map((s, i) => (
-                <AccordionItem key={s.id} value={s.id} className="border-0 px-3">
-                  <AccordionTrigger className="text-sm py-3">{i + 1}. {s.title}</AccordionTrigger>
-                  <AccordionContent className="pb-3 space-y-2">
-                    <Input
-                      className="h-9 text-sm"
-                      value={s.title}
-                      onChange={(e) => setSections((prev) => prev.map((x) => (x.id === s.id ? { ...x, title: e.target.value } : x)))}
-                    />
-                    <Textarea
-                      className="text-sm min-h-[160px]"
-                      value={s.body}
-                      onChange={(e) => setSections((prev) => prev.map((x) => (x.id === s.id ? { ...x, body: e.target.value } : x)))}
-                    />
-                  </AccordionContent>
-                </AccordionItem>
-              ))}
-            </Accordion>
+            <div className="contract-editor-paper rounded-xl border border-border bg-background p-6 shadow-sm">
+              <div
+                key={editing ? 'editing' : 'highlighted'}
+                contentEditable={editing}
+                suppressContentEditableWarning
+                role="textbox"
+                aria-label="Текст договора"
+                aria-multiline="true"
+                className="min-h-[520px] whitespace-pre-wrap text-[14px] leading-7 outline-none"
+                onInput={(event) => setEditorText(event.currentTarget.innerText)}
+                dangerouslySetInnerHTML={{ __html: editing ? escapeHtml(editorText).replace(/\n/g, '<br />') : highlightedEditorHtml(editorText, data) }}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5"><span className="inline-block h-3 w-6 rounded bg-primary/15 ring-1 ring-primary/30" /> Динамические данные CRM</span>
+              <span>При «Дозаполнить» актуальные значения заменят текст договора.</span>
+            </div>
           </div>
         </div>
 
