@@ -20,6 +20,10 @@ function escapeHtml(value: string): string {
   return value.replace(new RegExp('[&<>"]', 'g'), (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] ?? char));
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export function highlightedEditorHtml(text: string, data: ContractData): string {
   let html = escapeHtml(text);
   dynamicValueLabels(data).sort((a, b) => b[1].length - a[1].length).forEach(([label, value]) => {
@@ -32,10 +36,25 @@ export function highlightedEditorHtml(text: string, data: ContractData): string 
 export function updateDynamicValues(text: string, previous: ContractData, current: ContractData): string {
   const oldValues = [previous.number, previous.city, previous.customer.name, previous.customer.address, previous.object_address, previous.object_name, previous.responsible_contractor, previous.responsible_customer];
   const newValues = [current.number, current.city, current.customer.name, current.customer.address, current.object_address, current.object_name, current.responsible_contractor, current.responsible_customer];
-  return oldValues.reduce((result, oldValue, index) => {
+  let result = oldValues.reduce((value, oldValue, index) => {
     const nextValue = newValues[index];
-    return oldValue && nextValue && oldValue !== nextValue ? result.split(oldValue).join(nextValue) : result;
+    return oldValue && nextValue && oldValue !== nextValue ? value.split(oldValue).join(nextValue) : value;
   }, text);
+
+  // The first render can happen before the CRM/project request resolves. In
+  // that case the initial document contains placeholders ("—"), so there is
+  // no old value to replace above. Update only the labelled dynamic lines and
+  // the subject line; this keeps arbitrary text edited by the user intact.
+  const replaceLine = (label: string, value: string) => {
+    const replacement = value || '—';
+    result = result.replace(new RegExp(`^(${escapeRegExp(label)} )[^\\n]*`, 'gm'), `$1${replacement}`);
+  };
+  replaceLine('ДОГОВОР №', current.number);
+  replaceLine('г.', current.city);
+  replaceLine('Заказчик:', current.customer.name);
+  replaceLine('Юридический адрес:', current.customer.address);
+  result = result.replace(/(1\.1\. Подрядчик обязуется выполнить комплекс работ на объекте: )[^.\n]*(\.)/, `$1${[current.object_name, current.object_address && `расположенном по адресу: ${current.object_address}`].filter(Boolean).join(', ') || '—'}$2`);
+  return result;
 }
 
 export function sectionsFromEditorText(text: string, original: ContractSection[]): ContractSection[] {

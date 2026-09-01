@@ -89,6 +89,10 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
   const [editing, setEditing] = useState(true);
   const [busy, setBusy] = useState(false);
   const dynamicDataRef = useRef<ContractData | null>(null);
+  // Parents build the prefill object from live CRM/project state. Keep a
+  // stable value-based key so an async questionnaire response is applied
+  // while the modal is open, without resetting it on every parent render.
+  const prefillKey = JSON.stringify(prefill ?? {});
   const patchCustomer = (patch: Partial<ContractParty>) => setCustomer((prev) => ({ ...prev, ...patch }));
   const data: ContractData = useMemo(
     () => ({
@@ -153,7 +157,7 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
       setEditing(true);
       dynamicDataRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, prefillKey]);
 
   // The directory is loaded independently of the modal. Apply its default
   // card once it arrives, without reinitialising the document editor.
@@ -212,6 +216,10 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
     const nextText = previousData ? updateDynamicValues(editorText, previousData, data) : editorText;
     setEditorText(nextText);
     dynamicDataRef.current = { ...data, sections };
+    if (nextText === editorText) {
+      toast.info('Новых данных CRM для подстановки нет');
+      return;
+    }
     toast.success('Данные CRM подставлены в договор');
   };
 
