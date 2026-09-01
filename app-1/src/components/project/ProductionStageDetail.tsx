@@ -1,15 +1,12 @@
 import { useState } from 'react';
-import { Project, LeadChannel } from '@/types/project';
+import { Project } from '@/types/project';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import {
-  User, Mail, Phone, MessageCircle, Send, Globe, MapPin,
-  Pencil, Check, FileText, Package, AlertTriangle,
-  CheckCircle2, XCircle, Warehouse, ClipboardList, RefreshCw,
+  FileText, Package, AlertTriangle,
+  XCircle, Warehouse, ClipboardList, RefreshCw,
 } from 'lucide-react';
 import { FileAttachmentRow } from './FileAttachmentRow';
 import { SupplyProcurementCard } from './SupplyProcurementCard';
@@ -37,15 +34,7 @@ interface Props {
 }
 
 export function ProductionStageDetail({ project, onProjectUpdate }: Props) {
-  const [editing, setEditing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [editData, setEditData] = useState({
-    client_name: project.client_name,
-    client_phone: project.client_phone || '',
-    client_email: project.client_email || '',
-    address: project.address,
-    client_comment: project.client_comment || '',
-  });
 
   const prod = project.production;
   const requiredDocs = project.sales.required_next_stage_docs || [];
@@ -56,23 +45,6 @@ export function ProductionStageDetail({ project, onProjectUpdate }: Props) {
     'Бланк заявки на отключение каналов',
     ...(!hasTuTt ? ['Заполненный бланк заявления ТУ', 'Заполненный бланк заявления ТТ'] : []),
   ];
-
-  const handleSave = () => {
-    onProjectUpdate?.(editData);
-    setEditing(false);
-    toast.success('Данные клиента обновлены');
-  };
-
-  const handleStartEdit = () => {
-    setEditData({
-      client_name: project.client_name,
-      client_phone: project.client_phone || '',
-      client_email: project.client_email || '',
-      address: project.address,
-      client_comment: project.client_comment || '',
-    });
-    setEditing(true);
-  };
 
   const toggleDocUploaded = (docName: string) => {
     const uploaded = { ...prod.uploaded_docs };
@@ -104,73 +76,6 @@ export function ProductionStageDetail({ project, onProjectUpdate }: Props) {
 
   return (
     <div className="space-y-4">
-      {/* Client block */}
-      <SectionCard
-        title="Клиент"
-        icon={<User size={14} className="text-muted-foreground" />}
-        actions={
-          editing ? (
-            <Button variant="default" size="sm" className="gap-1.5 h-7" onClick={handleSave}>
-              <Check size={12} /> Сохранить
-            </Button>
-          ) : (
-            <Button variant="ghost" size="sm" className="gap-1.5 h-7 text-muted-foreground" onClick={handleStartEdit}>
-              <Pencil size={12} /> Изменить
-            </Button>
-          )
-        }
-      >
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 typo-descriptor"><User size={14} /> Имя / Компания</div>
-            {editing ? (
-              <Input className="w-[220px] h-8 text-sm" value={editData.client_name}
-                onChange={(e) => setEditData(d => ({ ...d, client_name: e.target.value }))} />
-            ) : (
-              <span className="typo-text font-medium">{project.client_name || '—'}</span>
-            )}
-          </div>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 typo-descriptor"><Phone size={14} /> Телефон</div>
-            {editing ? (
-              <Input className="w-[220px] h-8 text-sm font-mono" value={editData.client_phone}
-                onChange={(e) => setEditData(d => ({ ...d, client_phone: e.target.value }))} />
-            ) : project.client_phone ? (
-              <a href={`tel:${project.client_phone}`} className="typo-text text-primary hover:underline font-mono">{project.client_phone}</a>
-            ) : <span className="typo-descriptor">—</span>}
-          </div>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 typo-descriptor"><Mail size={14} /> Почта</div>
-            {editing ? (
-              <Input className="w-[220px] h-8 text-sm" value={editData.client_email}
-                onChange={(e) => setEditData(d => ({ ...d, client_email: e.target.value }))} />
-            ) : project.client_email ? (
-              <a href={`mailto:${project.client_email}`} className="typo-text text-primary hover:underline">{project.client_email}</a>
-            ) : <span className="typo-descriptor">—</span>}
-          </div>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 typo-descriptor"><MapPin size={14} /> Адрес</div>
-            {editing ? (
-              <Input className="w-[220px] h-8 text-sm" value={editData.address}
-                onChange={(e) => setEditData(d => ({ ...d, address: e.target.value }))} />
-            ) : (
-              <span className="typo-text">{project.address || '—'}</span>
-            )}
-          </div>
-          <div>
-            <div className="flex items-center gap-2 typo-descriptor mb-1.5"><MessageCircle size={14} /> Комментарий</div>
-            {editing ? (
-              <Textarea className="min-h-[60px] resize-none text-sm" value={editData.client_comment}
-                onChange={(e) => setEditData(d => ({ ...d, client_comment: e.target.value }))} />
-            ) : project.client_comment ? (
-              <div className="p-2.5 rounded-lg bg-muted/50 border border-border">
-                <p className="typo-text text-foreground whitespace-pre-wrap">{project.client_comment}</p>
-              </div>
-            ) : <span className="typo-descriptor">Не указан</span>}
-          </div>
-        </div>
-      </SectionCard>
-
       {/* Required docs from contract stage */}
       {requiredDocs.length > 0 && (
         <SectionCard title="Документы производства" icon={<FileText size={14} className="text-muted-foreground" />}>
