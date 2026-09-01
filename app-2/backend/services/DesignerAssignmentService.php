@@ -56,6 +56,13 @@ final class DesignerAssignmentService
         } catch (\Throwable $e) { $tx->rollBack(); throw $e; }
     }
 
+    public static function unassign(Project $project): void
+    {
+        ProjectAssignee::deleteAll(['project_id' => $project->id, 'role_slot' => 'designer']);
+        self::saveProduction($project, ['designer_assignee_id' => null, 'designer_assignee_name' => null, 'design_task_created' => false]);
+        Task::updateAll(['assignee_employee_id' => null], ['project_id' => $project->id, 'stage' => 'commissioning', 'is_manual' => false, 'status' => ['todo', 'in_progress']]);
+    }
+
     private static function saveProduction(Project $project, array $patch): void
     {
         $row = ProjectStageData::findOne(['project_id' => $project->id, 'stage' => 'production']) ?: new ProjectStageData(['project_id' => $project->id, 'stage' => 'production']);

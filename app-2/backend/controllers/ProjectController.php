@@ -9,6 +9,7 @@ use backend\models\Task;
 use backend\services\AuthorizationService;
 use backend\services\InstallerAssignmentService;
 use backend\services\DesignerAssignmentService;
+use backend\services\SurveyAssignmentService;
 use backend\services\ProjectTaskCleanupService;
 use Yii;
 use yii\web\BadRequestHttpException;
@@ -120,6 +121,30 @@ class ProjectController extends BaseApiController
         $project = Project::findOne($id);
         if (!$project) throw new NotFoundHttpException('Project not found');
         return ['success' => true] + DesignerAssignmentService::assign($project, (int) Yii::$app->request->post('employee_id'));
+    }
+
+    public function actionUnassignDesigner(int $id): array
+    {
+        $project = Project::findOne($id); if (!$project) throw new NotFoundHttpException('Project not found');
+        DesignerAssignmentService::unassign($project); return ['success' => true];
+    }
+
+    public function actionRequestSurvey(int $id): array
+    {
+        $project = Project::findOne($id); if (!$project) throw new NotFoundHttpException('Project not found');
+        return ['success' => true] + SurveyAssignmentService::request($project);
+    }
+
+    public function actionAssignSurvey(int $id): array
+    {
+        $project = Project::findOne($id); if (!$project) throw new NotFoundHttpException('Project not found');
+        return ['success' => true] + SurveyAssignmentService::assign($project, (int) Yii::$app->request->post('employee_id'));
+    }
+
+    public function actionUnassignSurvey(int $id): array
+    {
+        $project = Project::findOne($id); if (!$project) throw new NotFoundHttpException('Project not found');
+        SurveyAssignmentService::unassign($project); return ['success' => true];
     }
 
     /**

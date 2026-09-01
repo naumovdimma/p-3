@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { Ruler, ClipboardCheck, CheckCircle2, Circle, UserPlus, FileText } from 'lucide-react';
+import { Ruler, ClipboardCheck, CheckCircle2, Circle, UserPlus, FileText, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useRole } from '@/contexts/RoleContext';
 import { employeesApi, filesApi } from '@/services/api';
@@ -30,6 +30,8 @@ export function DesignPnrCard({ project, onProjectUpdate }: Props) {
   const canAssign = role === 'tech_director' || role === 'director' || role === 'deputy_director';
   const [designers, setDesigners] = useState<Employee[]>([]);
   const [pnrFiles, setPnrFiles] = useState<PnrFile[]>([]);
+  const [selectedDesigner, setSelectedDesigner] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (canAssign && !prod.designer_assignee_id) void employeesApi.getByRole('designer').then(setDesigners);
@@ -62,6 +64,13 @@ export function DesignPnrCard({ project, onProjectUpdate }: Props) {
     } catch { toast.error('Не удалось назначить проектировщика'); }
   };
 
+  const confirmDesigner = async () => {
+    if (!selectedDesigner) return;
+    setSaving(true);
+    await assignDesigner(selectedDesigner);
+    setSaving(false);
+  };
+
   const togglePnr = (id: string) => {
     const next = checklist.map(i => (i.id === id ? { ...i, done: !i.done } : i));
     const complete = next.every(i => i.done);
@@ -84,31 +93,14 @@ export function DesignPnrCard({ project, onProjectUpdate }: Props) {
         </div>
 
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="typo-descriptor">Проектировщик</span>
-            {prod.designer_assignee_id ? <div className="rounded-lg border border-border bg-background px-3 py-2 text-sm">{prod.designer_assignee_name}</div> : <Select
-              value={prod.designer_assignee_id || undefined}
-              onValueChange={assignDesigner}
-            >
-              <SelectTrigger className="w-[180px] h-8 text-sm">
-                <SelectValue placeholder="Назначить" />
-              </SelectTrigger>
-              <SelectContent>
-                {designers.map(d => (
-                  <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>}
-          </div>
-
-          {!designerRequested && canRequest && (
+          {!designerRequested ? canRequest ? (
             <Button variant="outline" size="sm" className="gap-1.5 w-full" onClick={async () => {
               try { await designerAssignmentApi.request(project.id); patchProd({ designer_requested: true } as Partial<typeof prod>); toast.success('Запрос на проектировщика отправлен техническому директору'); }
               catch { toast.error('Не удалось отправить запрос'); }
             }}>
               <UserPlus size={14} /> Запросить проектировщика
             </Button>
-          )}
+          ) : <p className="typo-descriptor text-muted-foreground">Запрос ещё не отправлен. Его отправляет менеджер проекта.</p> : !prod.designer_assignee_id ? canAssign ? <div className="p-3 rounded-lg border border-primary/30 bg-primary/5 space-y-2"><p className="typo-descriptor font-medium">Назначить проектировщика</p><p className="typo-descriptor text-muted-foreground">Выберите сотрудника проектной группы.</p><Select value={selectedDesigner} onValueChange={setSelectedDesigner} disabled={saving}><SelectTrigger aria-label="Выберите проектировщика"><SelectValue placeholder="Выберите проектировщика" /></SelectTrigger><SelectContent>{designers.map(d => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent></Select><Button size="sm" className="gap-1.5" disabled={!selectedDesigner || saving} onClick={confirmDesigner}><UserPlus size={14} /> {saving ? 'Сохранение...' : 'Подтвердить назначение'}</Button></div> : <p className="typo-descriptor text-muted-foreground">Ожидание назначения от технического директора.</p> : <div className="flex items-center gap-3 p-3 rounded-lg border border-border bg-background"><div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center"><Ruler size={16} className="text-primary" /></div><div className="flex-1"><p className="typo-text font-medium">{prod.designer_assignee_name}</p><p className="typo-descriptor">Проектировщик</p></div><Badge variant="default">Назначен</Badge><Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={async () => { if (!window.confirm('Снять назначение проектировщика?')) return; await designerAssignmentApi.unassign(project.id); patchProd({ designer_assignee_id: '', designer_assignee_name: '' }); toast.success('Назначение снято'); }}><X size={14} /></Button></div>}
           {!designerRequested && !canRequest && <p className="typo-descriptor text-muted-foreground">Запрос ещё не отправлен. Его отправляет менеджер проекта.</p>}
           {prod.designer_assignee_id && <div className="space-y-2 pt-2 border-t border-border"><span className="typo-descriptor">Файлы из задач ПНР проектировщика</span>{pnrFiles.length ? pnrFiles.map(file => <a key={file.id} href={resolveBackendAssetUrl(file.path)} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-lg border border-border p-2 text-sm hover:bg-accent/50"><FileText size={15} className="text-muted-foreground" /><span className="truncate">{file.original_name}</span></a>) : <p className="typo-descriptor text-muted-foreground">Проектировщик ещё не загрузил файлы в задачи ПНР.</p>}</div>}
         </div>

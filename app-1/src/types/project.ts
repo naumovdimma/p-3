@@ -216,6 +216,7 @@ export interface SalesStage {
   /** ── Бесплатное обследование до КП (процесс 1.2) ── */
   survey_engineer_id?: string;
   survey_engineer_name?: string;
+  survey_requested?: boolean;
   survey_photos_uploaded?: boolean;
   survey_video_uploaded?: boolean;
   survey_schemes_uploaded?: boolean;

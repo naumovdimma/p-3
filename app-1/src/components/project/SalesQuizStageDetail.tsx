@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import { useRole } from '@/contexts/RoleContext';
 import { employeesApi } from '@/services/api';
 import { installerAssignmentApi } from '@/services/api-extended';
+import { surveyAssignmentApi } from '@/services/survey-assignment-api';
 import { downloadCrewListPdf } from '@/services/crew-list-pdf-generator';
 import { FileAttachmentRow } from './FileAttachmentRow';
 
@@ -327,12 +328,14 @@ function SurveyBlock({ project, onProjectUpdate }: {
   const sales = project.sales;
   const q = sales.questionnaire_data;
   const beforeCp = q?.needs_survey === true && q?.survey_stage === 'before_cp';
-  const [engineers, setEngineers] = useState<Employee[]>([]);
   const [result, setResult] = useState(sales.survey_result || '');
+  const { role } = useRole();
+  const [engineers, setEngineers] = useState<Employee[]>([]);
+  const canRequest = role === 'head_manager' || role === 'object_manager';
+  const canAssign = role === 'tech_director' || role === 'director' || role === 'deputy_director';
+  const surveyRequested = sales.survey_requested || !!sales.survey_engineer_id;
 
-  useEffect(() => {
-    employeesApi.getAll().then(setEngineers).catch(() => setEngineers([]));
-  }, []);
+  useEffect(() => { if (canAssign && !sales.survey_engineer_id) employeesApi.getByRole('engineer').then(setEngineers).catch(() => setEngineers([])); }, [canAssign, sales.survey_engineer_id]);
 
   useEffect(() => {
     setResult(sales.survey_result || '');
@@ -375,6 +378,8 @@ function SurveyBlock({ project, onProjectUpdate }: {
           </div>
         )}
 
+        {!sales.survey_requested ? (canRequest ? <Button variant="outline" size="sm" className="gap-1.5" onClick={() => surveyAssignmentApi.request(project.id).then(() => { patch({ survey_requested: true }); toast.success('Запрос на инженера отправлен техническому директору'); }).catch(() => toast.error('Не удалось отправить запрос'))}><UserPlus size={14} /> Запросить инженера</Button> : <p className="typo-descriptor text-muted-foreground">Запрос на назначение инженера отправляет менеджер проекта.</p>) : !sales.survey_engineer_id ? (canAssign ? <SurveyEngineerAssignment engineers={engineers} project={project} onProjectUpdate={onProjectUpdate} /> : <div className="p-3 rounded-lg border border-status-warning/30 bg-status-warning/5"><p className="typo-descriptor text-status-warning font-medium">Ожидание назначения технического директора</p><p className="typo-descriptor text-muted-foreground mt-1">Запрос отправлен. Назначение появится здесь автоматически.</p></div>) : <div className="flex items-center gap-3 p-3 rounded-lg border border-border bg-background"><div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0"><MapPin size={16} className="text-primary" /></div><div className="flex-1 min-w-0"><p className="typo-text font-medium">{sales.survey_engineer_name}</p><p className="typo-descriptor">Инженер обследования</p></div><Badge variant="default" className="shrink-0">Назначен</Badge>{canAssign && <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={async () => { if (!window.confirm('Снять назначение инженера?')) return; await surveyAssignmentApi.unassign(project.id); patch({ survey_engineer_id: undefined, survey_engineer_name: undefined }); toast.success('Назначение снято'); }}><X size={14} /></Button>}</div>}
+
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <Label className="typo-text font-medium">Дата обследования</Label>
@@ -386,23 +391,7 @@ function SurveyBlock({ project, onProjectUpdate }: {
           </div>
           <div className="space-y-1.5">
             <Label className="typo-text font-medium">Инженер</Label>
-            <Select
-              value={sales.survey_engineer_id || ''}
-              onValueChange={v => {
-                const emp = engineers.find(e => e.id === v);
-                patch({ survey_engineer_id: v, survey_engineer_name: emp?.name });
-              }}
-            >
-              <SelectTrigger className="h-9">
-                <SelectValue placeholder="Выберите инженера" />
-              </SelectTrigger>
-              <SelectContent>
-                {engineers.length === 0 && <SelectItem value="none" disabled>Нет сотрудников</SelectItem>}
-                {engineers.map(e => (
-                  <SelectItem key={e.id} value={e.id}>{e.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="h-9 flex items-center px-3 rounded-md border border-border text-sm">{sales.survey_engineer_name || 'Назначение через запрос'}</div>
           </div>
         </div>
 
@@ -489,6 +478,30 @@ function SurveyBlock({ project, onProjectUpdate }: {
       </div>
     </SectionCard>
   );
+}
+
+function SurveyEngineerAssignment({ engineers, project, onProjectUpdate }: { engineers: Employee[]; project: Project; onProjectUpdate?: (updates: Partial<Project>) => void }) {
+  const [selected, setSelected] = useState('');
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (!selected) return;
+    setSaving(true);
+    try {
+      const result = await surveyAssignmentApi.assign(project.id, selected) as { employee_name?: string };
+      const engineer = engineers.find(item => item.id === selected);
+      onProjectUpdate?.({ sales: { ...project.sales, survey_requested: true, survey_engineer_id: selected, survey_engineer_name: result?.employee_name || engineer?.name } });
+      toast.success('Инженер обследования назначен');
+    } catch { toast.error('Не удалось назначить инженера'); } finally { setSaving(false); }
+  };
+  return <div className="p-3 rounded-lg border border-primary/30 bg-primary/5 space-y-2">
+    <p className="typo-descriptor font-medium">Назначить инженера</p>
+    <p className="typo-descriptor text-muted-foreground">Выберите сотрудника для обследования объекта.</p>
+    <Select value={selected} onValueChange={setSelected} disabled={saving}>
+      <SelectTrigger aria-label="Выберите инженера"><SelectValue placeholder="Выберите инженера" /></SelectTrigger>
+      <SelectContent>{engineers.map(engineer => <SelectItem key={engineer.id} value={engineer.id}>{engineer.name}</SelectItem>)}</SelectContent>
+    </Select>
+    <Button size="sm" className="gap-1.5" disabled={!selected || saving} onClick={save}><Check size={14} /> {saving ? 'Сохранение...' : 'Подтвердить назначение'}</Button>
+  </div>;
 }
 
 

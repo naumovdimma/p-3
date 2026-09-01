@@ -28,6 +28,7 @@ const defaultSales = () => ({
   legal_checked: false,
   advance_paid: false,
   installer_requested: false,
+  survey_requested: false,
   installer_crew_document_ready: false,
   installer_crew_document_sent: false,
   payment_type: 'none' as const,
