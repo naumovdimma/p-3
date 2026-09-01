@@ -525,10 +525,12 @@ export function generateAllProjectTasks(projects: Project[]): ProjectTask[] {
  * are retained because monthly-service tasks intentionally use reserved IDs.
  */
 export function filterCancelledProjectTasks(tasks: ProjectTask[], projects: Project[]): ProjectTask[] {
-  const cancelledProjectIds = new Set(
-    projects.filter((project) => project.column === 'cancelled').map((project) => String(project.id)),
+  const closedProjectIds = new Set(
+    projects
+      .filter((project) => project.column === 'completed' || project.column === 'cancelled')
+      .map((project) => String(project.id)),
   );
-  return tasks.filter((task) => !cancelledProjectIds.has(String(task.project_id)));
+  return tasks.filter((task) => !closedProjectIds.has(String(task.project_id)));
 }
 
 export function isStageCompleted(project: Project, stage: KanbanColumn): boolean {

@@ -1828,6 +1828,17 @@ export default function EngineerBoard() {
       if (stored) {
         try { localManual = JSON.parse(stored); } catch { /* ignore */ }
       }
+      // Closed ordinary projects must not resurrect browser-only manual tasks.
+      const closedProjectIds = new Set(
+        loadedProjects
+          .filter((project) => project.column === 'completed' || project.column === 'cancelled')
+          .map((project) => String(project.id)),
+      );
+      const activeLocalManual = localManual.filter((task) => !closedProjectIds.has(String(task.project_id)));
+      if (activeLocalManual.length !== localManual.length) {
+        localStorage.setItem('manual_tasks', JSON.stringify(activeLocalManual));
+      }
+      localManual = activeLocalManual;
 
       const roleFilters = role ? ROLE_TASK_FILTER[role] : undefined;
       let visibleAuto = projectTasks;

@@ -5,8 +5,10 @@ namespace backend\controllers;
 use backend\models\Lead;
 use backend\models\Project;
 use backend\models\ProjectTimeline;
+use backend\models\Task;
 use backend\services\AuthorizationService;
 use backend\services\InstallerAssignmentService;
+use backend\services\ProjectTaskCleanupService;
 use Yii;
 use yii\web\BadRequestHttpException;
 use yii\web\NotFoundHttpException;
@@ -54,6 +56,20 @@ class ProjectController extends BaseApiController
                 $transaction->rollBack();
                 Yii::$app->response->statusCode = 422;
                 return $project;
+            }
+
+            $deletedUnfinishedTasks = 0;
+            if (ProjectTaskCleanupService::isClosed($to)) {
+                $preservedDoneTasks = (int) Task::find()
+                    ->where(['project_id' => (int) $project->id, 'status' => 'done'])
+                    ->count();
+                $deletedUnfinishedTasks = ProjectTaskCleanupService::deleteUnfinished((int) $project->id, $to);
+                Yii::warning([
+                    'project_id' => (int) $project->id,
+                    'stage' => $to,
+                    'deleted_unfinished_tasks' => $deletedUnfinishedTasks,
+                    'preserved_done_tasks' => $preservedDoneTasks,
+                ], 'project.task_cleanup');
             }
 
             if ($changedStage) {

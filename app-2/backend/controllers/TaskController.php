@@ -23,14 +23,14 @@ class TaskController extends BaseApiController
         if ($projectId) {
             $query->andWhere(['project_id' => $projectId]);
         } elseif (!\Yii::$app->request->get('include_closed')) {
-            // Keep the active pool free of tasks belonging to cancelled ordinary
+            // Keep the active pool free of tasks belonging to closed ordinary
             // projects.  Monthly-service tasks use reserved project IDs and do
             // not have a row in project, so the LEFT JOIN must keep them.
             $query->leftJoin('{{%project}} p', 'p.id = {{%task}}.project_id')
                 ->andWhere([
                     'or',
                     ['p.column' => null],
-                    ['<>', 'p.column', 'cancelled'],
+                    ['not in', 'p.column', ['completed', 'cancelled']],
                 ]);
         }
         $stage = \Yii::$app->request->get('stage');
