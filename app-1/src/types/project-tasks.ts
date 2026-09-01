@@ -520,6 +520,17 @@ export function generateAllProjectTasks(projects: Project[]): ProjectTask[] {
   return allTasks;
 }
 
+/**
+ * Keep the shared task pool aligned with the project board. Unknown project IDs
+ * are retained because monthly-service tasks intentionally use reserved IDs.
+ */
+export function filterCancelledProjectTasks(tasks: ProjectTask[], projects: Project[]): ProjectTask[] {
+  const cancelledProjectIds = new Set(
+    projects.filter((project) => project.column === 'cancelled').map((project) => String(project.id)),
+  );
+  return tasks.filter((task) => !cancelledProjectIds.has(String(task.project_id)));
+}
+
 export function isStageCompleted(project: Project, stage: KanbanColumn): boolean {
   return getColumnIndex(project.column) > getColumnIndex(stage);
 }

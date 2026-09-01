@@ -24,6 +24,8 @@ export const tasksApi = {
     stage?: string;
     assignee_role?: string;
     status?: string;
+    /** Include tasks from cancelled ordinary projects in an archive view. */
+    include_closed?: 1;
   }): Promise<any[]> {
     if (await isBackendAvailable()) {
       try {

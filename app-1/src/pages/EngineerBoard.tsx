@@ -6,7 +6,7 @@ import { commentsApi, tasksApi, installerAssignmentApi } from '@/services/api-ex
 import { getStoredUser } from '@/services/auth';
 import { useRole, UserRole, ROLE_LABELS } from '@/contexts/RoleContext';
 import { Project, QuestionnaireData, ProjectWorkType, Employee } from '@/types/project';
-import { generateAllProjectTasks, ProjectTask, ProjectSubTask, TaskStatus, TaskPriority, TaskAttachment, TASK_STATUS_LABEL } from '@/types/project-tasks';
+import { generateAllProjectTasks, filterCancelledProjectTasks, ProjectTask, ProjectSubTask, TaskStatus, TaskPriority, TaskAttachment, TASK_STATUS_LABEL } from '@/types/project-tasks';
 import { HardHat } from 'lucide-react';
 import { COLUMN_LABELS } from '@/types/kanban-guards';
 import { monthlyApi, monthlyFilesApi } from '@/services/monthly-projects';
@@ -1847,7 +1847,7 @@ export default function EngineerBoard() {
       const subtaskOverrides = getSubtaskOverrides();
       const statusOverrides = getTaskStatusOverrides();
 
-      const combined = [...visibleAuto, ...allManual].map(task => {
+      const combined = filterCancelledProjectTasks([...visibleAuto, ...allManual].map(task => {
         const hasDeadline = Object.prototype.hasOwnProperty.call(deadlineOverrides, task.id);
         const hasSubtasks = Object.prototype.hasOwnProperty.call(subtaskOverrides, task.id);
         const overrideStatus = statusOverrides[task.id];
@@ -1857,7 +1857,7 @@ export default function EngineerBoard() {
           deadline: hasDeadline ? deadlineOverrides[task.id] ?? undefined : task.deadline,
           subtasks: hasSubtasks ? [...task.subtasks, ...subtaskOverrides[task.id]] : task.subtasks,
         };
-      });
+      }), loadedProjects);
 
       // ФИО фактического исполнителя: роль задачи → слот команды проекта → сотрудник.
       // Для договоров ТО инженерные роли берём из инженера договора (как на дашборде).
