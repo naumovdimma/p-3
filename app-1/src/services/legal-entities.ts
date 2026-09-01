@@ -88,7 +88,11 @@ export const legalEntitiesApi = {
   },
   async load(): Promise<LegalEntity[]> {
     const rows = await http.get<LegalEntity[]>('/legal-entity');
-    write(rows); return rows;
+    // REST integer primary keys arrive as numbers, while selectors and local
+    // references use strings. Keep one stable ID shape so selecting a card
+    // reliably resolves its banking details.
+    const normalized = rows.map((entity) => ({ ...entity, id: String(entity.id) }));
+    write(normalized); return normalized;
   },
   create(data: Omit<LegalEntity, 'id'>): LegalEntity {
     const entity = { ...data, id: `local-${Date.now()}` } as LegalEntity;

@@ -14,9 +14,12 @@ export function ContractEditor({ text, html, editing, onTextChange }: ContractEd
     const element = editorRef.current;
     if (!element) return;
 
-    // Do not write HTML back after every keystroke: that replaces the browser's
-    // selection and is what made the second character jump to the document start.
-    if (element.innerText !== text || element.contentEditable !== String(editing)) {
+    // React must not receive `dangerouslySetInnerHTML` here. Updating innerHTML
+    // on every controlled render destroys the browser selection, so the next
+    // character is inserted at the beginning of the document. Only reconcile
+    // when text really changed outside the editor (CRM refill, reset, opening).
+    const currentText = element.innerText.replace(/\u00a0/g, ' ');
+    if (currentText !== text || element.contentEditable !== String(editing)) {
       element.innerHTML = html;
     }
   }, [editing, html, text]);
@@ -31,7 +34,6 @@ export function ContractEditor({ text, html, editing, onTextChange }: ContractEd
       aria-multiline="true"
       className="min-h-[520px] whitespace-pre-wrap text-[14px] leading-7 outline-none"
       onInput={(event) => onTextChange(event.currentTarget.innerText)}
-      dangerouslySetInnerHTML={{ __html: html }}
     />
   );
 }

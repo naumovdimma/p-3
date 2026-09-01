@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { FileText, Plus, Trash2, FileDown, Landmark, User, Loader2, ListChecks, Pencil, RotateCcw, Database } from 'lucide-react';
+import { FileText, Plus, Trash2, FileDown, User, Loader2, ListChecks, Pencil, RotateCcw, Database } from 'lucide-react';
 import { toast } from 'sonner';
 import { filesApi } from '@/services/api';
 import { R3_BANK_DEFAULTS, type BankDetails } from '@/services/invoice-pdf-generator';
@@ -21,7 +21,10 @@ import {
   type ContractSection,
 } from '@/services/contract-pdf-generator';
 import { rubInWords } from '@/services/rub-in-words';
+import { legalEntitiesApi, subscribeLegalEntities, type LegalEntity } from '@/services/legal-entities';
 import { ContractEditor } from './ContractEditor';
+import { ContractRequisitesSection } from './ContractRequisitesSection';
+import { editorTextFor, highlightedEditorHtml, sectionsFromEditorText, updateDynamicValues } from './contract-editor-content';
 const BANK_STORAGE_KEY = 'r3-invoice-bank-details';
 function loadBank(): BankDetails {
   try {
@@ -34,53 +37,6 @@ function loadBank(): BankDetails {
 }
 function emptyLine(): ContractEstimateLine {
   return { id: `e-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: '', unit: 'шт.', qty: 1, price: 0 };
-}
-const dynamicValueLabels = (data: ContractData) => [
-  ['Номер договора', data.number], ['Город', data.city], ['Заказчик', data.customer.name],
-  ['Юридический адрес', data.customer.address], ['Адрес объекта', data.object_address],
-  ['Наименование объекта', data.object_name], ['Ответственный подрядчика', data.responsible_contractor],
-  ['Ответственный заказчика', data.responsible_customer],
-].filter(([, value]) => value.trim().length > 0) as [string, string][];
-
-function editorTextFor(sections: ContractSection[], data: ContractData): string {
-  const heading = [`ДОГОВОР № ${data.number || '—'}`, `г. ${data.city || '—'}`, `Заказчик: ${data.customer.name || '—'}`,
-    `Юридический адрес: ${data.customer.address || '—'}`, '', ''].join('\n');
-  return `${heading}${sections.map((section) => `${section.title}\n${section.body}`).join('\n\n')}`;
-}
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] ?? char));
-}
-function highlightedEditorHtml(text: string, data: ContractData): string {
-  let html = escapeHtml(text);
-  dynamicValueLabels(data).sort((a, b) => b[1].length - a[1].length).forEach(([label, value]) => {
-    const escaped = escapeHtml(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    html = html.replace(new RegExp(escaped, 'g'), `<mark class="contract-variable" title="${escapeHtml(label)} · значение из CRM">${escapeHtml(value)}</mark>`);
-  });
-  return html.replace(/\n/g, '<br />');
-}
-function dynamicValues(data: ContractData): string[] {
-  return [
-    data.number, data.city, data.customer.name, data.customer.address,
-    data.object_address, data.object_name, data.responsible_contractor, data.responsible_customer,
-  ];
-}
-function updateDynamicValues(text: string, previous: ContractData, current: ContractData): string {
-  const oldValues = dynamicValues(previous);
-  const newValues = dynamicValues(current);
-  return oldValues.reduce((result, oldValue, index) => {
-    const nextValue = newValues[index];
-    return oldValue && nextValue && oldValue !== nextValue ? result.split(oldValue).join(nextValue) : result;
-  }, text);
-}
-function sectionsFromEditorText(text: string, original: ContractSection[]): ContractSection[] {
-  return original.map((section, index) => {
-    const start = text.indexOf(section.title);
-    if (start < 0) return section;
-    const bodyStart = start + section.title.length;
-    const nextStarts = original.slice(index + 1).map((next) => text.indexOf(next.title, bodyStart)).filter((position) => position >= 0);
-    const body = text.slice(bodyStart, nextStarts[0] ?? text.length).replace(/^\s+/, '').trim();
-    return { ...section, body };
-  });
 }
 export interface ContractPrefill {
   number?: string;
@@ -111,6 +67,9 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
   const [city, setCity] = useState('Москва');
   const [customer, setCustomer] = useState<ContractParty>(EMPTY_CONTRACT_PARTY);
   const [bank, setBank] = useState<BankDetails>(loadBank);
+  const [legalEntities, setLegalEntities] = useState<LegalEntity[]>(() => legalEntitiesApi.list());
+  const [selectedLegalEntityId, setSelectedLegalEntityId] = useState('');
+  const [legalEntitiesState, setLegalEntitiesState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [showBank, setShowBank] = useState(false);
   const [objectName, setObjectName] = useState('');
   const [objectAddress, setObjectAddress] = useState('');
@@ -158,15 +117,29 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
   );
   // Подставляем данные проекта/КП при каждом открытии
   useEffect(() => {
+    const unsubscribe = subscribeLegalEntities(() => setLegalEntities(legalEntitiesApi.list()));
+    void legalEntitiesApi.load()
+      .then((rows) => {
+        setLegalEntities(rows);
+        setLegalEntitiesState('ready');
+      })
+      .catch(() => setLegalEntitiesState('error'));
+    return unsubscribe;
+  }, []);
+  useEffect(() => {
     if (!open) return;
     const lines = prefill?.estimate && prefill.estimate.length > 0 ? prefill.estimate.map((l) => ({ ...l })) : [emptyLine()];
     const party: ContractParty = { ...EMPTY_CONTRACT_PARTY, ...(prefill?.customer ?? {}) };
-    const saved = loadBank();
+    const selected = legalEntitiesApi.get(selectedLegalEntityId) ?? legalEntitiesApi.default();
+    const saved = selected
+      ? { account: selected.account || '', bank_name: selected.bank_name || '', corr_account: selected.corr_account || '', bik: selected.bik || '' }
+      : loadBank();
     setNumber(prefill?.number ?? '');
     setDate(new Date().toISOString().slice(0, 10));
     setCity(prefill?.city ?? 'Москва');
     setCustomer(party);
     setBank(saved);
+    setSelectedLegalEntityId(selected?.id ?? '');
     setShowBank(!saved.account && !saved.bik);
     setObjectName(prefill?.object_name ?? '');
     setObjectAddress(prefill?.object_address ?? '');
@@ -181,6 +154,34 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
       dynamicDataRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // The directory is loaded independently of the modal. Apply its default
+  // card once it arrives, without reinitialising the document editor.
+  useEffect(() => {
+    if (!open || legalEntitiesState !== 'ready' || selectedLegalEntityId) return;
+    const entity = legalEntitiesApi.default();
+    if (!entity) return;
+    setSelectedLegalEntityId(entity.id);
+    setBank({
+      account: entity.account || '',
+      bank_name: entity.bank_name || '',
+      corr_account: entity.corr_account || '',
+      bik: entity.bik || '',
+    });
+    setShowBank(!(entity.account && entity.bik));
+  }, [open, legalEntitiesState, selectedLegalEntityId]);
+
+  const selectLegalEntity = (id: string) => {
+    setSelectedLegalEntityId(id);
+    const entity = legalEntitiesApi.get(id);
+    if (!entity) return;
+    setBank({
+      account: entity.account || '',
+      bank_name: entity.bank_name || '',
+      corr_account: entity.corr_account || '',
+      bik: entity.bik || '',
+    });
+  };
   // Текст пунктов пересобираем только по кнопке (чтобы не терять правки), но первый раз — автоматически
   useEffect(() => {
     if (open && sections.length === 0) {
@@ -353,36 +354,17 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
             </div>
           </div>
 
-          {/* Реквизиты Р-3 */}
-          <div className="rounded-xl border border-border p-3 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Landmark size={14} className="text-muted-foreground" />
-                <span className="typo-section-label shrink-0">Реквизиты Р-3 ГРУП</span>
-                {!showBank && (
-                  <span className="typo-descriptor truncate">
-                    р/с {bank.account || '—'} · {bank.bank_name || '—'} · БИК {bank.bik || '—'}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <Badge variant="secondary" className="font-normal text-xs">Запоминаются</Badge>
-                <Button variant="ghost" size="sm" onClick={() => setShowBank((v) => !v)}>{showBank ? 'Свернуть' : 'Изменить'}</Button>
-              </div>
-            </div>
-            {showBank && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {([
-                  ['account', 'Расчётный счёт'], ['bank_name', 'Банк'], ['corr_account', 'Корр. счёт'], ['bik', 'БИК'],
-                ] as const).map(([key, label]) => (
-                  <div key={key} className="space-y-1">
-                    <Label className="typo-descriptor">{label}</Label>
-                    <Input className="h-9 text-sm" value={bank[key] ?? ''} onChange={(e) => setBank({ ...bank, [key]: e.target.value })} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <ContractRequisitesSection
+            bank={bank}
+            entities={legalEntities}
+            selectedEntityId={selectedLegalEntityId}
+            loading={legalEntitiesState === 'loading'}
+            showBank={showBank}
+            state={legalEntitiesState}
+            onSelectEntity={selectLegalEntity}
+            onBankChange={setBank}
+            onToggleBank={() => setShowBank((value) => !value)}
+          />
 
           {/* Условия */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
