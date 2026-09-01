@@ -6,7 +6,9 @@ use backend\models\Employee;
 use backend\models\Notification;
 use backend\models\Project;
 use backend\models\ProjectAssignee;
+use backend\services\AuthorizationService;
 use Yii;
+use yii\web\ForbiddenHttpException;
 
 class ProjectAssigneeController extends BaseApiController
 {
@@ -36,6 +38,26 @@ class ProjectAssigneeController extends BaseApiController
         return $actions;
     }
 
+    public function beforeAction($action): bool
+    {
+        if (!parent::beforeAction($action)) {
+            return false;
+        }
+
+        // The REST update/delete actions are inherited from ActiveController,
+        // so protect them here as well as the custom create action. Otherwise a
+        // manager could alter an existing designer link by calling the generic
+        // project-assignee endpoint directly.
+        if (in_array($action->id, ['update', 'delete'], true)) {
+            $assignee = ProjectAssignee::findOne((int) Yii::$app->request->get('id'));
+            if ($assignee) {
+                $this->assertManagedSlotWriteAllowed((string) $assignee->role_slot);
+            }
+        }
+
+        return true;
+    }
+
     public function prepareDataProvider(): \yii\data\ActiveDataProvider
     {
         $query = ProjectAssignee::find();
@@ -55,6 +77,8 @@ class ProjectAssigneeController extends BaseApiController
     public function actionCreate()
     {
         $body = Yii::$app->request->getBodyParams();
+        $roleSlot = (string) ($body['role_slot'] ?? '');
+        $this->assertManagedSlotWriteAllowed($roleSlot);
         $model = new ProjectAssignee();
         $model->load($body, '');
 
@@ -93,6 +117,15 @@ class ProjectAssigneeController extends BaseApiController
             );
         } catch (\Throwable $e) {
             Yii::warning('Assignee notification failed: ' . $e->getMessage(), __METHOD__);
+        }
+    }
+
+    private function assertManagedSlotWriteAllowed(string $roleSlot): void
+    {
+        $role = AuthorizationService::role(AuthorizationService::currentUser());
+        if (in_array($roleSlot, ['designer', 'installation_team'], true)
+            && !in_array($role, ['director', 'deputy_director', 'tech_director'], true)) {
+            throw new ForbiddenHttpException('Назначение этого сотрудника подтверждает технический директор');
         }
     }
 }

@@ -35,6 +35,14 @@ final class DesignerAssignmentService
 
     public static function assign(Project $project, int $employeeId): array
     {
+        $production = ProjectStageData::findOne(['project_id' => $project->id, 'stage' => 'production']);
+        $productionData = $production && is_array($production->data) ? $production->data : [];
+        // Existing assignments created before the two-step flow remain
+        // editable; only a new assignment must originate from a request.
+        if (empty($productionData['designer_requested']) && empty($productionData['designer_assignee_id'])) {
+            throw new BadRequestHttpException('Сначала отправьте запрос на назначение проектировщика');
+        }
+
         $employee = Employee::findOne($employeeId);
         if (!$employee || $employee->primary_role !== 'designer') throw new BadRequestHttpException('Выберите проектировщика');
         $tx = Yii::$app->db->beginTransaction();
