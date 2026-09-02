@@ -39,7 +39,12 @@ export function MountingChecklistTemplates() {
     return checklistTemplatesApi.isCustomized(system);
   }, [system, tick]);
 
-  const save = (next: ChecklistTemplateItem[]) => checklistTemplatesApi.save(system, next);
+  const save = (next: ChecklistTemplateItem[]) => {
+    void checklistTemplatesApi.save(system, next).catch(() => {
+      setError('Не удалось сохранить шаблон чек-листа');
+      toast.error('Не удалось сохранить шаблон чек-листа');
+    });
+  };
 
   const addItem = () => {
     const title = draft.trim();
@@ -140,7 +145,11 @@ export function MountingChecklistTemplates() {
             size="sm"
             variant="outline"
             className="h-8 gap-1"
-            onClick={() => { checklistTemplatesApi.reset(system); toast.success('Шаблон сброшен к типовому'); }}
+            onClick={() => {
+              void checklistTemplatesApi.reset(system)
+                .then(() => { setError(null); toast.success('Шаблон сброшен к типовому'); })
+                .catch(() => { setError('Не удалось сбросить шаблон чек-листа'); toast.error('Не удалось сбросить шаблон чек-листа'); });
+            }}
           >
             <RotateCcw size={13} /> Сбросить
           </Button>

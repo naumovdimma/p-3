@@ -112,6 +112,7 @@ return [
 
 
                 // ── REST resources ──
+                'POST api/checklist-template/upsert' => 'checklist-template/upsert',
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'user',      'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'employee',  'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'role',      'prefix' => 'api', 'pluralize' => false],

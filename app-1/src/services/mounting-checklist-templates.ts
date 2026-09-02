@@ -109,7 +109,10 @@ export const DEFAULT_CHECKLIST_TEMPLATES: Record<ChecklistSystemKey, ChecklistTe
 /* ------------------------------ Хранилище ------------------------------ */
 
 type Store = Partial<Record<ChecklistSystemKey, ChecklistTemplateItem[]>>;
+type TemplateIds = Partial<Record<ChecklistSystemKey, number>>;
 let store: Store = {};
+let templateIds: TemplateIds = {};
+const saveQueues = new Map<ChecklistSystemKey, Promise<void>>();
 const listeners = new Set<() => void>();
 function writeStore(next: Store) { store = next; listeners.forEach(l => l()); }
 
@@ -122,28 +125,57 @@ export function subscribeChecklistTemplates(cb: () => void) {
 
 export const checklistTemplatesApi = {
   get(system: ChecklistSystemKey): ChecklistTemplateItem[] {
-    return store[system] ?? [];
+    return store[system] ?? DEFAULT_CHECKLIST_TEMPLATES[system];
   },
   all(): Record<ChecklistSystemKey, ChecklistTemplateItem[]> {
     return CHECKLIST_SYSTEM_ORDER.reduce((acc, key) => {
-      acc[key] = store[key] ?? [];
+      acc[key] = store[key] ?? DEFAULT_CHECKLIST_TEMPLATES[key];
       return acc;
     }, {} as Record<ChecklistSystemKey, ChecklistTemplateItem[]>);
   },
-  save(system: ChecklistSystemKey, items: ChecklistTemplateItem[]) {
-    void http.post('/checklist-template', { name: CHECKLIST_SYSTEM_LABELS[system], system, status: 'draft', items });
+  async save(system: ChecklistSystemKey, items: ChecklistTemplateItem[]): Promise<void> {
+    const previous = store[system];
     writeStore({ ...store, [system]: items });
+    const previousSave = saveQueues.get(system) ?? Promise.resolve();
+    const currentSave = previousSave.catch(() => undefined).then(async () => {
+      try {
+        const saved = await http.post<{ id: number }>('/checklist-template/upsert', {
+          name: CHECKLIST_SYSTEM_LABELS[system], system, status: 'draft', items,
+        });
+        templateIds = { ...templateIds, [system]: saved.id };
+      } catch (error) {
+        // Do not overwrite a newer optimistic edit when an older request fails.
+        if (store[system] === items) {
+          const next = { ...store };
+          if (previous) next[system] = previous; else delete next[system];
+          writeStore(next);
+        }
+        throw error;
+      }
+    });
+    saveQueues.set(system, currentSave);
+    try { await currentSave; } finally {
+      if (saveQueues.get(system) === currentSave) saveQueues.delete(system);
+    }
   },
-  reset(system: ChecklistSystemKey) {
+  async reset(system: ChecklistSystemKey): Promise<void> {
+    const id = templateIds[system];
+    if (id) await http.delete(`/checklist-template/${id}`);
     const next = { ...store }; delete next[system]; writeStore(next);
+    const ids = { ...templateIds }; delete ids[system]; templateIds = ids;
   },
   isCustomized(system: ChecklistSystemKey) {
     return !!store[system];
   },
   async load(): Promise<void> {
-    const rows = await http.get<Array<{ system: ChecklistSystemKey; items?: ChecklistTemplateItem[] }>>('/checklist-template');
+    const rows = await http.get<Array<{ id: number; system: ChecklistSystemKey; items?: ChecklistTemplateItem[] }>>('/checklist-template');
     const next: Store = {};
-    rows.forEach(row => { next[row.system] = row.items ?? []; });
+    const ids: TemplateIds = {};
+    rows.forEach(row => {
+      next[row.system] = (row.items ?? []).map(item => ({ ...item, id: String(item.id) }));
+      ids[row.system] = row.id;
+    });
+    templateIds = ids;
     writeStore(next);
   },
 };
