@@ -20,6 +20,8 @@ interface DocumentsTabProps {
 
 interface BackendFile {
   id: number;
+  task_id?: number | string | null;
+  entity_type?: string;
   original_name: string;
   path: string;
   mime_type: string;
@@ -174,6 +176,39 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
     setDragOver(false);
   }, []);
 
+  const taskFiles = files.filter((file) => file.task_id != null || file.entity_type === 'task');
+  const projectFiles = files.filter((file) => file.task_id == null && file.entity_type !== 'task');
+
+  const renderFileGroup = (group: BackendFile[]) => {
+    const nonImages = group.filter((file) => !file.mime_type?.startsWith('image/'));
+    const images = group.filter((file) => file.mime_type?.startsWith('image/'));
+    return (
+      <>
+        {nonImages.length > 0 && (
+          <div className="space-y-1">
+            {nonImages.map(file => <FileRow key={file.id} file={file} onDelete={handleDelete} readOnly={readOnly} />)}
+          </div>
+        )}
+        {images.length > 0 && (
+          <div>
+            <p className="typo-section-label mb-2">Изображения</p>
+            <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 gap-2">
+              {images.map(img => {
+                const url = resolveBackendAssetUrl(img.path) || '#';
+                return (
+                  <div key={img.id} className="group relative aspect-square rounded-lg overflow-hidden bg-muted border border-border hover:border-primary/50 transition-colors cursor-pointer" title={img.original_name} onClick={() => setPreviewUrl(url)}>
+                    <img src={url} alt={img.original_name} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                    {!readOnly && <button type="button" onClick={(e) => { e.stopPropagation(); handleDelete(img.id); }} className="absolute top-1 right-1 p-1 rounded-md bg-background/80 text-muted-foreground hover:text-status-error opacity-0 group-hover:opacity-100 transition-opacity" title="Удалить"><Trash2 size={14} /></button>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </>
+    );
+  };
+
   return (
     <div className="space-y-4">
       {/* Upload area with drag-and-drop */}
@@ -227,58 +262,18 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
           <Loader2 size={20} className="animate-spin text-muted-foreground" />
         </div>
       ) : files.length > 0 ? (
-        <>
-          {(() => {
-            const nonImages = files.filter(f => !f.mime_type?.startsWith('image/'));
-            if (nonImages.length === 0) return null;
-            return (
-              <div className="space-y-1">
-                {nonImages.map(file => (
-                  <FileRow key={file.id} file={file} onDelete={handleDelete} readOnly={readOnly} />
-                ))}
-              </div>
-            );
-          })()}
-          {(() => {
-            const images = files.filter(f => f.mime_type?.startsWith('image/'));
-            if (images.length === 0) return null;
-            return (
+        <div className="space-y-4">
+          {taskFiles.length > 0 && (
+            <section className="space-y-2">
               <div>
-                <p className="typo-section-label mb-2">Изображения</p>
-                <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 gap-2">
-                  {images.map(img => {
-                    const url = resolveBackendAssetUrl(img.path) || '#';
-                    return (
-                      <div
-                        key={img.id}
-                        className="group relative aspect-square rounded-lg overflow-hidden bg-muted border border-border hover:border-primary/50 transition-colors cursor-pointer"
-                        title={img.original_name}
-                        onClick={() => setPreviewUrl(url)}
-                      >
-                        <img
-                          src={url}
-                          alt={img.original_name}
-                          loading="lazy"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                        />
-                        {!readOnly && (
-                          <button
-                            type="button"
-                            onClick={(e) => { e.stopPropagation(); handleDelete(img.id); }}
-                            className="absolute top-1 right-1 p-1 rounded-md bg-background/80 text-muted-foreground hover:text-status-error opacity-0 group-hover:opacity-100 transition-opacity"
-                            title="Удалить"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                <p className="typo-section-label">Файлы из задач</p>
+                <p className="typo-descriptor text-muted-foreground">Материалы, загруженные инженерами, монтажниками и монтажной бригадой.</p>
               </div>
-            );
-          })()}
-        </>
+              {renderFileGroup(taskFiles)}
+            </section>
+          )}
+          {projectFiles.length > 0 && <section className="space-y-2">{taskFiles.length > 0 && <p className="typo-section-label">Файлы проекта</p>}{renderFileGroup(projectFiles)}</section>}
+        </div>
       ) : (
         <div className="text-center py-8 text-muted-foreground text-sm">Нет файлов</div>
       )}

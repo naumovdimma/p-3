@@ -149,7 +149,7 @@ function TaskList({ tasks, onManualComplete, onManualUncomplete }: {
   );
 }
 
-function StageContent({ project, onProjectUpdate, onQuizOpenChange }: { project: Project; onProjectUpdate?: (updates: Partial<Project>) => void; onQuizOpenChange?: (open: boolean) => void }) {
+function StageContent({ project, mountingTaskDone, onProjectUpdate, onQuizOpenChange }: { project: Project; mountingTaskDone?: boolean; onProjectUpdate?: (updates: Partial<Project>) => void; onQuizOpenChange?: (open: boolean) => void }) {
   switch (project.column) {
     case 'incoming': return <IncomingStageDetail project={project} onProjectUpdate={onProjectUpdate} />;
     case 'sales_quiz': return <SalesQuizStageDetail project={project} onProjectUpdate={onProjectUpdate} onQuizOpenChange={onQuizOpenChange} />;
@@ -159,7 +159,7 @@ function StageContent({ project, onProjectUpdate, onQuizOpenChange }: { project:
     case 'mounting': return (
       <div className="space-y-4">
         <InstallationStageDetail project={project} onProjectUpdate={onProjectUpdate} />
-        <MountingWorksCard project={project} onProjectUpdate={onProjectUpdate} />
+        <MountingWorksCard project={project} mountingTaskDone={mountingTaskDone} onProjectUpdate={onProjectUpdate} />
       </div>
     );
     case 'commissioning': return <ApplicationsStageDetail project={project} onProjectUpdate={onProjectUpdate} />;
@@ -366,6 +366,7 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
       <div className={readOnly ? '[&_button]:hidden [&_input]:hidden [&_textarea]:hidden pointer-events-none' : ''}>
         <StageContent
           project={project}
+          mountingTaskDone={tasks.some((task) => task.id === 'at5-install' && task.status === 'done')}
           onProjectUpdate={readOnly && role !== 'tech_director' ? undefined : onProjectUpdate}
           onQuizOpenChange={readOnly ? undefined : onQuizOpenChange}
         />
