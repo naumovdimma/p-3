@@ -268,6 +268,20 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
 
   return (
     <div className="space-y-4">
+      {/* Upload area with drag-and-drop */}
+      {!readOnly && (
+        <>
+          <input ref={inputRef} type="file" multiple className="hidden" onChange={(e) => { if (e.target.files) uploadFiles(e.target.files); e.target.value = ''; }} />
+          <button
+            className={cn('w-full flex flex-col items-center gap-2 p-6 rounded-xl border-2 border-dashed transition-colors cursor-pointer', dragOver ? 'border-primary bg-primary/5' : 'border-border bg-muted/20 hover:bg-muted/40 hover:border-primary/30', uploading && 'pointer-events-none opacity-60')}
+            onClick={() => inputRef.current?.click()} onDrop={handleDrop} onDragOver={handleDragOver} onDragLeave={handleDragLeave}
+          >
+            <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">{uploading ? <Loader2 size={20} className="text-primary animate-spin" /> : <Upload size={20} className="text-primary" />}</div>
+            <div className="text-center"><p className="text-sm font-medium text-foreground">{uploading ? 'Загрузка...' : 'Загрузить файл'}</p><p className="typo-descriptor">{dragOver ? 'Отпустите для загрузки' : 'Перетащите или нажмите для выбора'}</p></div>
+          </button>
+        </>
+      )}
+
       {/* Files list */}
       {loading ? (
         <div className="flex items-center justify-center py-8">
@@ -288,19 +302,6 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
           )}
           {!readOnly && <button type="button" className={cn('w-full rounded-xl border border-dashed px-4 py-3 text-left transition-colors', folderDragOver === 'unfiled' ? 'border-primary bg-primary/10 ring-2 ring-primary/20' : 'border-border bg-muted/20 hover:border-primary/40')} onClick={() => setSelectedFolderId(null)} onDragOver={(event) => { event.preventDefault(); setFolderDragOver('unfiled'); }} onDragLeave={() => setFolderDragOver(null)} onDrop={(event) => { event.preventDefault(); const fileId = event.dataTransfer.getData('application/x-document-file'); if (fileId) moveFileToFolder(fileId, null); }}><span className="flex items-center gap-2 text-sm font-medium"><MoveDown size={16} className="text-primary" />Вне папок <span className="text-muted-foreground font-normal">· {unfiledCount} {unfiledCount === 1 ? 'файл' : 'файлов'}</span></span><span className="block pl-6 typo-descriptor">Перетащите сюда файл, чтобы убрать его из папки</span></button>}
           <div className="flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2 text-sm"><FolderOpen size={16} className="text-primary" /><span className="text-muted-foreground">Текущее расположение:</span><strong>{selectedFolder ? `Папки / ${selectedFolder.name}` : 'Вне папок'}</strong></div>
-          {/* Upload area stays directly above the files in the current location. */}
-          {!readOnly && (
-            <>
-              <input ref={inputRef} type="file" multiple className="hidden" onChange={(e) => { if (e.target.files) uploadFiles(e.target.files); e.target.value = ''; }} />
-              <button
-                className={cn('w-full flex flex-col items-center gap-2 p-6 rounded-xl border-2 border-dashed transition-colors cursor-pointer', dragOver ? 'border-primary bg-primary/5' : 'border-border bg-muted/20 hover:bg-muted/40 hover:border-primary/30', uploading && 'pointer-events-none opacity-60')}
-                onClick={() => inputRef.current?.click()} onDrop={handleDrop} onDragOver={handleDragOver} onDragLeave={handleDragLeave}
-              >
-                <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">{uploading ? <Loader2 size={20} className="text-primary animate-spin" /> : <Upload size={20} className="text-primary" />}</div>
-                <div className="text-center"><p className="text-sm font-medium text-foreground">{uploading ? 'Загрузка...' : 'Загрузить файл'}</p><p className="typo-descriptor">{dragOver ? 'Отпустите для загрузки' : 'Перетащите или нажмите для выбора'}</p></div>
-              </button>
-            </>
-          )}
           {visibleTaskFiles.length > 0 && (
             <section className="space-y-2">
               <div><p className="typo-section-label">Файлы из задач</p><p className="typo-descriptor text-muted-foreground">Материалы, загруженные инженерами, монтажниками и монтажной бригадой.</p></div>
@@ -313,7 +314,6 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
       ) : (
         <div className="space-y-4">
           {!readOnly && <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-border p-4"><div className="text-left"><p className="text-sm font-medium text-foreground">Организуйте документы по папкам</p><p className="typo-descriptor">Создайте первую папку — потом сюда можно будет перетащить файлы.</p></div><Button variant="outline" size="sm" className="shrink-0 gap-2" onClick={() => setCreateFolderOpen(true)}><FolderPlus size={15} />Новая папка</Button></div>}
-          {!readOnly && <button type="button" className="w-full flex flex-col items-center gap-2 p-6 rounded-xl border-2 border-dashed border-border bg-muted/20 hover:bg-muted/40 hover:border-primary/30 transition-colors cursor-pointer" onClick={() => inputRef.current?.click()} onDrop={handleDrop} onDragOver={handleDragOver} onDragLeave={handleDragLeave}><Upload size={20} className="text-primary" /><span className="text-sm font-medium">Загрузить файл</span><span className="typo-descriptor">Перетащите или нажмите для выбора</span></button>}
           <div className="text-center py-4 text-muted-foreground text-sm">Нет файлов</div>
         </div>
       )}
