@@ -22,7 +22,7 @@ export interface TaskPattern {
   condition_value?: string | null;
   sort_order: number;
   is_active: boolean;
-  /** Заполнен, если паттерн описывает задачу, зашитую в коде (не удаляется, только настраивается) */
+  /** Заполнен, если паттерн описывает задачу, зашитую в коде (только просмотр) */
   builtin_id?: string | null;
   /** id задачи в коде дополняется динамическим суффиксом */
   dynamic?: boolean;
@@ -30,46 +30,22 @@ export interface TaskPattern {
 
 export type TaskPatternPayload = Omit<TaskPattern, 'id'>;
 
-const BUILTIN_OVERRIDES_KEY = 'task_pattern_builtin_overrides_v1';
-
-/** Настраиваемые поля встроенной задачи */
-type BuiltinOverride = Partial<
-  Pick<TaskPattern, 'title' | 'description' | 'assignee_role' | 'priority' | 'days_offset' | 'blocking' | 'is_active' | 'sort_order'>
->;
-
-function readOverrides(): Record<string, BuiltinOverride> {
-  try {
-    const raw = localStorage.getItem(BUILTIN_OVERRIDES_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeOverrides(data: Record<string, BuiltinOverride>) {
-  try {
-    localStorage.setItem(BUILTIN_OVERRIDES_KEY, JSON.stringify(data));
-    window.dispatchEvent(new Event('task-patterns-changed'));
-  } catch {/* ignore */}
-}
-
-const overrideKey = (stage: string, builtinId: string) => `${stage}|${builtinId}`;
-
-function builtinToPattern(def: BuiltinTaskDef, ov?: BuiltinOverride): TaskPattern {
+let customPatterns: TaskPattern[] = [];
+function builtinToPattern(def: BuiltinTaskDef): TaskPattern {
   return {
     id: builtinPatternId(def.builtin_id, def.stage),
     stage: def.stage,
-    title: ov?.title ?? def.title,
-    description: ov?.description ?? def.description ?? null,
-    assignee_role: ov?.assignee_role ?? def.assignee_role,
-    priority: ov?.priority ?? def.priority,
-    days_offset: ov?.days_offset ?? null,
-    blocking: ov?.blocking ?? def.blocking,
+    title: def.title,
+    description: def.description ?? null,
+    assignee_role: def.assignee_role,
+    priority: def.priority,
+    days_offset: null,
+    blocking: def.blocking,
     completion_type: def.completion_type,
     condition_field: null,
     condition_value: null,
-    sort_order: ov?.sort_order ?? def.sort_order,
-    is_active: ov?.is_active ?? true,
+    sort_order: def.sort_order,
+    is_active: true,
     builtin_id: def.builtin_id,
     dynamic: def.dynamic,
   };
@@ -77,9 +53,10 @@ function builtinToPattern(def: BuiltinTaskDef, ov?: BuiltinOverride): TaskPatter
 
 /** Встроенные задачи как паттерны (с применёнными пользовательскими правками) */
 function builtinPatterns(): TaskPattern[] {
-  const ov = readOverrides();
-  return BUILTIN_TASKS.map(def => builtinToPattern(def, ov[overrideKey(def.stage, def.builtin_id)]));
+  return BUILTIN_TASKS.map(builtinToPattern);
 }
+
+const patternKey = (stage: string, title: string) => `${stage}|${title.trim().toLocaleLowerCase()}`;
 
 export const isBuiltinPattern = (p: TaskPattern) => !!p.builtin_id;
 
@@ -91,9 +68,12 @@ export const toMonthlyPatternStage = (status: string) => `${MONTHLY_STAGE_PREFIX
 export const fromMonthlyPatternStage = (stage: string) => stage.slice(MONTHLY_STAGE_PREFIX.length);
 
 export const taskPatternsApi = {
-  /** Полный список: встроенные задачи + пользовательские паттерны */
+  /** Полный список из единого каталога системных задач и пользовательских паттернов. */
   getCached(): TaskPattern[] {
-    return builtinPatterns();
+    const builtins = builtinPatterns();
+    const builtinKeys = new Set(builtins.map(p => patternKey(p.stage, p.title)));
+    const custom = customPatterns.filter(p => !builtinKeys.has(patternKey(p.stage, p.title)));
+    return [...builtins, ...custom];
   },
 
   getCachedByStage(stage: KanbanColumn): TaskPattern[] {
@@ -129,61 +109,50 @@ export const taskPatternsApi = {
   getBuiltinPattern(stage: string, builtinId: string): TaskPattern | undefined {
     const def = BUILTIN_TASKS.find(d => d.stage === stage && d.builtin_id === builtinId);
     if (!def) return undefined;
-    return builtinToPattern(def, readOverrides()[overrideKey(stage, builtinId)]);
+    return builtinToPattern(def);
   },
 
-  /** Пользовательские (не встроенные) активные паттерны этапа */
+  /** Пользовательские (не встроенные) паттерны этапа */
   getCustomByStage(stage: string): TaskPattern[] {
-    return [];
+    return customPatterns.filter(p => p.stage === stage);
   },
 
   /** Load all patterns from backend and update cache */
   async loadAll(): Promise<TaskPattern[]> {
-    return http.get<TaskPattern[]>('/task-pattern');
+    const loaded = await http.get<TaskPattern[]>('/task-pattern');
+    customPatterns = loaded.filter(p => !isBuiltinPattern(p));
+    return this.getCached();
   },
 
   async create(data: TaskPatternPayload): Promise<TaskPattern> {
-    return http.post<TaskPattern>('/task-pattern', data);
+    const duplicate = this.getCached().some(p => patternKey(p.stage, p.title) === patternKey(data.stage, data.title));
+    if (duplicate) throw new Error('Паттерн с таким названием уже существует на этом этапе');
+    const created = await http.post<TaskPattern>('/task-pattern', data);
+    customPatterns = [...customPatterns, created];
+    return created;
   },
 
   async update(id: number, data: Partial<TaskPatternPayload>): Promise<TaskPattern> {
-    // Встроенная задача → сохраняем оверрайд локально
     if (id < 0) {
-      const def = BUILTIN_TASKS.find(d => builtinPatternId(d.builtin_id, d.stage) === id);
-      if (def) {
-        const all = readOverrides();
-        const key = overrideKey(def.stage, def.builtin_id);
-        const { title, description, assignee_role, priority, days_offset, blocking, is_active, sort_order } = data;
-        all[key] = {
-          ...all[key],
-          ...(title !== undefined ? { title } : {}),
-          ...(description !== undefined ? { description } : {}),
-          ...(assignee_role !== undefined ? { assignee_role } : {}),
-          ...(priority !== undefined ? { priority } : {}),
-          ...(days_offset !== undefined ? { days_offset } : {}),
-          ...(blocking !== undefined ? { blocking } : {}),
-          ...(is_active !== undefined ? { is_active } : {}),
-          ...(sort_order !== undefined ? { sort_order } : {}),
-        };
-        writeOverrides(all);
-        return builtinToPattern(def, all[key]);
-      }
+      throw new Error('Системные задачи доступны только для просмотра');
     }
-    return http.patch<TaskPattern>(`/task-pattern/${id}`, data);
+    const current = customPatterns.find(p => p.id === id);
+    if (current && data.title) {
+      const duplicate = this.getCached().some(p => p.id !== id && patternKey(p.stage, p.title) === patternKey(data.stage ?? current.stage, data.title!));
+      if (duplicate) throw new Error('Паттерн с таким названием уже существует на этом этапе');
+    }
+    const updated = await http.patch<TaskPattern>(`/task-pattern/${id}`, data);
+    customPatterns = customPatterns.map(p => p.id === id ? updated : p);
+    return updated;
   },
 
   /** Для встроенных задач — сброс правок к значениям по умолчанию */
   async remove(id: number): Promise<void> {
     if (id < 0) {
-      const def = BUILTIN_TASKS.find(d => builtinPatternId(d.builtin_id, d.stage) === id);
-      if (def) {
-        const all = readOverrides();
-        delete all[overrideKey(def.stage, def.builtin_id)];
-        writeOverrides(all);
-        return;
-      }
+      throw new Error('Системные задачи доступны только для просмотра');
     }
     await http.delete(`/task-pattern/${id}`);
+    customPatterns = customPatterns.filter(p => p.id !== id);
   },
 };
 

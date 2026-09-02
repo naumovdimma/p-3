@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
-import { Plus, Trash2, RotateCcw, ListChecks, LockKeyhole, Workflow } from 'lucide-react';
+import { Plus, Trash2, ListChecks } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import {
@@ -14,7 +14,6 @@ import {
   type ChecklistSystemKey,
   type ChecklistTemplateItem,
 } from '@/services/mounting-checklist-templates';
-import { taskPatternsApi, type TaskPattern } from '@/services/task-patterns';
 
 export function MountingChecklistTemplates() {
   const [system, setSystem] = useState<ChecklistSystemKey>('base');
@@ -23,7 +22,6 @@ export function MountingChecklistTemplates() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [systemTasks, setSystemTasks] = useState<TaskPattern[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -33,7 +31,6 @@ export function MountingChecklistTemplates() {
       })
       .catch(() => { if (active) setError('Не удалось загрузить шаблоны чек-листов'); })
       .finally(() => { if (active) setLoading(false); });
-    setSystemTasks(taskPatternsApi.getSystemTasksByStage('mounting'));
     return () => { active = false; };
   }, []);
 
@@ -80,40 +77,6 @@ export function MountingChecklistTemplates() {
         Из этих шаблонов на этапе «Производство и монтаж» разворачивается чек-лист: общий блок + блоки
         по системам объекта. Пункты попадают в наряд-задание, акт монтажа и акт скрытых работ.
       </p>
-
-      <section className="mb-5 rounded-lg border border-primary/20 bg-primary/[0.03] p-3" aria-labelledby="mounting-system-tasks-title">
-        <div className="flex items-start gap-2">
-          <Workflow size={15} className="mt-0.5 shrink-0 text-primary" />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h4 id="mounting-system-tasks-title" className="text-sm font-semibold">Автоматические задачи этапа</h4>
-              <Badge variant="secondary">{systemTasks.length}</Badge>
-              <Badge variant="outline" className="gap-1 font-normal text-muted-foreground">
-                <LockKeyhole size={11} /> Только просмотр
-              </Badge>
-            </div>
-            <p className="typo-descriptor mt-1 text-muted-foreground">
-              Эти системные задачи создаются для этапа «Производство и монтаж» автоматически. Их нельзя изменить в справочнике.
-            </p>
-          </div>
-        </div>
-        <div className="mt-3 space-y-1.5">
-          {systemTasks.map(task => (
-            <div key={task.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border/70 bg-background px-3 py-2">
-              <span className="min-w-0 flex-1 text-sm font-medium">{task.title}</span>
-              <Badge variant="outline" className="font-normal">{task.assignee_role || 'Исполнитель не указан'}</Badge>
-              <span className="text-xs text-muted-foreground">
-                {task.completion_type === 'auto' ? 'Завершение автоматически' : 'Завершение вручную'}
-              </span>
-            </div>
-          ))}
-          {!systemTasks.length && (
-            <p className="typo-descriptor rounded-md border border-dashed border-border px-3 py-2 text-muted-foreground">
-              Для этого этапа системные задачи не настроены.
-            </p>
-          )}
-        </div>
-      </section>
 
       {/* Типы систем */}
       <div className="flex flex-wrap gap-1.5 mb-4">

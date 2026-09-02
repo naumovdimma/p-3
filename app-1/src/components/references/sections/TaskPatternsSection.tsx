@@ -14,7 +14,7 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/dialog';
-import { Plus, Pencil, Trash2, RotateCcw } from 'lucide-react';
+import { Plus, Pencil, Trash2, LockKeyhole } from 'lucide-react';
 import { toast } from 'sonner';
 import { COLUMN_LABELS } from '@/types/kanban-guards';
 import type { KanbanColumn } from '@/types/project';
@@ -23,7 +23,7 @@ import { taskPatternsApi, isBuiltinPattern, type TaskPattern } from '@/services/
 
 const STAGES: KanbanColumn[] = [
   'incoming', 'sales_quiz', 'cp_approval', 'supply',
-  'installation', 'mounting', 'commissioning', 'handover_112', 'documents', 'maintenance',
+  'installation', 'mounting', 'commissioning', 'handover_112', 'documents', 'maintenance', 'completed',
 ];
 
 const ASSIGNEE_ROLES = [
@@ -169,8 +169,8 @@ export function TaskPatternsSection() {
         <div>
           <h2 className="typo-h2">Паттерны задач проектов</h2>
           <p className="typo-descriptor mt-0.5">
-            Все задачи этапов проекта, включая зашитые в процессе. Можно переименовать,
-            сменить исполнителя, приоритет, дедлайн или отключить
+            Все задачи этапов проекта, включая системные задачи процесса. Системные задачи доступны
+            только для просмотра, а пользовательские паттерны можно создавать и редактировать
           </p>
         </div>
         <Button size="sm" onClick={openCreate}>
@@ -228,8 +228,8 @@ export function TaskPatternsSection() {
                 <div className="flex items-center gap-2">
                   <span>{p.title}</span>
                   {isBuiltinPattern(p) && (
-                    <Badge variant="outline" className="font-normal text-muted-foreground shrink-0">
-                      Из процесса
+                    <Badge variant="outline" className="gap-1 font-normal text-muted-foreground shrink-0">
+                      <LockKeyhole size={11} /> Системная / только просмотр
                     </Badge>
                   )}
                 </div>
@@ -242,25 +242,17 @@ export function TaskPatternsSection() {
                 {p.days_offset != null ? `+${p.days_offset} дн.` : '—'}
               </TableCell>
               <TableCell>
-                <Switch checked={p.is_active} onCheckedChange={() => toggleActive(p)} />
+                <Switch checked={p.is_active} disabled={isBuiltinPattern(p)} onCheckedChange={() => toggleActive(p)} />
               </TableCell>
               <TableCell>
-                <div className="flex gap-1">
+                {!isBuiltinPattern(p) && <div className="flex gap-1">
                   <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(p)}>
                     <Pencil size={13} />
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7"
-                    onClick={() => remove(p)}
-                    title={isBuiltinPattern(p) ? 'Сбросить к значениям по умолчанию' : 'Удалить'}
-                  >
-                    {isBuiltinPattern(p)
-                      ? <RotateCcw size={13} className="text-muted-foreground" />
-                      : <Trash2 size={13} className="text-destructive" />}
+                  <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => remove(p)} title="Удалить">
+                    <Trash2 size={13} className="text-destructive" />
                   </Button>
-                </div>
+                </div>}
               </TableCell>
             </TableRow>
           ))}
