@@ -93,6 +93,7 @@ class RiskDigestController extends Controller
         /** @var Task[] $tasks */
         $tasks = Task::find()
             ->where(['not', ['status' => 'done']])
+            ->andWhere(['visibility' => Task::VISIBILITY_ACTIVE])
             ->andWhere(['not', ['deadline' => null]])
             ->andWhere(['<', 'deadline', $today->format('Y-m-d')])
             ->all();

@@ -10,6 +10,9 @@ use backend\models\ProjectAssignee;
 
 class Task extends ActiveRecord
 {
+    public const VISIBILITY_ACTIVE = 'active';
+    public const VISIBILITY_MERGED = 'merged';
+
     public static function tableName(): string
     {
         return '{{%task}}';
@@ -29,8 +32,26 @@ class Task extends ActiveRecord
             ['deadline', 'date', 'format' => 'php:Y-m-d'],
             ['stage', 'string', 'max' => 50],
             ['is_manual', 'boolean'],
+            ['visibility', 'in', 'range' => [self::VISIBILITY_ACTIVE, self::VISIBILITY_MERGED]],
+            ['merged_into_task_id', 'integer'],
+            ['system_key', 'string', 'max' => 255],
             ['created_by', 'string', 'max' => 255],
         ];
+    }
+
+    public static function normalizeTitle(string $title): string
+    {
+        $title = trim(mb_strtolower($title, 'UTF-8'));
+        return preg_replace('/\s+/u', ' ', $title) ?: $title;
+    }
+
+    public function beforeValidate(): bool
+    {
+        if ($this->visibility === null || $this->visibility === '') {
+            $this->visibility = self::VISIBILITY_ACTIVE;
+        }
+        $this->normalized_title = self::normalizeTitle((string) $this->title);
+        return parent::beforeValidate();
     }
 
     public function getSubtasks(): ActiveQuery
@@ -65,6 +86,15 @@ class Task extends ActiveRecord
 
     public function beforeSave($insert): bool
     {
+        if (!$this->is_manual && !$this->system_key) {
+            $this->system_key = sprintf(
+                'legacy:%s:%s:%s:%s',
+                $this->project_id,
+                $this->stage,
+                $this->normalized_title ?: self::normalizeTitle((string) $this->title),
+                $this->assignee_role
+            );
+        }
         if (InstallerAssignmentService::isInstallationTask($this)) {
             $assignee = ProjectAssignee::findOne(['project_id' => $this->project_id, 'role_slot' => 'installation_team']);
             if ($assignee) $this->assignee_employee_id = $assignee->employee_id;

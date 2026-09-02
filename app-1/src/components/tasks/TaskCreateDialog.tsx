@@ -113,7 +113,10 @@ export function TaskCreateDialog({
       onOpenChange(false);
     } catch (e) {
       console.warn('[TaskCreateDialog] create failed', e);
-      toast.error('Не удалось создать задачу');
+      const message = e instanceof Error && e.message.includes('Такая активная задача уже существует')
+        ? 'Такая задача уже есть. Откройте или используйте существующую задачу.'
+        : 'Не удалось создать задачу';
+      toast.error(message);
     } finally {
       setSaving(false);
     }

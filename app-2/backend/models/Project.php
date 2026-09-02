@@ -73,7 +73,8 @@ class Project extends ActiveRecord
 
     public function getTasks(): ActiveQuery
     {
-        return $this->hasMany(Task::class, ['project_id' => 'id']);
+        return $this->hasMany(Task::class, ['project_id' => 'id'])
+            ->andOnCondition(['visibility' => Task::VISIBILITY_ACTIVE]);
     }
 
     public function getComments(): ActiveQuery

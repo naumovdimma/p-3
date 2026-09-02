@@ -98,7 +98,7 @@ final class InstallerAssignmentService
                 throw new \RuntimeException('Не удалось сохранить данные проекта');
             }
 
-            foreach (Task::find()->where(['project_id' => $project->id, 'status' => ['todo', 'in_progress']])->all() as $task) {
+            foreach (Task::find()->where(['project_id' => $project->id, 'status' => ['todo', 'in_progress'], 'visibility' => Task::VISIBILITY_ACTIVE])->all() as $task) {
                 if (self::isInstallationTask($task)) {
                     $task->assignee_employee_id = $employee->id;
                     $task->save(false, ['assignee_employee_id', 'updated_at']);

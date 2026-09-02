@@ -27,6 +27,7 @@ export interface AutoTaskSyncPayload {
   priority?: string;
   deadline?: string | null;
   stage: string;
+  system_key?: string;
 }
 
 export const tasksApi = {
@@ -61,11 +62,7 @@ export const tasksApi = {
 
   async create(data: TaskPayload): Promise<any> {
     if (await isBackendAvailable()) {
-      try {
-        return await http.post<any>('/task', data);
-      } catch (e) {
-        console.warn('[tasksApi.create] Backend error', e);
-      }
+      return http.post<any>('/task', data);
     }
     return { id: `t_${Date.now()}`, ...data, created_at: new Date().toISOString() };
   },

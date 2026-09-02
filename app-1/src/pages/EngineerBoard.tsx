@@ -703,6 +703,7 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
         if (!project) throw new Error('Не удалось определить проект задачи');
         const synced = await tasksApi.syncAuto({
           project_id: project.id,
+          system_key: t.id,
           title: t.title,
           description: t.description,
           assignee_role: t.assignee_role,
@@ -1447,11 +1448,12 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
 
 // ── Create Task Modal (for directors) ──
 
-function CreateTaskModal({ open, onOpenChange, projects, onCreateTask }: {
+function CreateTaskModal({ open, onOpenChange, projects, onCreateTask, onDuplicate }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projects: Project[];
-  onCreateTask: (task: ProjectTask) => void;
+  onCreateTask: (task: ProjectTask) => Promise<void>;
+  onDuplicate: (error: unknown) => void;
 }) {
   const [title, setTitle] = useState('');
   const [projectId, setProjectId] = useState('');
@@ -1461,7 +1463,7 @@ function CreateTaskModal({ open, onOpenChange, projects, onCreateTask }: {
 
   const ASSIGNEE_ROLES = ['Менеджер', 'Гл. менеджер', 'Инженер', 'Бухгалтер', 'Гл. бухгалтер', 'Снабжение', 'Проектировщик'];
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!title || !projectId || !assigneeRole) {
       toast.error('Заполните все обязательные поля');
       return;
@@ -1487,7 +1489,12 @@ function CreateTaskModal({ open, onOpenChange, projects, onCreateTask }: {
       deadline: deadline ? deadline.toISOString() : undefined,
     };
 
-    onCreateTask(newTask);
+    try {
+      await onCreateTask(newTask);
+    } catch (error) {
+      onDuplicate(error);
+      return;
+    }
     toast.success('Задача создана');
     setTitle('');
     setProjectId('');
@@ -2073,7 +2080,9 @@ export default function EngineerBoard() {
         deadline: task.deadline,
       });
       loadAllTasks(); // Refresh from backend
-    } catch {
+    } catch (error) {
+      // A server-side duplicate conflict must not be copied into the local fallback store.
+      if (error instanceof Error && error.message.includes('API 409')) throw error;
       // Fallback to localStorage
       const stored = localStorage.getItem('manual_tasks');
       const existing = stored ? JSON.parse(stored) : [];
@@ -2081,6 +2090,26 @@ export default function EngineerBoard() {
       localStorage.setItem('manual_tasks', JSON.stringify(updated));
       loadAllTasks();
     }
+  };
+
+  const handleDuplicateTask = (error: unknown) => {
+    const text = error instanceof Error ? error.message : '';
+    const match = text.match(/\{.*\}$/s);
+    let existingId: string | undefined;
+    if (match) {
+      try {
+        existingId = String(JSON.parse(match[0]).existing_task?.id || '');
+      } catch {
+        // Keep the generic conflict message when a proxy altered the body.
+      }
+    }
+    toast.error('Такая задача уже существует', {
+      description: 'Откройте или используйте существующую задачу.',
+      action: existingId ? {
+        label: 'Открыть',
+        onClick: () => navigate(`/tasks?task=${encodeURIComponent(existingId!)}`),
+      } : undefined,
+    });
   };
 
   const handleDeadlineChange = (taskId: string, deadline: string | undefined) => {
@@ -2195,6 +2224,7 @@ export default function EngineerBoard() {
           onOpenChange={setCreateModalOpen}
           projects={projects}
           onCreateTask={handleCreateTask}
+          onDuplicate={handleDuplicateTask}
         />
       )}
     </div>
