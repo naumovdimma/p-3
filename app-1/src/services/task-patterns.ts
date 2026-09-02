@@ -100,6 +100,12 @@ export const taskPatternsApi = {
     return this.getCached().filter(p => p.stage === stage && p.is_active);
   },
 
+  /** Активные системные задачи этапа — единый источник для экранов проекта и справочника. */
+  getSystemTasksByStage(stage: KanbanColumn): TaskPattern[] {
+    return this.getCachedByStage(stage)
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  },
+
   /** Паттерны проектов (без паттернов ежемесячных услуг) */
   getProjectPatterns(): TaskPattern[] {
     return this.getCached()
