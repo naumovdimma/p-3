@@ -85,6 +85,7 @@ return [
                 'DELETE api/task-status-override/<id>' => 'task-status-override/delete',
                 'POST api/task/sync-auto' => 'task/sync-auto',
                 'GET api/file/project-pnr' => 'file/project-pnr',
+                'POST api/file/<id:\d+>/move' => 'file/move',
 
                 // ── Notifications ──
                 'GET    api/notifications'                  => 'notification/index',
@@ -131,6 +132,7 @@ return [
                 'GET api/comment/counts' => 'comment/counts',
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'comment',   'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'file',      'prefix' => 'api', 'pluralize' => false],
+                ['class' => yii\rest\UrlRule::class, 'controller' => 'document-folder', 'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'questionnaire', 'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'stage-deadline', 'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'monthly-project', 'prefix' => 'api', 'pluralize' => false],

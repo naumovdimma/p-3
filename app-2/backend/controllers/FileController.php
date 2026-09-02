@@ -105,4 +105,19 @@ class FileController extends BaseApiController
         $designerId = (int) Yii::$app->request->get('designer_id');
         return File::find()->alias('f')->innerJoin('{{%task}} t', 't.id = f.task_id')->where(['f.project_id' => $project_id, 't.stage' => 'commissioning', 't.assignee_employee_id' => $designerId, 'f.uploaded_by_employee_id' => $designerId])->orderBy(['f.created_at' => SORT_DESC])->all();
     }
+
+    public function actionMove(int $id): File
+    {
+        $file = File::findOne($id);
+        if (!$file) throw new \yii\web\NotFoundHttpException('File not found');
+        $folderId = Yii::$app->request->post('folder_id');
+        if ($folderId !== null && $folderId !== '' && !ctype_digit((string) $folderId)) throw new \yii\web\BadRequestHttpException('folder_id must be numeric or null');
+        if ($folderId !== null && $folderId !== '') {
+            $folder = \backend\models\DocumentFolder::findOne((int) $folderId);
+            if (!$folder || (int) $folder->project_id !== (int) $file->project_id) throw new \yii\web\BadRequestHttpException('Folder does not belong to file project');
+            $file->folder_id = (int) $folderId;
+        } else $file->folder_id = null;
+        if (!$file->save()) throw new \yii\web\ServerErrorHttpException('Failed to move file');
+        return $file;
+    }
 }

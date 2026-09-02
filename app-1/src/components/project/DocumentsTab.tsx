@@ -3,8 +3,7 @@ import { Project } from '@/types/project';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import {
-  Upload, FileText, Image, Video, File as FileIcon,
-  Trash2, Loader2, X,
+  Upload, FileText, Image, Video, Trash2, Loader2, FolderPlus, ArrowLeft,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { filesApi } from '@/services/api';
@@ -12,6 +11,10 @@ import { cn } from '@/lib/utils';
 import { resolveBackendAssetUrl } from '@/services/asset-url';
 import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
+import { CreateDocumentFolderDialog } from './CreateDocumentFolderDialog';
+import { DocumentFolderCard } from './DocumentFolderCard';
+import { DocumentFolder } from './document-folders';
+import { documentFoldersApi } from '@/services/document-folders-api';
 
 interface DocumentsTabProps {
   project: Project;
@@ -27,6 +30,7 @@ interface BackendFile {
   mime_type: string;
   size: number;
   category: string | null;
+  folder_id?: number | string | null;
   created_at: string;
 }
 
@@ -42,7 +46,7 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
 }
 
-function FileRow({ file, onDelete, readOnly }: { file: BackendFile; onDelete: (id: number) => void; readOnly?: boolean }) {
+function FileRow({ file, onDelete, readOnly, onDragEnd }: { file: BackendFile; onDelete: (id: number) => void; readOnly?: boolean; onDragEnd?: () => void }) {
   const Icon = fileIcon(file.mime_type);
   const downloadUrl = resolveBackendAssetUrl(file.path) || '#';
 
@@ -77,6 +81,9 @@ function FileRow({ file, onDelete, readOnly }: { file: BackendFile; onDelete: (i
 
   return (
     <a
+      draggable
+      onDragStart={(event) => { event.dataTransfer.setData('application/x-document-file', String(file.id)); }}
+      onDragEnd={onDragEnd}
       href={downloadUrl}
       target="_blank"
       rel="noopener noreferrer"
@@ -93,6 +100,11 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [folders, setFolders] = useState<DocumentFolder[]>([]);
+  const [assignments, setAssignments] = useState<Record<string, string>>({});
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [createFolderOpen, setCreateFolderOpen] = useState(false);
+  const [folderDragOver, setFolderDragOver] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const loadFiles = useCallback(async () => {
@@ -110,6 +122,44 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
     loadFiles();
   }, [loadFiles]);
 
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([documentFoldersApi.getByProject(project.id), filesApi.getByProject(project.id)]).then(([folderData, fileData]) => {
+      if (cancelled) return;
+      setFolders(folderData.map(folder => ({ id: String(folder.id), name: folder.name })));
+      setAssignments(Object.fromEntries((fileData as BackendFile[]).filter(file => file.folder_id != null).map(file => [String(file.id), String(file.folder_id)])));
+    }).catch(() => { /* the files request below still controls the visible loading state */ });
+    setSelectedFolderId(null);
+    return () => { cancelled = true; };
+  }, [project.id]);
+
+  const saveFolderState = useCallback((nextFolders: DocumentFolder[], nextAssignments: Record<string, string>) => {
+    setFolders(nextFolders);
+    setAssignments(nextAssignments);
+  }, []);
+
+  const createFolder = async (name: string) => {
+    try {
+      const folder = await documentFoldersApi.create(project.id, name);
+      const normalized = { id: String(folder.id), name: folder.name };
+      saveFolderState([...folders, normalized], assignments);
+      setSelectedFolderId(normalized.id);
+      toast.success(`Папка «${name}» создана`);
+    } catch { toast.error('Не удалось создать папку'); }
+  };
+
+  const moveFileToFolder = async (fileId: string, folderId: string | null) => {
+    try {
+      await documentFoldersApi.moveFile(fileId, folderId);
+      const next = { ...assignments };
+      if (folderId) next[fileId] = folderId; else delete next[fileId];
+      saveFolderState(folders, next);
+      const folderName = folders.find((folder) => folder.id === folderId)?.name;
+      toast.success(folderName ? `Файл перемещён в «${folderName}»` : 'Файл убран из папки');
+    } catch { toast.error('Не удалось переместить файл'); }
+    setFolderDragOver(null);
+  };
+
   // Refresh when files change anywhere in the project (e.g. uploads from stage attachments).
   useEffect(() => {
     const handler = (e: Event) => {
@@ -122,7 +172,7 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
     return () => window.removeEventListener('project-files-changed', handler as EventListener);
   }, [loadFiles, project.id]);
 
-  const uploadFiles = async (fileList: FileList | File[]) => {
+  const uploadFiles = useCallback(async (fileList: FileList | File[]) => {
     const arr = Array.from(fileList);
     if (arr.length === 0) return;
 
@@ -143,7 +193,7 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
       await loadFiles();
     }
     setUploading(false);
-  };
+  }, [loadFiles, project.id]);
 
   const handleDelete = async (id: number) => {
     try {
@@ -162,7 +212,7 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
     if (e.dataTransfer.files.length > 0) {
       uploadFiles(e.dataTransfer.files);
     }
-  }, [project.id]);
+  }, [uploadFiles]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -186,7 +236,7 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
       <>
         {nonImages.length > 0 && (
           <div className="space-y-1">
-            {nonImages.map(file => <FileRow key={file.id} file={file} onDelete={handleDelete} readOnly={readOnly} />)}
+            {nonImages.map(file => <FileRow key={file.id} file={file} onDelete={handleDelete} readOnly={readOnly} onDragEnd={() => setFolderDragOver(null)} />)}
           </div>
         )}
         {images.length > 0 && (
@@ -196,7 +246,7 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
               {images.map(img => {
                 const url = resolveBackendAssetUrl(img.path) || '#';
                 return (
-                  <div key={img.id} className="group relative aspect-square rounded-lg overflow-hidden bg-muted border border-border hover:border-primary/50 transition-colors cursor-pointer" title={img.original_name} onClick={() => setPreviewUrl(url)}>
+                  <div key={img.id} draggable={!readOnly} onDragStart={(event) => { event.dataTransfer.setData('application/x-document-file', String(img.id)); }} onDragEnd={() => setFolderDragOver(null)} className="group relative aspect-square rounded-lg overflow-hidden bg-muted border border-border hover:border-primary/50 transition-colors cursor-pointer" title={img.original_name} onClick={() => setPreviewUrl(url)}>
                     <img src={url} alt={img.original_name} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
                     {!readOnly && <button type="button" onClick={(e) => { e.stopPropagation(); handleDelete(img.id); }} className="absolute top-1 right-1 p-1 rounded-md bg-background/80 text-muted-foreground hover:text-status-error opacity-0 group-hover:opacity-100 transition-opacity" title="Удалить"><Trash2 size={14} /></button>}
                   </div>
@@ -261,21 +311,39 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
         <div className="flex items-center justify-center py-8">
           <Loader2 size={20} className="animate-spin text-muted-foreground" />
         </div>
-      ) : files.length > 0 ? (
+      ) : files.length > 0 || folders.length > 0 ? (
         <div className="space-y-4">
+          {!readOnly && (
+            <div className="flex items-center justify-between gap-3">
+              <div><p className="typo-section-label">Папки</p><p className="typo-descriptor">Перетащите файл на папку, чтобы отсортировать документы.</p></div>
+              <Button variant="outline" size="sm" className="shrink-0 gap-2" onClick={() => setCreateFolderOpen(true)}><FolderPlus size={15} />Новая папка</Button>
+            </div>
+          )}
+          {folders.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {folders.map((folder) => <DocumentFolderCard key={folder.id} folder={folder} fileCount={files.filter((file) => assignments[String(file.id)] === folder.id).length} active={selectedFolderId === folder.id || folderDragOver === folder.id} onClick={() => setSelectedFolderId(selectedFolderId === folder.id ? null : folder.id)} onDragOver={() => setFolderDragOver(folder.id)} onDropFile={(fileId) => moveFileToFolder(fileId, folder.id)} />)}
+            </div>
+          )}
+          {folders.length > 0 && selectedFolderId && (
+            <button type="button" className={cn('w-full flex items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm transition-colors', folderDragOver === 'unfiled' ? 'border-primary bg-primary/5' : 'border-border text-muted-foreground')} onClick={() => setSelectedFolderId(null)} onDragOver={(event) => { event.preventDefault(); setFolderDragOver('unfiled'); }} onDrop={(event) => { event.preventDefault(); const fileId = event.dataTransfer.getData('application/x-document-file'); if (fileId) moveFileToFolder(fileId, null); }}><ArrowLeft size={15} />Все документы</button>
+          )}
           {taskFiles.length > 0 && (
             <section className="space-y-2">
               <div>
                 <p className="typo-section-label">Файлы из задач</p>
                 <p className="typo-descriptor text-muted-foreground">Материалы, загруженные инженерами, монтажниками и монтажной бригадой.</p>
               </div>
-              {renderFileGroup(taskFiles)}
+              {renderFileGroup(taskFiles.filter((file) => (assignments[String(file.id)] || null) === selectedFolderId))}
             </section>
           )}
-          {projectFiles.length > 0 && <section className="space-y-2">{taskFiles.length > 0 && <p className="typo-section-label">Файлы проекта</p>}{renderFileGroup(projectFiles)}</section>}
+          {projectFiles.length > 0 && <section className="space-y-2">{taskFiles.length > 0 && <p className="typo-section-label">Файлы проекта</p>}{renderFileGroup(projectFiles.filter((file) => (assignments[String(file.id)] || null) === selectedFolderId))}</section>}
+          {selectedFolderId && files.every((file) => assignments[String(file.id)] !== selectedFolderId) && <p className="rounded-lg border border-dashed border-border py-6 text-center text-sm text-muted-foreground">В этой папке пока нет файлов</p>}
         </div>
       ) : (
-        <div className="text-center py-8 text-muted-foreground text-sm">Нет файлов</div>
+        <div className="space-y-4">
+          {!readOnly && <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-border p-4"><div className="text-left"><p className="text-sm font-medium text-foreground">Организуйте документы по папкам</p><p className="typo-descriptor">Создайте первую папку — потом сюда можно будет перетащить файлы.</p></div><Button variant="outline" size="sm" className="shrink-0 gap-2" onClick={() => setCreateFolderOpen(true)}><FolderPlus size={15} />Новая папка</Button></div>}
+          <div className="text-center py-4 text-muted-foreground text-sm">Нет файлов</div>
+        </div>
       )}
 
       <Dialog open={!!previewUrl} onOpenChange={(o) => !o && setPreviewUrl(null)}>
@@ -289,6 +357,7 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
           )}
         </DialogContent>
       </Dialog>
+      <CreateDocumentFolderDialog open={createFolderOpen} onOpenChange={setCreateFolderOpen} onCreate={createFolder} />
     </div>
   );
 }
