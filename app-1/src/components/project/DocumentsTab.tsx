@@ -226,13 +226,9 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
     setDragOver(false);
   }, []);
 
-  const taskFiles = files.filter((file) => file.task_id != null || file.entity_type === 'task');
-  const projectFiles = files.filter((file) => file.task_id == null && file.entity_type !== 'task');
   const visibleFiles = selectedFolderId
     ? files.filter((file) => assignments[String(file.id)] === selectedFolderId)
     : files.filter((file) => !assignments[String(file.id)]);
-  const visibleTaskFiles = visibleFiles.filter((file) => file.task_id != null || file.entity_type === 'task');
-  const visibleProjectFiles = visibleFiles.filter((file) => file.task_id == null && file.entity_type !== 'task');
   const selectedFolder = folders.find((folder) => folder.id === selectedFolderId);
   const unfiledCount = files.filter((file) => !assignments[String(file.id)]).length;
 
@@ -302,13 +298,7 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
           )}
           {!readOnly && <button type="button" className={cn('w-full rounded-xl border border-dashed px-4 py-3 text-left transition-colors', folderDragOver === 'unfiled' ? 'border-primary bg-primary/10 ring-2 ring-primary/20' : 'border-border bg-muted/20 hover:border-primary/40')} onClick={() => setSelectedFolderId(null)} onDragOver={(event) => { event.preventDefault(); setFolderDragOver('unfiled'); }} onDragLeave={() => setFolderDragOver(null)} onDrop={(event) => { event.preventDefault(); const fileId = event.dataTransfer.getData('application/x-document-file'); if (fileId) moveFileToFolder(fileId, null); }}><span className="flex items-center gap-2 text-sm font-medium"><MoveDown size={16} className="text-primary" />Вне папок <span className="text-muted-foreground font-normal">· {unfiledCount} {unfiledCount === 1 ? 'файл' : 'файлов'}</span></span><span className="block pl-6 typo-descriptor">Перетащите сюда файл, чтобы убрать его из папки</span></button>}
           <div className="flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2 text-sm"><FolderOpen size={16} className="text-primary" /><span className="text-muted-foreground">Текущее расположение:</span><strong>{selectedFolder ? `Папки / ${selectedFolder.name}` : 'Вне папок'}</strong></div>
-          {visibleTaskFiles.length > 0 && (
-            <section className="space-y-2">
-              <div><p className="typo-section-label">Файлы из задач</p><p className="typo-descriptor text-muted-foreground">Материалы, загруженные инженерами, монтажниками и монтажной бригадой.</p></div>
-              {renderFileGroup(visibleTaskFiles)}
-            </section>
-          )}
-          {visibleProjectFiles.length > 0 && <section className="space-y-2">{visibleTaskFiles.length > 0 && <p className="typo-section-label">Файлы проекта</p>}{renderFileGroup(visibleProjectFiles)}</section>}
+          {visibleFiles.length > 0 && <section className="space-y-2"><p className="typo-section-label">Файлы</p>{renderFileGroup(visibleFiles)}</section>}
           {visibleFiles.length === 0 && <p className="rounded-lg border border-dashed border-border py-6 text-center text-sm text-muted-foreground">{selectedFolder ? `В папке «${selectedFolder.name}» пока нет файлов` : 'Вне папок пока нет файлов'}</p>}
         </div>
       ) : (
