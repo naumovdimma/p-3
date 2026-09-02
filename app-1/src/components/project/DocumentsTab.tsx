@@ -3,7 +3,7 @@ import { Project } from '@/types/project';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import {
-  Upload, FileText, Image, Video, Trash2, Loader2, FolderPlus, ArrowLeft,
+  Upload, FileText, Image, Video, Trash2, Loader2, FolderPlus, FolderOpen, MoveDown,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { filesApi } from '@/services/api';
@@ -228,6 +228,13 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
 
   const taskFiles = files.filter((file) => file.task_id != null || file.entity_type === 'task');
   const projectFiles = files.filter((file) => file.task_id == null && file.entity_type !== 'task');
+  const visibleFiles = selectedFolderId
+    ? files.filter((file) => assignments[String(file.id)] === selectedFolderId)
+    : files.filter((file) => !assignments[String(file.id)]);
+  const visibleTaskFiles = visibleFiles.filter((file) => file.task_id != null || file.entity_type === 'task');
+  const visibleProjectFiles = visibleFiles.filter((file) => file.task_id == null && file.entity_type !== 'task');
+  const selectedFolder = folders.find((folder) => folder.id === selectedFolderId);
+  const unfiledCount = files.filter((file) => !assignments[String(file.id)]).length;
 
   const renderFileGroup = (group: BackendFile[]) => {
     const nonImages = group.filter((file) => !file.mime_type?.startsWith('image/'));
@@ -315,29 +322,25 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
         <div className="space-y-4">
           {!readOnly && (
             <div className="flex items-center justify-between gap-3">
-              <div><p className="typo-section-label">Папки</p><p className="typo-descriptor">Перетащите файл на папку, чтобы отсортировать документы.</p></div>
+              <div><p className="typo-section-label">Папки и расположение файлов</p><p className="typo-descriptor">Выберите папку, чтобы открыть её содержимое, или перетащите файл на нужную drop-зону.</p></div>
               <Button variant="outline" size="sm" className="shrink-0 gap-2" onClick={() => setCreateFolderOpen(true)}><FolderPlus size={15} />Новая папка</Button>
             </div>
           )}
           {folders.length > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {folders.map((folder) => <DocumentFolderCard key={folder.id} folder={folder} fileCount={files.filter((file) => assignments[String(file.id)] === folder.id).length} active={selectedFolderId === folder.id || folderDragOver === folder.id} onClick={() => setSelectedFolderId(selectedFolderId === folder.id ? null : folder.id)} onDragOver={() => setFolderDragOver(folder.id)} onDropFile={(fileId) => moveFileToFolder(fileId, folder.id)} />)}
+              {folders.map((folder) => <DocumentFolderCard key={folder.id} folder={folder} fileCount={files.filter((file) => assignments[String(file.id)] === folder.id).length} active={selectedFolderId === folder.id} isDropTarget={folderDragOver === folder.id} onClick={() => setSelectedFolderId(selectedFolderId === folder.id ? null : folder.id)} onDragOver={() => setFolderDragOver(folder.id)} onDropFile={(fileId) => moveFileToFolder(fileId, folder.id)} />)}
             </div>
           )}
-          {folders.length > 0 && selectedFolderId && (
-            <button type="button" className={cn('w-full flex items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm transition-colors', folderDragOver === 'unfiled' ? 'border-primary bg-primary/5' : 'border-border text-muted-foreground')} onClick={() => setSelectedFolderId(null)} onDragOver={(event) => { event.preventDefault(); setFolderDragOver('unfiled'); }} onDrop={(event) => { event.preventDefault(); const fileId = event.dataTransfer.getData('application/x-document-file'); if (fileId) moveFileToFolder(fileId, null); }}><ArrowLeft size={15} />Все документы</button>
-          )}
-          {taskFiles.length > 0 && (
+          {!readOnly && <button type="button" className={cn('w-full rounded-xl border border-dashed px-4 py-3 text-left transition-colors', folderDragOver === 'unfiled' ? 'border-primary bg-primary/10 ring-2 ring-primary/20' : 'border-border bg-muted/20 hover:border-primary/40')} onClick={() => setSelectedFolderId(null)} onDragOver={(event) => { event.preventDefault(); setFolderDragOver('unfiled'); }} onDragLeave={() => setFolderDragOver(null)} onDrop={(event) => { event.preventDefault(); const fileId = event.dataTransfer.getData('application/x-document-file'); if (fileId) moveFileToFolder(fileId, null); }}><span className="flex items-center gap-2 text-sm font-medium"><MoveDown size={16} className="text-primary" />Вне папок <span className="text-muted-foreground font-normal">· {unfiledCount} {unfiledCount === 1 ? 'файл' : 'файлов'}</span></span><span className="block pl-6 typo-descriptor">Перетащите сюда файл, чтобы убрать его из папки</span></button>}
+          <div className="flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2 text-sm"><FolderOpen size={16} className="text-primary" /><span className="text-muted-foreground">Текущее расположение:</span><strong>{selectedFolder ? `Папки / ${selectedFolder.name}` : 'Вне папок'}</strong></div>
+          {visibleTaskFiles.length > 0 && (
             <section className="space-y-2">
-              <div>
-                <p className="typo-section-label">Файлы из задач</p>
-                <p className="typo-descriptor text-muted-foreground">Материалы, загруженные инженерами, монтажниками и монтажной бригадой.</p>
-              </div>
-              {renderFileGroup(taskFiles.filter((file) => (assignments[String(file.id)] || null) === selectedFolderId))}
+              <div><p className="typo-section-label">Файлы из задач</p><p className="typo-descriptor text-muted-foreground">Материалы, загруженные инженерами, монтажниками и монтажной бригадой.</p></div>
+              {renderFileGroup(visibleTaskFiles)}
             </section>
           )}
-          {projectFiles.length > 0 && <section className="space-y-2">{taskFiles.length > 0 && <p className="typo-section-label">Файлы проекта</p>}{renderFileGroup(projectFiles.filter((file) => (assignments[String(file.id)] || null) === selectedFolderId))}</section>}
-          {selectedFolderId && files.every((file) => assignments[String(file.id)] !== selectedFolderId) && <p className="rounded-lg border border-dashed border-border py-6 text-center text-sm text-muted-foreground">В этой папке пока нет файлов</p>}
+          {visibleProjectFiles.length > 0 && <section className="space-y-2">{visibleTaskFiles.length > 0 && <p className="typo-section-label">Файлы проекта</p>}{renderFileGroup(visibleProjectFiles)}</section>}
+          {visibleFiles.length === 0 && <p className="rounded-lg border border-dashed border-border py-6 text-center text-sm text-muted-foreground">{selectedFolder ? `В папке «${selectedFolder.name}» пока нет файлов` : 'Вне папок пока нет файлов'}</p>}
         </div>
       ) : (
         <div className="space-y-4">
