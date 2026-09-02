@@ -1,4 +1,4 @@
-import { Folder, FolderOpen, MoveDown } from 'lucide-react';
+import { Folder, FolderOpen, MoveDown, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { DocumentFolder } from './document-folders';
 
@@ -10,12 +10,13 @@ interface DocumentFolderCardProps {
   onDropFile: (fileId: string) => void;
   onDragOver: () => void;
   isDropTarget?: boolean;
+  onDelete: () => void;
+  readOnly?: boolean;
 }
 
-export function DocumentFolderCard({ folder, fileCount, active, onClick, onDropFile, onDragOver, isDropTarget }: DocumentFolderCardProps) {
+export function DocumentFolderCard({ folder, fileCount, active, onClick, onDropFile, onDragOver, isDropTarget, onDelete, readOnly }: DocumentFolderCardProps) {
   return (
-    <button
-      type="button"
+    <div
       onClick={onClick}
       onDragOver={(event) => { event.preventDefault(); onDragOver(); }}
       onDrop={(event) => { event.preventDefault(); const fileId = event.dataTransfer.getData('application/x-document-file'); if (fileId) onDropFile(fileId); }}
@@ -23,8 +24,9 @@ export function DocumentFolderCard({ folder, fileCount, active, onClick, onDropF
       aria-label={`Папка ${folder.name}, файлов: ${fileCount}`}
     >
       {active ? <FolderOpen size={20} className="text-primary shrink-0" /> : <Folder size={20} className="text-primary shrink-0" />}
-      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{folder.name}</span><span className="typo-descriptor">{fileCount} {fileCount === 1 ? 'файл' : 'файлов'}</span></span>
+      <button type="button" onClick={onClick} className="min-w-0 flex-1 text-left"><span className="block truncate text-sm font-medium">{folder.name}</span><span className="typo-descriptor">{fileCount} {fileCount === 1 ? 'файл' : 'файлов'}</span></button>
       {isDropTarget && <MoveDown size={16} className="text-primary shrink-0" aria-label="Отпустите файл здесь" />}
-    </button>
+      {!readOnly && <button type="button" onClick={(event) => { event.stopPropagation(); onDelete(); }} className="shrink-0 rounded-md p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label={`Удалить папку ${folder.name}`} title="Удалить папку"><Trash2 size={16} /></button>}
+    </div>
   );
 }

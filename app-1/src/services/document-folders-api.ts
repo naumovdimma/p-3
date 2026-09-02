@@ -20,4 +20,9 @@ export const documentFoldersApi = {
     if (!(await isBackendAvailable())) throw new Error('Бэкенд недоступен');
     await http.post(`/file/${fileId}/move`, { folder_id: folderId });
   },
+
+  async delete(folderId: string): Promise<void> {
+    if (!(await isBackendAvailable())) throw new Error('Бэкенд недоступен');
+    await http.delete(`/document-folder/${folderId}`);
+  },
 };

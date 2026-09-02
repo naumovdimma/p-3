@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Project } from '@/types/project';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import {
   Upload, FileText, Image, Video, Trash2, Loader2, FolderPlus, FolderOpen, MoveDown,
 } from 'lucide-react';
@@ -104,6 +105,7 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
+  const [folderToDelete, setFolderToDelete] = useState<DocumentFolder | null>(null);
   const [folderDragOver, setFolderDragOver] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -158,6 +160,22 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
       toast.success(folderName ? `Файл перемещён в «${folderName}»` : 'Файл убран из папки');
     } catch { toast.error('Не удалось переместить файл'); }
     setFolderDragOver(null);
+  };
+
+  const deleteFolder = async () => {
+    if (!folderToDelete) return;
+    const folder = folderToDelete;
+    try {
+      await documentFoldersApi.delete(folder.id);
+      setFolders((current) => current.filter((item) => item.id !== folder.id));
+      setAssignments((current) => Object.fromEntries(Object.entries(current).filter(([, value]) => value !== folder.id)));
+      if (selectedFolderId === folder.id) setSelectedFolderId(null);
+      toast.success(`Папка «${folder.name}» удалена. Файлы перемещены вне папок`);
+    } catch {
+      toast.error('Не удалось удалить папку');
+    } finally {
+      setFolderToDelete(null);
+    }
   };
 
   // Refresh when files change anywhere in the project (e.g. uploads from stage attachments).
@@ -293,7 +311,7 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
           )}
           {folders.length > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {folders.map((folder) => <DocumentFolderCard key={folder.id} folder={folder} fileCount={files.filter((file) => assignments[String(file.id)] === folder.id).length} active={selectedFolderId === folder.id} isDropTarget={folderDragOver === folder.id} onClick={() => setSelectedFolderId(selectedFolderId === folder.id ? null : folder.id)} onDragOver={() => setFolderDragOver(folder.id)} onDropFile={(fileId) => moveFileToFolder(fileId, folder.id)} />)}
+              {folders.map((folder) => <DocumentFolderCard key={folder.id} folder={folder} fileCount={files.filter((file) => assignments[String(file.id)] === folder.id).length} active={selectedFolderId === folder.id} isDropTarget={folderDragOver === folder.id} onClick={() => setSelectedFolderId(selectedFolderId === folder.id ? null : folder.id)} onDragOver={() => setFolderDragOver(folder.id)} onDropFile={(fileId) => moveFileToFolder(fileId, folder.id)} onDelete={() => setFolderToDelete(folder)} readOnly={readOnly} />)}
             </div>
           )}
           {!readOnly && <button type="button" className={cn('w-full rounded-xl border border-dashed px-4 py-3 text-left transition-colors', folderDragOver === 'unfiled' ? 'border-primary bg-primary/10 ring-2 ring-primary/20' : 'border-border bg-muted/20 hover:border-primary/40')} onClick={() => setSelectedFolderId(null)} onDragOver={(event) => { event.preventDefault(); setFolderDragOver('unfiled'); }} onDragLeave={() => setFolderDragOver(null)} onDrop={(event) => { event.preventDefault(); const fileId = event.dataTransfer.getData('application/x-document-file'); if (fileId) moveFileToFolder(fileId, null); }}><span className="flex items-center gap-2 text-sm font-medium"><MoveDown size={16} className="text-primary" />Вне папок <span className="text-muted-foreground font-normal">· {unfiledCount} {unfiledCount === 1 ? 'файл' : 'файлов'}</span></span><span className="block pl-6 typo-descriptor">Перетащите сюда файл, чтобы убрать его из папки</span></button>}
@@ -320,6 +338,15 @@ export function DocumentsTab({ project, readOnly }: DocumentsTabProps) {
         </DialogContent>
       </Dialog>
       <CreateDocumentFolderDialog open={createFolderOpen} onOpenChange={setCreateFolderOpen} onCreate={createFolder} />
+      <AlertDialog open={!!folderToDelete} onOpenChange={(open) => !open && setFolderToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Удалить папку «{folderToDelete?.name}»?</AlertDialogTitle>
+            <AlertDialogDescription>Папка будет удалена, а все её файлы останутся в проекте и перейдут в раздел «Вне папок».</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter><AlertDialogCancel>Отмена</AlertDialogCancel><AlertDialogAction onClick={deleteFolder}>Удалить папку</AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

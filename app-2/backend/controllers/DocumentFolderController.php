@@ -5,6 +5,7 @@ use backend\models\Project;
 use Yii;
 use yii\web\BadRequestHttpException;
 use yii\web\NotFoundHttpException;
+use yii\web\ServerErrorHttpException;
 class DocumentFolderController extends BaseApiController
 {
     public $modelClass = DocumentFolder::class;
@@ -42,5 +43,29 @@ class DocumentFolderController extends BaseApiController
         }
         Yii::$app->response->statusCode = 201;
         return $folder;
+    }
+
+    public function actionDelete(int $id): array
+    {
+        $folder = DocumentFolder::findOne($id);
+        if (!$folder) {
+            throw new NotFoundHttpException('Folder not found');
+        }
+
+        $transaction = Yii::$app->db->beginTransaction();
+        try {
+            // Keep the behavior explicit even if the database FK is changed later.
+            Yii::$app->db->createCommand()->update('{{%file}}', ['folder_id' => null], ['folder_id' => $folder->id])->execute();
+            if (!$folder->delete()) {
+                throw new ServerErrorHttpException('Failed to delete folder');
+            }
+            $transaction->commit();
+        } catch (\Throwable $exception) {
+            $transaction->rollBack();
+            throw $exception;
+        }
+
+        Yii::$app->response->statusCode = 204;
+        return [];
     }
 }
