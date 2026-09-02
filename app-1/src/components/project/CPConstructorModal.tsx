@@ -742,6 +742,14 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                   }
                 }
 
+                // The versions/cards read project files through useProjectFiles.
+                // Notify that hook after the uploads finish so generated links
+                // become available immediately, without leaving stale "not
+                // found" placeholders until the next tab visit.
+                window.dispatchEvent(new CustomEvent('project-files-changed', {
+                  detail: { projectId: project.id },
+                }));
+
                 const nextVersion: CPVersion = {
                   id: `cpv-${Date.now()}`,
                   version: (sales.cp_versions?.length ?? 0) + 1,

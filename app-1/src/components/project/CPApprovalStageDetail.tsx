@@ -243,11 +243,20 @@ function PartnerCPsCard({ project }: Props) {
                     key={fileName}
                     href={(() => {
                       const file = files.find((candidate) => candidate.original_name === fileName);
-                      return file ? (resolveBackendAssetUrl(file.path) || '#') : '#';
+                      return file ? resolveBackendAssetUrl(file.path) : undefined;
                     })()}
-                    target="_blank"
+                    download={fileName}
+                    aria-disabled={!files.some((file) => file.original_name === fileName)}
+                    onClick={(event) => {
+                      if (!files.some((file) => file.original_name === fileName)) event.preventDefault();
+                    }}
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 typo-descriptor text-primary hover:underline mt-0.5"
+                    className={cn(
+                      'inline-flex items-center gap-1 typo-descriptor mt-0.5',
+                      files.some((file) => file.original_name === fileName)
+                        ? 'text-primary hover:underline'
+                        : 'text-muted-foreground cursor-not-allowed',
+                    )}
                   >
                     <FileText size={11} /> {fileName}
                   </a>
