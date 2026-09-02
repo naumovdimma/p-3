@@ -1308,7 +1308,9 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                           id: siteData.site_id,
                           address: rawSite.address || projectSite?.address || '',
                           object_id: rawSite.object_id || projectSite?.object_id,
-                          systems: rawSite.systems || projectSite?.systems || [],
+                          systems: Array.isArray(rawSite.systems)
+                            ? rawSite.systems
+                            : Array.isArray(projectSite?.systems) ? projectSite.systems : [],
                           object_type: rawSite.object_type || projectSite?.object_type,
                           data: siteData,
                         };
@@ -1346,7 +1348,7 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                                   <div><span className="text-muted-foreground">Адрес объекта:</span> <span className="text-foreground">{site.address || 'Не указан'}</span></div>
                                   <div><span className="text-muted-foreground">Тип:</span> <span className="text-foreground">{QUESTIONNAIRE_OBJECT_TYPES[site.object_type || ''] || 'Не указан'}</span></div>
                                   <div><span className="text-muted-foreground">Статус:</span> <span className="text-foreground">{siteData?.object_status === 'construction' ? 'Строительство' : 'Действующий'}</span></div>
-                                  <div><span className="text-muted-foreground">Системы:</span> <span className="text-foreground">{site.systems.length ? site.systems.map(system => QUESTIONNAIRE_SYSTEM_LABELS[system] || system).join(', ') : 'Не указаны'}</span></div>
+                                  <div><span className="text-muted-foreground">Системы:</span> <span className="text-foreground">{(Array.isArray(site.systems) ? site.systems : []).length ? (Array.isArray(site.systems) ? site.systems : []).map(system => QUESTIONNAIRE_SYSTEM_LABELS[system] || system).join(', ') : 'Не указаны'}</span></div>
                                   <div><span className="text-muted-foreground">План БТИ:</span> <span className={btiFile ? 'text-emerald-700' : siteData?.bti_plan_uploaded ? 'text-amber-700' : 'text-foreground'}>{btiFile ? `Загружен — ${btiFile.name}` : siteData?.bti_plan_uploaded ? 'Отмечен в старой анкете, файл не найден' : site.object_id ? 'Не загружен' : 'Нет связи с паспортом объекта'}</span></div>
                                   <div><span className="text-muted-foreground">Обследование:</span> <span className="text-foreground">{boolLabel(q.needs_survey)}{q.survey_stage ? ` (${q.survey_stage === 'before_cp' ? 'до КП' : 'после КП'})` : ''}</span></div>
                                 </section>
