@@ -30,7 +30,9 @@ class ChecklistTemplateController extends PublishedCatalogController
 
         $transaction = Yii::$app->db->beginTransaction(Transaction::SERIALIZABLE);
         try {
-            $template = ChecklistTemplate::find()->where(['system' => $system])->orderBy(['id' => SORT_ASC])->one();
+            $templates = ChecklistTemplate::find()->where(['system' => $system])
+                ->orderBy(['updated_at' => SORT_DESC, 'id' => SORT_DESC])->all();
+            $template = $templates[0] ?? null;
             if (!$template) {
                 $template = new ChecklistTemplate();
                 $template->status = 'draft';
@@ -39,6 +41,11 @@ class ChecklistTemplateController extends PublishedCatalogController
             $template->system = $system;
             if (!$template->save()) {
                 throw new BadRequestHttpException($template->getErrorSummary(true));
+            }
+
+            // Consolidate duplicates produced by the old fire-and-forget client.
+            foreach (array_slice($templates, 1) as $duplicate) {
+                $duplicate->delete();
             }
 
             ChecklistItem::deleteAll(['template_id' => $template->id]);
@@ -72,7 +79,8 @@ class ChecklistTemplateController extends PublishedCatalogController
     {
         $template = ChecklistTemplate::findOne($id);
         if (!$template) throw new \yii\web\NotFoundHttpException('Шаблон не найден');
-        $template->delete();
+        // Remove any legacy duplicate rows for the same system as well.
+        ChecklistTemplate::deleteAll(['system' => $template->system]);
         Yii::$app->response->statusCode = 204;
         return Yii::$app->response;
     }

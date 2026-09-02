@@ -171,7 +171,9 @@ export const checklistTemplatesApi = {
     const rows = await http.get<Array<{ id: number; system: ChecklistSystemKey; items?: ChecklistTemplateItem[] }>>('/checklist-template');
     const next: Store = {};
     const ids: TemplateIds = {};
+    // The API orders newest first; ignore legacy duplicate templates per system.
     rows.forEach(row => {
+      if (next[row.system]) return;
       next[row.system] = (row.items ?? []).map(item => ({ ...item, id: String(item.id) }));
       ids[row.system] = row.id;
     });

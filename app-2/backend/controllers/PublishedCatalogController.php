@@ -26,7 +26,8 @@ abstract class PublishedCatalogController extends BaseApiController
         }
         return new \yii\data\ActiveDataProvider([
             'query' => $query,
-            'sort' => ['defaultOrder' => ['sort_order' => SORT_ASC, 'id' => SORT_ASC]],
+            // Newest row wins when old clients have left duplicate templates.
+            'sort' => ['defaultOrder' => ['updated_at' => SORT_DESC, 'id' => SORT_DESC]],
             'pagination' => ['pageSize' => 500],
         ]);
     }

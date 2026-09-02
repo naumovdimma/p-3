@@ -11,52 +11,60 @@ import {
   CHECKLIST_SYSTEM_LABELS,
   CHECKLIST_SYSTEM_ORDER,
   checklistTemplatesApi,
-  subscribeChecklistTemplates,
   type ChecklistSystemKey,
   type ChecklistTemplateItem,
 } from '@/services/mounting-checklist-templates';
 
 export function MountingChecklistTemplates() {
   const [system, setSystem] = useState<ChecklistSystemKey>('base');
-  const [tick, setTick] = useState(0);
+  const [drafts, setDrafts] = useState<Partial<Record<ChecklistSystemKey, ChecklistTemplateItem[]>>>({});
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const unsubscribe = subscribeChecklistTemplates(() => setTick(t => t + 1));
-    checklistTemplatesApi.load().catch(() => setError('Не удалось загрузить шаблоны чек-листов')).finally(() => setLoading(false));
-    return unsubscribe;
+    let active = true;
+    checklistTemplatesApi.load()
+      .then(() => {
+        if (active) setDrafts(checklistTemplatesApi.all());
+      })
+      .catch(() => { if (active) setError('Не удалось загрузить шаблоны чек-листов'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, []);
 
-  const items = useMemo(() => {
-    void tick;
-    return checklistTemplatesApi.get(system);
-  }, [system, tick]);
+  const items = useMemo(() => drafts[system] ?? [], [drafts, system]);
 
-  const customized = useMemo(() => {
-    void tick;
-    return checklistTemplatesApi.isCustomized(system);
-  }, [system, tick]);
+  const customized = !loading && checklistTemplatesApi.isCustomized(system);
 
-  const save = (next: ChecklistTemplateItem[]) => {
-    void checklistTemplatesApi.save(system, next).catch(() => {
-      setError('Не удалось сохранить шаблон чек-листа');
-      toast.error('Не удалось сохранить шаблон чек-листа');
-    });
+  const updateDraft = (next: ChecklistTemplateItem[]) => {
+    setDrafts(current => ({ ...current, [system]: next }));
   };
 
   const addItem = () => {
     const title = draft.trim();
     if (!title) return;
-    save([...items, { id: `${system}_${Date.now()}`, title }]);
+    updateDraft([...items, { id: `${system}_${Date.now()}`, title }]);
     setDraft('');
   };
 
   const patch = (id: string, p: Partial<ChecklistTemplateItem>) =>
-    save(items.map(i => (i.id === id ? { ...i, ...p } : i)));
+    updateDraft(items.map(i => (i.id === id ? { ...i, ...p } : i)));
 
-  const remove = (id: string) => save(items.filter(i => i.id !== id));
+  const remove = (id: string) => updateDraft(items.filter(i => i.id !== id));
+
+  const save = () => {
+    setSaving(true);
+    setError(null);
+    void checklistTemplatesApi.save(system, items)
+      .then(() => toast.success('Шаблон чек-листа сохранён'))
+      .catch(() => {
+        setError('Не удалось сохранить шаблон чек-листа');
+        toast.error('Не удалось сохранить шаблон чек-листа');
+      })
+      .finally(() => setSaving(false));
+  };
 
   return (
     <div className="rounded-xl border border-border bg-card p-4">
@@ -89,7 +97,7 @@ export function MountingChecklistTemplates() {
         ))}
       </div>
 
-      {loading && <p className="typo-descriptor text-muted-foreground">Загрузка опубликованного шаблона…</p>}
+      {loading && <p className="typo-descriptor text-muted-foreground">Загрузка шаблонов…</p>}
       {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="space-y-2">
         {items.map(it => (
@@ -137,8 +145,11 @@ export function MountingChecklistTemplates() {
             onKeyDown={(e) => { if (e.key === 'Enter') addItem(); }}
           />
         </div>
-        <Button size="sm" className="h-8 gap-1" onClick={addItem}>
+        <Button size="sm" variant="outline" className="h-8 gap-1" onClick={addItem} disabled={loading || saving}>
           <Plus size={13} /> Добавить
+        </Button>
+        <Button size="sm" className="h-8 gap-1" onClick={save} disabled={loading || saving}>
+          {saving ? 'Сохранение…' : 'Сохранить'}
         </Button>
         {customized && (
           <Button
@@ -147,9 +158,14 @@ export function MountingChecklistTemplates() {
             className="h-8 gap-1"
             onClick={() => {
               void checklistTemplatesApi.reset(system)
-                .then(() => { setError(null); toast.success('Шаблон сброшен к типовому'); })
+                .then(() => {
+                  setDrafts(current => ({ ...current, [system]: checklistTemplatesApi.get(system) }));
+                  setError(null);
+                  toast.success('Шаблон сброшен к типовому');
+                })
                 .catch(() => { setError('Не удалось сбросить шаблон чек-листа'); toast.error('Не удалось сбросить шаблон чек-листа'); });
             }}
+            disabled={saving}
           >
             <RotateCcw size={13} /> Сбросить
           </Button>
