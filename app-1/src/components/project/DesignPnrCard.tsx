@@ -1,10 +1,10 @@
-import { Project, PnrChecklistItem, PNR_CHECKLIST_DEFAULT, Employee } from '@/types/project';
+import { Project, Employee } from '@/types/project';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { Ruler, ClipboardCheck, CheckCircle2, Circle, UserPlus, FileText, X } from 'lucide-react';
+import { Ruler, UserPlus, FileText, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useRole } from '@/contexts/RoleContext';
 import { employeesApi, filesApi } from '@/services/api';
@@ -45,14 +45,6 @@ export function DesignPnrCard({ project, onProjectUpdate }: Props) {
     onProjectUpdate?.({ production: { ...prod, ...patch } });
   };
 
-  const checklist: PnrChecklistItem[] =
-    prod.pnr_checklist && prod.pnr_checklist.length > 0
-      ? prod.pnr_checklist
-      : PNR_CHECKLIST_DEFAULT;
-
-  const doneCount = checklist.filter(i => i.done).length;
-  const pnrComplete = doneCount === checklist.length;
-
   const assignDesigner = async (id: string) => {
     const designer = designers.find(d => d.id === id);
     if (!designer) return;
@@ -69,13 +61,6 @@ export function DesignPnrCard({ project, onProjectUpdate }: Props) {
     setSaving(true);
     await assignDesigner(selectedDesigner);
     setSaving(false);
-  };
-
-  const togglePnr = (id: string) => {
-    const next = checklist.map(i => (i.id === id ? { ...i, done: !i.done } : i));
-    const complete = next.every(i => i.done);
-    patchProd({ pnr_checklist: next, pnr_completed: complete });
-    if (complete) toast.success('Пусконаладка завершена');
   };
 
   return (
@@ -110,43 +95,6 @@ export function DesignPnrCard({ project, onProjectUpdate }: Props) {
         </div>
       </div>
 
-      {/* ПНР */}
-      <div className="rounded-xl border border-border bg-card p-4">
-        <div className="flex items-center gap-2 mb-3">
-          <ClipboardCheck size={14} className="text-muted-foreground" />
-          <h4 className="typo-section-label">Пусконаладка (ПНР)</h4>
-          <Badge variant="outline" className="ml-auto">{doneCount} из {checklist.length}</Badge>
-        </div>
-
-        <p className="typo-descriptor mb-2">Каждый пункт — задача инженеру ПНР в разделе «Задачи»</p>
-
-
-        <div className="space-y-1.5">
-          {checklist.map(item => (
-            <button
-              key={item.id}
-              onClick={() => togglePnr(item.id)}
-              className={cn(
-                'flex items-center gap-2.5 w-full p-2.5 rounded-lg border transition-colors text-left',
-                item.done
-                  ? 'border-status-success/30 bg-status-success-bg'
-                  : 'border-border bg-card hover:bg-accent/50',
-              )}
-            >
-              {item.done
-                ? <CheckCircle2 size={16} className="text-status-success shrink-0" />
-                : <Circle size={16} className="text-muted-foreground shrink-0" />}
-              <span className={cn('typo-text', item.done && 'text-muted-foreground line-through')}>{item.label}</span>
-            </button>
-          ))}
-        </div>
-
-        {pnrComplete && (
-          <div className="flex items-center gap-1.5 mt-3 text-status-success" style={{ fontSize: '13px' }}>
-            <CheckCircle2 size={13} /><span>Пусконаладка завершена — можно переходить к подаче заявок</span>
-          </div>
-        )}
-      </div>
     </div>
   );
 }
