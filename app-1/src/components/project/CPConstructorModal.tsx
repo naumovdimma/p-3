@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { Project, PaymentType, DirectCommercialFormat, AuctionFZ, CPVersion, CPVersionItem, CPEntityPricing } from '@/types/project';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -86,6 +86,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
   const [entities, setEntities] = useState<LegalEntity[]>(() => legalEntitiesApi.list());
   const [activeTab, setActiveTab] = useState<string>('all');
   const [hydrationWarning, setHydrationWarning] = useState<string | undefined>();
+  const hydratedForOpen = useRef(false);
   useEffect(() => {
     if (!open) return;
     setCatalogState('loading');
@@ -98,7 +99,15 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
   // catalog id or address scope, so resolve them by name and keep their legacy
   // scope (or the address embedded by older clients) when available.
   useEffect(() => {
-    if (!open || catalog.length === 0) return;
+    if (!open) {
+      hydratedForOpen.current = false;
+      return;
+    }
+    // Hydrate only once per dialog opening. Project updates (deadline, discount,
+    // etc.) can replace the sales object while the dialog is open; rehydrating
+    // from the last saved CP snapshot at that point would discard current picks.
+    if (catalog.length === 0 || hydratedForOpen.current) return;
+    hydratedForOpen.current = true;
     const latest = (sales.cp_versions ?? []).slice().sort((a, b) => b.version - a.version)[0];
     if (!latest?.items?.length) {
       setSelectedItems([]);
