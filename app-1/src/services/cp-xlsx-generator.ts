@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import type ExcelJS from 'exceljs';
 import type { Project } from '@/types/project';
 import type { PdfCompany } from './legal-entities';
 import { R3_LOGO_PNG, R3_SEAL_JPG } from './assets/r3-brand';
@@ -28,10 +28,13 @@ export async function generateCPXlsx(
   project: Project, oneTimeItems: CPItem[], monthlyItems: CPItem[], finalOneTime: number,
   finalMonthly: number, siteLabel?: string, company?: PdfCompany,
 ): Promise<Blob> {
+  // Keep the heavy XLSX writer out of the initial application chunk. It is
+  // loaded only when a user actually generates an Excel КП.
+  const { default: ExcelJSRuntime } = await import('exceljs');
   const qd = project.sales.questionnaire_data;
   const sites = project.sites?.length ? project.sites : [{ id: 'legacy', address: qd?.object_address || project.address || 'г. Москва' }];
   const addressFor = (id: string) => siteLabel || (id === '__common__' ? 'Все адреса проекта' : sites.find((s) => s.id === id)?.address || 'Адрес не указан');
-  const book = new ExcelJS.Workbook();
+  const book = new ExcelJSRuntime.Workbook();
   book.creator = 'R3 ERP'; book.created = new Date();
   const sheet = book.addWorksheet('КП', { properties: { defaultRowHeight: 18 } });
   sheet.columns = [
