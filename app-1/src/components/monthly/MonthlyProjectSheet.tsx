@@ -1263,7 +1263,9 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
             null,
             'contract',
             new File([blob], fileName, {
-              type: fileName.toLowerCase().endsWith('.docx')
+              type: fileName.toLowerCase().endsWith('.xlsx')
+                ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                : fileName.toLowerCase().endsWith('.docx')
                 ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
                 : 'application/pdf',
             }),

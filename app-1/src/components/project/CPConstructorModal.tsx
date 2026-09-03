@@ -24,7 +24,8 @@ import { filesApi } from '@/services/api';
 import { refCategories } from '@/services/references-data';
 import { catalogPriceApi, type CatalogPriceItem } from '@/services/catalog-price';
 import { legalEntitiesApi, subscribeLegalEntities, toPdfCompany, type LegalEntity } from '@/services/legal-entities';
-import { downloadBlob, generateCPDocx } from '@/services/docx-generators';
+import { downloadBlob } from '@/services/docx-generators';
+import { generateCPXlsx } from '@/services/cp-xlsx-generator';
 
 const MONTHLY_CATEGORIES = new Set(['price-maintenance', 'price-channels']);
 
@@ -57,7 +58,7 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   project: Project;
   onProjectUpdate?: (updates: Partial<Project>) => void;
-  /** When provided, receives the generated CP PDF (blob + suggested filename) instead of triggering the internal upload flow. */
+  /** When provided, receives each generated CP file instead of triggering the internal upload flow. */
   onGenerated?: (blob: Blob, fileName: string) => void;
 }
 
@@ -710,11 +711,11 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                   const blob = generateCPPdf(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
                   const safeLabel = entity.name.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 40);
                   const fileName = `КП_${project.request_number}_${safeLabel}_v${pricing.version + 1}_${dateStr}.pdf`;
-                  const docxBlob = await generateCPDocx(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly);
-                  const docxName = fileName.replace(/\.pdf$/i, '.docx');
+                  const xlsxBlob = generateCPXlsx(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
+                  const xlsxName = fileName.replace(/\.pdf$/i, '.xlsx');
                   generated.push({ blob, fileName, mime: 'application/pdf' });
-                  generated.push({ blob: docxBlob, fileName: docxName, mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-                  nextPricing[entity.id] = { ...pricing, version: pricing.version + 1, files: [fileName, docxName], updated_at: new Date().toISOString() };
+                  generated.push({ blob: xlsxBlob, fileName: xlsxName, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                  nextPricing[entity.id] = { ...pricing, version: pricing.version + 1, files: [fileName, xlsxName], updated_at: new Date().toISOString() };
                 }
 
                 if (generated.length === 0) {
@@ -784,8 +785,8 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                 );
                 onOpenChange(false);
               } catch (e) {
-                console.error('PDF generation failed', e);
-                toast.error('Ошибка генерации PDF');
+                console.error('CP generation failed', e);
+                toast.error('Ошибка генерации КП');
               } finally {
                 setGenerating(false);
               }

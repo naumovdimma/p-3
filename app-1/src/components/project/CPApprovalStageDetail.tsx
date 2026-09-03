@@ -114,7 +114,7 @@ export function CPApprovalStageDetail({ project, onProjectUpdate }: Props) {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="typo-text text-foreground truncate">{cpFile?.original_name || `КП — ${project.request_number}`}</p>
-                <p className="typo-descriptor mt-0.5">Нажмите, чтобы открыть PDF</p>
+                <p className="typo-descriptor mt-0.5">Нажмите, чтобы открыть файл КП</p>
               </div>
             </a>
           ) : (
@@ -191,14 +191,14 @@ function CPVersionsCard({ project, onProjectUpdate }: Props) {
                   {v.files.map((fileName) => {
                     const file = projectFiles.find((candidate) => candidate.original_name === fileName);
                     const href = file ? resolveBackendAssetUrl(file.path) : undefined;
-                    const isWord = /\.docx$/i.test(fileName);
+                    const isExcel = /\.xlsx$/i.test(fileName);
                     return href ? (
                       <a key={fileName} href={href} download={fileName} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs text-foreground hover:bg-accent">
-                        <FileText size={12} /> {isWord ? 'Скачать Word' : 'Скачать PDF'}
+                        <FileText size={12} /> {isExcel ? 'Скачать Excel' : 'Скачать PDF'}
                       </a>
                     ) : (
                       <span key={fileName} className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-border px-2 py-1 text-xs text-muted-foreground" title="Файл ещё не найден в хранилище">
-                        {isWord ? 'Word ещё не сформирован' : 'PDF ещё не найден'}
+                        {isExcel ? 'Excel ещё не сформирован' : 'PDF ещё не найден'}
                       </span>
                     );
                   })}
