@@ -786,7 +786,8 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                 onOpenChange(false);
               } catch (e) {
                 console.error('CP generation failed', e);
-                toast.error('Ошибка генерации КП');
+                const message = e instanceof Error && e.message ? e.message : 'неизвестная ошибка';
+                toast.error(`Ошибка генерации КП: ${message}`);
               } finally {
                 setGenerating(false);
               }

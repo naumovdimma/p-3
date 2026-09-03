@@ -30,7 +30,8 @@ export async function generateCPXlsx(
 ): Promise<Blob> {
   // Keep the heavy XLSX writer out of the initial application chunk. It is
   // loaded only when a user actually generates an Excel КП.
-  const { default: ExcelJSRuntime } = await import('exceljs');
+  const exceljsModule = await import('exceljs');
+  const ExcelJSRuntime = exceljsModule.default ?? exceljsModule;
   const qd = project.sales.questionnaire_data;
   const sites = project.sites?.length ? project.sites : [{ id: 'legacy', address: qd?.object_address || project.address || 'г. Москва' }];
   const addressFor = (id: string) => siteLabel || (id === '__common__' ? 'Все адреса проекта' : sites.find((s) => s.id === id)?.address || 'Адрес не указан');
