@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import { generateCPXlsx } from './cp-xlsx-generator';
 import type { Project } from '@/types/project';
 
@@ -12,7 +12,7 @@ describe('generateCPXlsx', () => {
       sites: [{ id: 'site-1', address: 'г. Москва, ул. Тестовая, 1' }],
       sales: { questionnaire_data: { full_name: 'ООО Заказчик' } },
     } as unknown as Project;
-    const blob = generateCPXlsx(
+    const blob = await generateCPXlsx(
       project,
       [{ item: { name: 'Монтаж оборудования', unit: 'комплект' }, qty: 2, total: 120000, siteId: 'site-1' }],
       [{ item: { name: 'Техническое обслуживание', unit: 'объект' }, qty: 1, total: 4500, siteId: 'site-1' }],
@@ -26,11 +26,13 @@ describe('generateCPXlsx', () => {
       reader.onerror = () => reject(reader.error);
       reader.readAsArrayBuffer(blob);
     });
-    const workbook = XLSX.read(bytes, { type: 'array' });
-    const values = XLSX.utils.sheet_to_json<(string | number)[]>(workbook.Sheets.КП, { header: 1 });
-    expect(workbook.SheetNames).toEqual(['КП']);
-    expect(values.flat().join(' ')).toContain('Монтаж оборудования');
-    expect(values.flat()).toContain(120000);
-    expect(values.flat()).toContain(4500);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(bytes);
+    const sheet = workbook.getWorksheet('КП');
+    expect(sheet).toBeDefined();
+    expect(sheet?.getCell('D19').value).toBe('Монтаж оборудования');
+    expect(sheet?.getCell('I19').value).toBe(120000);
+    expect(sheet?.getCell('I19').numFmt).toContain('₽');
+    expect(sheet?.getImages().length).toBeGreaterThanOrEqual(2);
   });
 });

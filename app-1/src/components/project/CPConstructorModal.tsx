@@ -711,7 +711,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                   const blob = generateCPPdf(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
                   const safeLabel = entity.name.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 40);
                   const fileName = `КП_${project.request_number}_${safeLabel}_v${pricing.version + 1}_${dateStr}.pdf`;
-                  const xlsxBlob = generateCPXlsx(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
+                  const xlsxBlob = await generateCPXlsx(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
                   const xlsxName = fileName.replace(/\.pdf$/i, '.xlsx');
                   generated.push({ blob, fileName, mime: 'application/pdf' });
                   generated.push({ blob: xlsxBlob, fileName: xlsxName, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

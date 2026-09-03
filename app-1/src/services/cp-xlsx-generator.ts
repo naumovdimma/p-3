@@ -1,101 +1,82 @@
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import type { Project } from '@/types/project';
 import type { PdfCompany } from './legal-entities';
+import { R3_LOGO_PNG, R3_SEAL_JPG } from './assets/r3-brand';
 
-interface CPItem {
-  item: { name: string; unit: string };
-  qty: number;
-  total: number;
-  siteId: string;
+interface CPItem { item: { name: string; unit: string }; qty: number; total: number; siteId: string }
+const BORDER = { style: 'thin' as const, color: { argb: 'FF000000' } };
+const BORDERS = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER };
+const CURRENCY = '#,##0.00 [$₽-ru-RU]';
+const BLUE = '1F4E78';
+
+function styleRow(row: ExcelJS.Row, options: Partial<ExcelJS.Style> = {}) {
+  row.eachCell({ includeEmpty: true }, (cell) => {
+    cell.font = { name: 'Arial', size: 10, ...options.font };
+    cell.alignment = { vertical: 'middle', wrapText: true, ...options.alignment };
+    cell.border = BORDERS;
+    if (options.fill) cell.fill = options.fill;
+  });
 }
 
-const INTRO = 'Компания готова выполнить работы по организации сопряжения ОСО с региональной системой оповещения (РСО) для своевременного доведения информации и сигналов оповещения в автоматизированном режиме.';
-const NOTES = [
-  'Коммерческое предложение является ориентировочным и может быть уточнено после обследования объекта.',
-  'Срок действия коммерческого предложения — 1 месяц.',
-  'Сумма и налоговый режим определяются реквизитами выбранного юридического лица.',
-];
+function mergeText(sheet: ExcelJS.Worksheet, row: number, value: string, end = 'I') {
+  sheet.mergeCells(`A${row}:${end}${row}`);
+  sheet.getCell(`A${row}`).value = value;
+}
 
-const money = (value: number) => Math.round(value);
-
-/** Builds a real XLSX workbook while keeping the reference КП's simple, printable layout. */
-export function generateCPXlsx(
-  project: Project,
-  oneTimeItems: CPItem[],
-  monthlyItems: CPItem[],
-  finalOneTime: number,
-  finalMonthly: number,
-  siteLabel?: string,
-  company?: PdfCompany,
-): Blob {
+/** Styled and printable КП workbook, based on the supplied Excel template. */
+export async function generateCPXlsx(
+  project: Project, oneTimeItems: CPItem[], monthlyItems: CPItem[], finalOneTime: number,
+  finalMonthly: number, siteLabel?: string, company?: PdfCompany,
+): Promise<Blob> {
   const qd = project.sales.questionnaire_data;
-  const sites = project.sites?.length
-    ? project.sites
-    : [{ id: 'legacy', address: qd?.object_address || project.address || 'г. Москва' }];
-  const addressFor = (siteId: string) => siteLabel
-    || (siteId === '__common__' ? 'Все адреса проекта' : sites.find((site) => site.id === siteId)?.address || 'Адрес не указан');
-  const client = qd?.full_name || project.client_name || '';
-  const date = new Date().toLocaleDateString('ru-RU');
-  const rows: (string | number)[][] = [];
-  const blank = () => rows.push([]);
-  const companyName = company?.name || 'ООО «Р-3 ГРУП»';
+  const sites = project.sites?.length ? project.sites : [{ id: 'legacy', address: qd?.object_address || project.address || 'г. Москва' }];
+  const addressFor = (id: string) => siteLabel || (id === '__common__' ? 'Все адреса проекта' : sites.find((s) => s.id === id)?.address || 'Адрес не указан');
+  const book = new ExcelJS.Workbook();
+  book.creator = 'R3 ERP'; book.created = new Date();
+  const sheet = book.addWorksheet('КП', { properties: { defaultRowHeight: 18 } });
+  sheet.columns = [
+    { key: 'num', width: 7 }, { key: 'address', width: 27 }, { key: 'gap1', width: 3 },
+    { key: 'service', width: 41 }, { key: 'gap2', width: 3 }, { key: 'period', width: 16 },
+    { key: 'qty', width: 16 }, { key: 'gap3', width: 3 }, { key: 'sum', width: 17 },
+  ];
+  sheet.views = [{ showGridLines: false }];
+  sheet.pageSetup = { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  sheet.pageMargins = { left: 0.2, right: 0.2, top: 0.35, bottom: 0.35, header: 0.1, footer: 0.1 };
+  sheet.printOptions = { horizontalCentered: true, verticalCentered: false };
+  const logoId = book.addImage({ base64: R3_LOGO_PNG, extension: 'png' });
+  sheet.addImage(logoId, { tl: { col: 0.65, row: 0.15 }, ext: { width: 120, height: 78 } });
 
-  rows.push([companyName]);
-  rows.push([company ? `ОГРН ${company.ogrn}; ИНН ${company.inn}` : '']);
-  rows.push([company?.kpp ? `КПП ${company.kpp}` : '']);
-  rows.push([company?.addressLines.join(' ') || '']);
-  rows.push([company?.email ? `e-mail: ${company.email}` : '']);
-  rows.push([`${date}  № ${project.request_number || '—'}`]);
-  blank();
-  rows.push(['КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ']);
-  rows.push([client ? `${INTRO} Заказчик: ${client}.` : INTRO]);
-  rows.push(['Стоимость работ включает в себя:']);
-  rows.push(['СОПРЯЖЕНИЕ через АПУ РСО (VPN канал основной + резервный)']);
-  rows.push(['№пп', 'Адрес предоставления услуг', '', 'Наименование услуг', '', 'Период предоставления', 'Кол-во/ед. изм.', '', 'Сумма']);
+  const companyName = company?.name || 'ООО «Р-3 ГРУП»';
+  mergeText(sheet, 4, companyName, 'C'); mergeText(sheet, 5, `ОГРН ${company?.ogrn || ''}; ИНН ${company?.inn || ''}`, 'C');
+  mergeText(sheet, 6, `КПП ${company?.kpp || ''}`, 'C'); mergeText(sheet, 7, company?.addressLines?.[0] || '', 'C');
+  mergeText(sheet, 8, company?.addressLines?.slice(1).join(' ') || '', 'C'); mergeText(sheet, 9, `e-mail: ${company?.email || ''}`, 'C');
+  mergeText(sheet, 10, `${new Date().toLocaleDateString('ru-RU')}  № ${project.request_number || '—'}`, 'C');
+  for (let i = 4; i <= 10; i += 1) { styleRow(sheet.getRow(i), { alignment: { horizontal: 'center' } }); sheet.getRow(i).height = 17; }
+  sheet.getRow(4).font = { name: 'Arial', size: 10, bold: true };
+  mergeText(sheet, 13, 'КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ'); sheet.getCell('A13').font = { name: 'Arial', size: 18, bold: true, color: { argb: `FF${BLUE}` } }; sheet.getCell('A13').alignment = { horizontal: 'center', vertical: 'middle' }; sheet.getRow(13).height = 30;
+  mergeText(sheet, 14, `${qd?.full_name ? `Компания готова выполнить работы для ${qd.full_name}. ` : ''}Компания готова выполнить работы по организации сопряжения ОСО с региональной системой оповещения (РСО) для своевременного доведения информации и сигналов оповещения в автоматизированном режиме.`); styleRow(sheet.getRow(14)); sheet.getRow(14).height = 42;
+  mergeText(sheet, 15, 'Стоимость работ включает в себя:'); mergeText(sheet, 16, 'СОПРЯЖЕНИЕ через АПУ РСО (VPN канал основной + резервный)'); styleRow(sheet.getRow(15)); styleRow(sheet.getRow(16));
+  const header = sheet.addRow(['№пп', 'Адрес предоставления услуг', '', 'Наименование услуг', '', 'Период предоставления', 'Кол-во/ед. изм.', '', 'Сумма']);
+  styleRow(header, { font: { bold: true, size: 9 }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7E6E6' } }, alignment: { horizontal: 'center' } }); header.height = 36;
 
   const appendSection = (title: string, items: CPItem[], period: string, total: number) => {
-    if (items.length === 0) return;
-    rows.push([title]);
-    items.forEach((entry, index) => rows.push([
-      index + 1,
-      addressFor(entry.siteId),
-      '',
-      entry.item.name,
-      '',
-      period,
-      `${entry.qty}/${entry.item.unit}`,
-      '',
-      money(entry.total),
-    ]));
-    rows.push(['', `Итого${period === '1 мес' ? ', ежемесячно' : ' единоразово'} за объект`, '', '', '', '', '', '', money(total)]);
+    if (!items.length) return;
+    const section = sheet.addRow([title]); sheet.mergeCells(`A${section.number}:I${section.number}`); styleRow(section, { font: { bold: true }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } }, alignment: { horizontal: 'center' } });
+    items.forEach((entry, index) => { const row = sheet.addRow([index + 1, addressFor(entry.siteId), '', entry.item.name, '', period, `${entry.qty}/${entry.item.unit}`, '', entry.total]); styleRow(row, { alignment: { horizontal: 'center' } }); row.getCell(9).numFmt = CURRENCY; row.getCell(9).alignment = { horizontal: 'right', vertical: 'middle' }; row.height = entry.item.name.length > 65 ? 40 : 27; });
+    const totalRow = sheet.addRow(['', `Итого${period === '1 мес' ? ', ежемесячно' : ' единоразово'} за объект`, '', '', '', '', '', '', total]); sheet.mergeCells(`B${totalRow.number}:H${totalRow.number}`); styleRow(totalRow, { font: { bold: true }, alignment: { horizontal: 'right' } }); totalRow.getCell(9).numFmt = CURRENCY;
   };
-
   appendSection('Раздел I. Организация сопряжения', oneTimeItems, project.sales.cp_deadline ? new Date(project.sales.cp_deadline).toLocaleDateString('ru-RU') : '40 р.дн.', finalOneTime);
-  appendSection('Раздел II. Ежемесячная абонентская плата и техническое обслуживание', monthlyItems, '1 мес', finalMonthly);
-  if (oneTimeItems.length) rows.push(['', 'ВСЕГО, единоразово за АПУ РСО + организация VPN-канала за 1 объект', '', '', '', '', '', '', money(finalOneTime)]);
-  if (monthlyItems.length) rows.push(['', 'ВСЕГО, ежемесячно за ТО АПУ + предоставление каналов связи за 1 объект', '', '', '', '', '', '', money(finalMonthly)]);
-  blank();
-  rows.push(['Примечания:']);
-  NOTES.forEach((note, index) => rows.push([`${index + 1}. ${note}`]));
-  blank();
-  rows.push([`тел. ${company?.phone || ''}`]);
-  rows.push([company?.signerTitle || 'Управляющий']);
-  rows.push([company?.signerName?.join(' ') || '']);
-
-  const sheet = XLSX.utils.aoa_to_sheet(rows);
-  sheet['!cols'] = [
-    { wch: 7 }, { wch: 28 }, { wch: 3 }, { wch: 42 }, { wch: 3 },
-    { wch: 20 }, { wch: 17 }, { wch: 3 }, { wch: 17 }, { wch: 3 },
-  ];
-  sheet['!rows'] = rows.map((row) => ({ hpt: row.length === 1 && String(row[0] || '').length > 100 ? 42 : 20 }));
-  sheet['!merges'] = [
-    { s: { r: 7, c: 0 }, e: { r: 7, c: 8 } },
-    { s: { r: 8, c: 0 }, e: { r: 8, c: 8 } },
-    { s: { r: 9, c: 0 }, e: { r: 9, c: 8 } },
-    { s: { r: 10, c: 0 }, e: { r: 10, c: 8 } },
-  ];
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, sheet, 'КП');
-  const bytes = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
-  return new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  appendSection('Раздел II. VPN-канал, ежемесячная абонентская плата', monthlyItems, '1 мес', finalMonthly);
+  const addGrand = (label: string, value: number) => { const row = sheet.addRow(['', label, '', '', '', '', '', '', value]); sheet.mergeCells(`B${row.number}:H${row.number}`); styleRow(row, { font: { bold: true }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } }, alignment: { horizontal: 'right' } }); row.getCell(9).numFmt = CURRENCY; };
+  if (oneTimeItems.length) addGrand('ВСЕГО, единоразово за АПУ РСО + организация VPN-канала за 1 объект, в т.ч. НДС 5%', finalOneTime);
+  if (monthlyItems.length) addGrand('ВСЕГО, ежемесячно за ТО АПУ + предоставление каналов связи за 1 объект, в т.ч. НДС 5%', finalMonthly);
+  const notes = ['Коммерческое предложение является ориентировочным и может быть уточнено после обследования объекта.', 'Срок действия коммерческого предложения — 1 месяц.', 'Сумма и налоговый режим определяются реквизитами выбранного юридического лица.'];
+  const noteTitle = sheet.addRow(['Примечания:']); sheet.mergeCells(`A${noteTitle.number}:I${noteTitle.number}`); styleRow(noteTitle, { font: { bold: true } });
+  notes.forEach((note, i) => { const row = sheet.addRow([`${i + 1}. ${note}`]); sheet.mergeCells(`A${row.number}:I${row.number}`); styleRow(row); row.height = 25; });
+  const phone = sheet.addRow([`тел. ${company?.phone || ''}`]); sheet.mergeCells(`A${phone.number}:C${phone.number}`); styleRow(phone, { font: { bold: true } });
+  const signature = sheet.addRow([company?.signerTitle || 'Управляющий']); sheet.mergeCells(`A${signature.number}:C${signature.number}`); styleRow(signature, { font: { bold: true }, alignment: { horizontal: 'center' } }); sheet.getCell(`I${signature.number}`).value = company?.signerName?.join(' ') || '';
+  if (R3_SEAL_JPG) { const sealId = book.addImage({ base64: R3_SEAL_JPG, extension: 'jpeg' }); sheet.addImage(sealId, { tl: { col: 3.8, row: signature.number - 1 }, ext: { width: 120, height: 120 } }); }
+  sheet.printArea = `A1:I${sheet.lastRow?.number || 1}`;
+  const buffer = await book.xlsx.writeBuffer();
+  return new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
