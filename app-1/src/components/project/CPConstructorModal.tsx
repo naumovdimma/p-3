@@ -19,13 +19,14 @@ import {
   FileText, Calculator, Landmark, ShoppingCart, Handshake, FileCheck,
   Plus, Minus, Trash2, Search, Package, Loader2,
 } from 'lucide-react';
-import { generateCPPdf } from '@/services/cp-pdf-generator';
+import { generateCommercialProposalTemplatePdf } from '@/services/cp-pdf-generator';
 import { filesApi } from '@/services/api';
 import { refCategories } from '@/services/references-data';
 import { catalogPriceApi, type CatalogPriceItem } from '@/services/catalog-price';
 import { legalEntitiesApi, subscribeLegalEntities, toPdfCompany, type LegalEntity } from '@/services/legal-entities';
 import { downloadBlob } from '@/services/docx-generators';
 import { generateCPXlsx } from '@/services/cp-xlsx-generator';
+import { COMMERCIAL_PROPOSAL_TEMPLATE, COMMERCIAL_PROPOSAL_TEMPLATE_ID } from '@/services/document-templates';
 
 const MONTHLY_CATEGORIES = new Set(['price-maintenance', 'price-channels']);
 
@@ -87,6 +88,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
   const [entities, setEntities] = useState<LegalEntity[]>(() => legalEntitiesApi.list());
   const [activeTab, setActiveTab] = useState<string>('all');
   const [hydrationWarning, setHydrationWarning] = useState<string | undefined>();
+  const [selectedTemplateId, setSelectedTemplateId] = useState(COMMERCIAL_PROPOSAL_TEMPLATE_ID);
   const hydratedForOpen = useRef(false);
   useEffect(() => {
     if (!open) return;
@@ -669,6 +671,17 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
           </div>
 
           <Separator />
+          <div className="space-y-2">
+            <h4 className="typo-section-label">Шаблон документа</h4>
+            <Select value={selectedTemplateId} onValueChange={setSelectedTemplateId}>
+              <SelectTrigger aria-label="Шаблон коммерческого предложения"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={COMMERCIAL_PROPOSAL_TEMPLATE_ID}>{COMMERCIAL_PROPOSAL_TEMPLATE.name}</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="typo-descriptor text-muted-foreground">Данные КП и реквизиты подставляются из проекта и выбранного юр. лица.</p>
+          </div>
+          <Separator />
           <div className="space-y-3">
             <h4 className="typo-section-label flex items-center gap-2"><Landmark size={14} className="text-muted-foreground" /> Юр. лица КП</h4>
             <p className="typo-descriptor text-muted-foreground">Все записи справочника доступны для выбора, включая черновики и тестовые записи.</p>
@@ -708,7 +721,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                 const nextPricing: Record<string, CPEntityPricing> = { ...baseEntityPricing };
                 for (const entity of selectedEntities) {
                   const pricing = getEntityPricing(entity);
-                  const blob = generateCPPdf(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
+                  const blob = generateCommercialProposalTemplatePdf(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
                   const safeLabel = entity.name.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 40);
                   const fileName = `КП_${project.request_number}_${safeLabel}_v${pricing.version + 1}_${dateStr}.pdf`;
                   const xlsxBlob = await generateCPXlsx(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));

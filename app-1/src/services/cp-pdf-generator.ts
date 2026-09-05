@@ -195,3 +195,12 @@ export function generateCPPdf(
 
   return doc.output('blob');
 }
+
+/** Named entry point for the reusable directory template. Keeping the
+ * financial mapping in the established generator prevents divergence from
+ * the existing project КП flow. */
+export function generateCommercialProposalTemplatePdf(
+  ...args: Parameters<typeof generateCPPdf>
+): ReturnType<typeof generateCPPdf> {
+  return generateCPPdf(...args);
+}

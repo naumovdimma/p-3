@@ -5,6 +5,7 @@ import { Receipt, FileDown, FileSignature } from 'lucide-react';
 import { InvoiceModal } from './InvoiceModal';
 import { ContractModal } from './ContractModal';
 import { http } from '@/services/http-client';
+import { COMMERCIAL_PROPOSAL_TEMPLATE } from '@/services/document-templates';
 
 /** Справочник шаблонов документов: ручное формирование без привязки к проекту. */
 export function DocumentTemplatesSection() {
@@ -22,7 +23,7 @@ export function DocumentTemplatesSection() {
       <div>
         <h2 className="typo-h2">Шаблоны документов</h2>
         <p className="typo-descriptor mt-1">
-          Формирование документов на фирменном бланке ООО «Р-3 ГРУП». В карточке проекта те же шаблоны
+          Формирование документов на фирменном бланке выбранного юр. лица. В карточке проекта те же шаблоны
           заполняются автоматически из состава КП.
         </p>
       </div>
@@ -71,7 +72,13 @@ export function DocumentTemplatesSection() {
         {metadataState === 'loading' && <p className="typo-descriptor mt-2">Загрузка…</p>}
         {metadataState === 'error' && <p className="text-sm text-destructive mt-2">Каталог метаданных недоступен</p>}
         {metadataState === 'ready' && metadata.length === 0 && <p className="typo-descriptor mt-2">Опубликованных шаблонов пока нет</p>}
-        {metadataState === 'ready' && metadata.length > 0 && <div className="mt-2 space-y-2">{metadata.map(item => <div key={item.id} className="flex justify-between gap-3 text-sm"><span>{item.name}</span><Badge variant="outline">{item.type}</Badge></div>)}</div>}
+        {metadataState === 'ready' && <div className="mt-2 space-y-2">
+          {[COMMERCIAL_PROPOSAL_TEMPLATE, ...metadata.filter((item) => item.type !== 'cp')].map((item) => (
+            <div key={item.id} className="flex justify-between gap-3 text-sm">
+              <span>{item.name}</span><Badge variant="outline">{item.type}</Badge>
+            </div>
+          ))}
+        </div>}
       </div>
 
       <InvoiceModal open={invoiceOpen} onOpenChange={setInvoiceOpen} />

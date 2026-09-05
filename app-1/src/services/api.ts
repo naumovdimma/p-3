@@ -4,6 +4,7 @@ import type {
   ProjectAssignees,
 } from '@/types/project';
 import { http, isBackendAvailable } from '@/services/http-client';
+import { COMMERCIAL_PROPOSAL_TEMPLATE } from '@/services/document-templates';
 
 // =====================================================
 // Stage defaults (used when no backend data)
@@ -436,7 +437,7 @@ export const employeesApi = {
 };
 
 const mockTemplates: DocumentTemplate[] = [
-  { id: 't1', name: 'Коммерческое предложение', type: 'cp', description: 'Стандартный шаблон КП', placeholders: ['client_name', 'address', 'equipment_list', 'total_price'] },
+  { id: COMMERCIAL_PROPOSAL_TEMPLATE.id, name: COMMERCIAL_PROPOSAL_TEMPLATE.name, type: 'cp', description: COMMERCIAL_PROPOSAL_TEMPLATE.description, placeholders: COMMERCIAL_PROPOSAL_TEMPLATE.placeholders },
   { id: 't2', name: 'Договор на обслуживание', type: 'contract', description: 'Типовой договор ТО', placeholders: ['client_name', 'address', 'contract_period', 'monthly_fee'] },
   { id: 't3', name: 'Заявка в 112', type: 'submission_112', description: 'Форма подачи в ЕДДС-112', placeholders: ['object_name', 'address', 'equipment_count', 'responsible_person'] },
   { id: 't4', name: 'Акт выполненных работ', type: 'act', description: 'Акт сдачи-приёмки', placeholders: ['client_name', 'work_description', 'completion_date'] },
