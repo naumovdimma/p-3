@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Receipt, FileDown, FileSignature } from 'lucide-react';
+import { Receipt, FileDown, FileSignature, FileText } from 'lucide-react';
 import { InvoiceModal } from './InvoiceModal';
 import { ContractModal } from './ContractModal';
 import { http } from '@/services/http-client';
-import { COMMERCIAL_PROPOSAL_TEMPLATE } from '@/services/document-templates';
 
 /** Справочник шаблонов документов: ручное формирование без привязки к проекту. */
 export function DocumentTemplatesSection() {
@@ -66,6 +65,25 @@ export function DocumentTemplatesSection() {
           </Button>
         </div>
 
+        <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+          <div className="flex items-start justify-between">
+            <div className="w-10 h-10 rounded-lg bg-[hsl(var(--status-info-bg))] text-[hsl(var(--status-info))] flex items-center justify-center">
+              <FileText size={20} />
+            </div>
+            <Badge variant="secondary" className="font-normal text-xs">PDF</Badge>
+          </div>
+          <div>
+            <h3 className="typo-h3">Коммерческое предложение — деловой бланк</h3>
+            <p className="typo-descriptor mt-1">
+              Форма по образцу документа: реквизиты выбранного юр. лица, номер и дата, адрес объекта,
+              таблица услуг, сроки, итоги и блок подписи.
+            </p>
+          </div>
+          <div className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            Выбирается при создании КП в карточке проекта и заполняется данными проекта автоматически.
+          </div>
+        </div>
+
       </div>
       <div className="rounded-xl border border-border bg-card p-4">
         <h3 className="typo-h3">Каталог метаданных</h3>
@@ -73,7 +91,7 @@ export function DocumentTemplatesSection() {
         {metadataState === 'error' && <p className="text-sm text-destructive mt-2">Каталог метаданных недоступен</p>}
         {metadataState === 'ready' && metadata.length === 0 && <p className="typo-descriptor mt-2">Опубликованных шаблонов пока нет</p>}
         {metadataState === 'ready' && <div className="mt-2 space-y-2">
-          {[COMMERCIAL_PROPOSAL_TEMPLATE, ...metadata.filter((item) => item.type !== 'cp')].map((item) => (
+          {metadata.filter((item) => item.type !== 'cp').map((item) => (
             <div key={item.id} className="flex justify-between gap-3 text-sm">
               <span>{item.name}</span><Badge variant="outline">{item.type}</Badge>
             </div>
