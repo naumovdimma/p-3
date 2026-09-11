@@ -22,7 +22,8 @@ import {
   daysUntil, TU_WARNING_DAYS,
 } from '@/types/object-passport';
 import { objectsApi } from '@/services/object-passports';
-import { projectsApi } from '@/services/api';
+import { projectsApi, employeesApi } from '@/services/api';
+import type { Employee } from '@/types/project';
 import { getLeads } from '@/services/leads-data';
 import { monthlyApi, subscribeMonthly } from '@/services/monthly-projects';
 import type { Project } from '@/types/project';
@@ -113,6 +114,7 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
   const [projects, setProjects] = useState<Project[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [monthly, setMonthly] = useState<MonthlyProject[]>(monthlyApi.list());
+  const [engineers, setEngineers] = useState<Employee[]>([]);
   const [uploadCategory, setUploadCategory] = useState<ObjectAttachmentCategory>('bti_plans');
   const fileInput = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
@@ -122,6 +124,7 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
   useEffect(() => {
     if (!open) return;
     projectsApi.getAll().then(setProjects).catch(() => {});
+    employeesApi.getAll().then(all => setEngineers(all.filter(e => ['engineer', 'installation_team'].includes(e.role)))).catch(() => {});
     getLeads().then(setLeads).catch(() => {});
     void monthlyApi.refresh();
     const unsub = subscribeMonthly(() => setMonthly(monthlyApi.list()));
@@ -136,6 +139,18 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
     () => (draft ? linkedMonthlyFor(draft, monthly) : []),
     [monthly, draft],
   );
+
+  /** Ближайший плановый цикл активной услуги, только для справки в карточке объекта. */
+  const nearestMonthlyMaintenanceDate = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const dates = linkedMonthly
+      .filter(m => m.lifecycle_state !== 'terminated' && m.lifecycle_state !== 'suspended')
+      .flatMap(m => (m.cycles ?? []).map(c => c.billing_date).filter(Boolean))
+      .map(date => date.slice(0, 10))
+      .filter(date => date >= today)
+      .sort();
+    return dates[0];
+  }, [linkedMonthly]);
 
   /** Лиды: прямая связь, связь через проект (в обе стороны) либо совпадение адреса. */
   const linkedLeads = useMemo(
@@ -283,6 +298,36 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
             {/* ── Tab 1: General ── */}
             <TabsContent value="general" className="m-0 space-y-4">
               <Section title="Объект">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Field label="ID объекта">
+                    <Input value={draft.object_code ?? ''} placeholder="Например, OBJ-001" onChange={e => setDraft({ ...draft, object_code: e.target.value })} onBlur={e => save({ object_code: e.target.value })} />
+                  </Field>
+                  <Field label="Ответственный за объект">
+                    <Select value={draft.responsible_engineer_id ?? 'none'} onValueChange={v => save({ responsible_engineer_id: v === 'none' ? null : v })}>
+                      <SelectTrigger><SelectValue placeholder="Не назначен" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Не назначен</SelectItem>
+                        {engineers.map(e => <SelectItem key={e.id} value={String(e.id)}>{e.name}{e.role ? ` · ${e.role === 'installation_team' ? 'монтаж' : 'инженер'}` : ''}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </div>
+                <p className="text-xs text-muted-foreground">Назначение относится к объекту и не меняет сотрудников в карточках проектов.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Field label="Периодичность ТО">
+                    <Input value={draft.maintenance_periodicity ?? ''} placeholder="Например, ежемесячно" onChange={e => setDraft({ ...draft, maintenance_periodicity: e.target.value })} onBlur={e => save({ maintenance_periodicity: e.target.value })} />
+                  </Field>
+                  <Field label="Следующее ТО">
+                    <Input type="date" value={draft.next_maintenance_date ?? ''} onChange={e => save({ next_maintenance_date: e.target.value || null })} />
+                    <p className="text-xs text-muted-foreground">
+                      {draft.next_maintenance_date
+                        ? 'Ручная дата объекта — не изменяется автоматически.'
+                        : nearestMonthlyMaintenanceDate
+                          ? `По ежемесячной услуге: ${new Date(`${nearestMonthlyMaintenanceDate}T00:00:00`).toLocaleDateString('ru-RU')}`
+                          : 'По активной ежемесячной услуге ближайшая дата не запланирована.'}
+                    </p>
+                  </Field>
+                </div>
                 <Field label="Адрес">
                   <Input
                     value={draft.address}

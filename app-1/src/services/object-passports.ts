@@ -54,9 +54,14 @@ function mapObject(raw: any): ObjectPassport {
   return {
     id: String(raw.id),
     address: raw.address || '',
+    object_code: raw.object_code || undefined,
     client_id: raw.client_id ? String(raw.client_id) : undefined,
     client_name: raw.client_name || undefined,
     client_inn: raw.client_inn || undefined,
+    responsible_engineer_id: raw.responsible_engineer_id ? String(raw.responsible_engineer_id) : undefined,
+    responsible_engineer: raw.responsibleEngineer ? { id: String(raw.responsibleEngineer.id), name: raw.responsibleEngineer.name, role: raw.responsibleEngineer.role } : undefined,
+    maintenance_periodicity: raw.maintenance_periodicity || undefined,
+    next_maintenance_date: raw.next_maintenance_date || undefined,
     status: (raw.status || 'lead_inspection') as ObjectPassportStatus,
     contacts_on_site: parseJson(raw.contacts_on_site, [] as ObjectPassport['contacts_on_site']),
     access_rules: raw.access_rules || undefined,
@@ -80,10 +85,13 @@ function mapObject(raw: any): ObjectPassport {
 
 function toPayload(patch: Partial<ObjectPassport>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  const copy = ['address', 'client_name', 'client_inn', 'status', 'access_rules',
+  const copy = ['address', 'object_code', 'client_name', 'client_inn', 'status', 'access_rules',
     'tu_number', 'tu_issued_date', 'tu_expiry_date', 'system_112_status', 'notes'] as const;
   copy.forEach((k) => { if (patch[k] !== undefined) out[k] = patch[k] ?? null; });
   if (patch.client_id !== undefined) out.client_id = patch.client_id ? Number(patch.client_id) : null;
+  if (patch.responsible_engineer_id !== undefined) out.responsible_engineer_id = patch.responsible_engineer_id ? Number(patch.responsible_engineer_id) : null;
+  if (patch.maintenance_periodicity !== undefined) out.maintenance_periodicity = patch.maintenance_periodicity || null;
+  if (patch.next_maintenance_date !== undefined) out.next_maintenance_date = patch.next_maintenance_date || null;
   if (patch.contacts_on_site !== undefined) out.contacts_on_site = patch.contacts_on_site;
   if (patch.network_details !== undefined) out.network_details = patch.network_details;
   if (patch.equipment_list !== undefined) out.equipment_list = patch.equipment_list;

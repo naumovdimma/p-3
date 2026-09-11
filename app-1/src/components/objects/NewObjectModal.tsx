@@ -20,6 +20,7 @@ export function NewObjectModal({ open, onOpenChange, onCreated }: Props) {
   const [address, setAddress] = useState('');
   const [clientName, setClientName] = useState('');
   const [clientInn, setClientInn] = useState('');
+  const [objectCode, setObjectCode] = useState('');
   const [saving, setSaving] = useState(false);
 
   const [suggestions, setSuggestions] = useState<ContactSuggestion[]>([]);
@@ -70,7 +71,7 @@ export function NewObjectModal({ open, onOpenChange, onCreated }: Props) {
   };
 
   const reset = () => {
-    setAddress(''); setClientName(''); setClientInn('');
+    setAddress(''); setObjectCode(''); setClientName(''); setClientInn('');
     setSuggestions([]); setPicked(false); setShowSuggestions(false);
     setPickedContact(null);
   };
@@ -81,6 +82,7 @@ export function NewObjectModal({ open, onOpenChange, onCreated }: Props) {
     try {
       const obj = await objectsApi.create({
         address: address.trim(),
+        object_code: objectCode.trim() || undefined,
         client_name: clientName.trim() || undefined,
         client_inn: clientInn.trim() || undefined,
       });
@@ -115,6 +117,10 @@ export function NewObjectModal({ open, onOpenChange, onCreated }: Props) {
           <DialogTitle className="typo-h2">Новый объект</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
+          <div className="space-y-1.5">
+            <Label className="typo-descriptor">ID объекта</Label>
+            <Input value={objectCode} onChange={e => setObjectCode(e.target.value)} placeholder="Например, OBJ-001" />
+          </div>
           <div className="space-y-1.5">
             <Label className="typo-descriptor">Адрес объекта *</Label>
             <Input value={address} onChange={e => setAddress(e.target.value)} placeholder="г. Москва, ул. ..." />

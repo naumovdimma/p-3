@@ -30,6 +30,7 @@ class ObjectPassportController extends BaseApiController
         if ($search) {
             $query->andWhere(['or',
                 ['like', 'address', $search],
+                ['like', 'object_code', $search],
                 ['like', 'client_name', $search],
                 ['like', 'tu_number', $search],
             ]);

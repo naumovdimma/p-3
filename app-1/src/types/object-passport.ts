@@ -91,10 +91,15 @@ export interface ObjectAttachment {
 
 export interface ObjectPassport {
   id: string;
+  object_code?: string;
   address: string;
   client_id?: string;
   client_name?: string;
   client_inn?: string;
+  responsible_engineer_id?: string | null;
+  responsible_engineer?: { id: string; name: string; role?: string };
+  maintenance_periodicity?: string;
+  next_maintenance_date?: string | null;
   status: ObjectPassportStatus;
   contacts_on_site: ObjectSiteContact[];
   access_rules?: string;

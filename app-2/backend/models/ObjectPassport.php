@@ -28,6 +28,11 @@ class ObjectPassport extends ActiveRecord
             ['client_id', 'integer'],
             ['client_name', 'string', 'max' => 255],
             ['client_inn', 'string', 'max' => 20],
+            ['object_code', 'string', 'max' => 100],
+            ['responsible_engineer_id', 'integer'],
+            ['maintenance_periodicity', 'string', 'max' => 100],
+            ['next_maintenance_date', 'date', 'format' => 'php:Y-m-d'],
+            [['object_code', 'responsible_engineer_id', 'maintenance_periodicity', 'next_maintenance_date'], 'default', 'value' => null],
             ['status', 'in', 'range' => self::STATUSES],
             ['system_112_status', 'in', 'range' => self::S112_STATUSES],
             ['tu_number', 'string', 'max' => 100],
@@ -86,6 +91,11 @@ class ObjectPassport extends ActiveRecord
         return $this->hasMany(MonthlyProject::class, ['object_id' => 'id']);
     }
 
+    public function getResponsibleEngineer(): ActiveQuery
+    {
+        return $this->hasOne(Employee::class, ['id' => 'responsible_engineer_id']);
+    }
+
     public function getLeads(): ActiveQuery
     {
         return $this->hasMany(Lead::class, ['object_id' => 'id']);
@@ -99,6 +109,6 @@ class ObjectPassport extends ActiveRecord
 
     public function extraFields(): array
     {
-        return ['projects', 'monthlyProjects', 'leads', 'files'];
+        return ['projects', 'monthlyProjects', 'leads', 'files', 'responsibleEngineer'];
     }
 }
