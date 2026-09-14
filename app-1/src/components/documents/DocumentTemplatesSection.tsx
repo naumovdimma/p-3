@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Receipt, FileDown, FileSignature, FileText } from 'lucide-react';
@@ -6,19 +6,88 @@ import { InvoiceModal } from './InvoiceModal';
 import { ContractModal } from './ContractModal';
 import { http } from '@/services/http-client';
 import { PskSystemaCpForm } from './PskSystemaCpForm';
+import {
+  groupDocumentTemplateMetadata,
+  STATIC_DOCUMENT_TEMPLATES,
+  type DocumentTemplateGroup,
+  type DocumentTemplateMetadata,
+} from './document-template-groups';
+
+type MetadataState = 'loading' | 'ready' | 'error';
+
+function MetadataTemplateCard({ item }: { item: DocumentTemplateMetadata }) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-4 space-y-2">
+      <div className="flex items-start justify-between gap-3">
+        <h4 className="typo-h3">{item.name}</h4>
+        <Badge variant="outline" className="shrink-0 font-normal text-xs">{item.type}</Badge>
+      </div>
+      {item.description && <p className="typo-descriptor">{item.description}</p>}
+    </div>
+  );
+}
+
+function MetadataStateMessage({ state }: { state: MetadataState }) {
+  if (state === 'ready') return null;
+
+  return (
+    <div className={`rounded-md px-3 py-2 text-xs sm:col-span-2 ${state === 'error' ? 'bg-destructive/10 text-destructive' : 'bg-muted/50 text-muted-foreground'}`}>
+      {state === 'error' ? 'Дополнительные шаблоны каталога недоступны' : 'Дополнительные шаблоны загружаются…'}
+    </div>
+  );
+}
+
+function TemplateGroup({
+  id,
+  title,
+  description,
+  count,
+  metadata,
+  metadataState,
+  children,
+}: {
+  id: DocumentTemplateGroup;
+  title: string;
+  description: string;
+  count: number;
+  metadata: DocumentTemplateMetadata[];
+  metadataState: MetadataState;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-labelledby={`${id}-templates-title`} className="rounded-xl border border-border bg-muted/20 p-4 space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 id={`${id}-templates-title`} className="typo-h3">{title}</h3>
+          <p className="typo-descriptor mt-1">{description}</p>
+        </div>
+        <Badge variant="secondary" className="shrink-0 font-normal text-xs">{count}</Badge>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {children}
+        {metadata.map((item) => <MetadataTemplateCard key={item.id} item={item} />)}
+        <MetadataStateMessage state={metadataState} />
+      </div>
+    </section>
+  );
+}
 
 /** Справочник шаблонов документов: ручное формирование без привязки к проекту. */
 export function DocumentTemplatesSection() {
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [contractOpen, setContractOpen] = useState(false);
-  const [metadata, setMetadata] = useState<Array<{ id: number; name: string; type: string; description?: string }>>([]);
-  const [metadataState, setMetadataState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [metadata, setMetadata] = useState<DocumentTemplateMetadata[]>([]);
+  const [metadataState, setMetadataState] = useState<MetadataState>('loading');
   const [pskFormOpen, setPskFormOpen] = useState(false);
+
   useEffect(() => {
-    http.get<typeof metadata>('/document-template').then(setMetadata).then(() => setMetadataState('ready')).catch(() => setMetadataState('error'));
+    http.get<DocumentTemplateMetadata[]>('/document-template')
+      .then(setMetadata)
+      .then(() => setMetadataState('ready'))
+      .catch(() => setMetadataState('error'));
   }, []);
 
-
+  const groupedMetadata = groupDocumentTemplateMetadata(metadata);
 
   return (
     <div className="space-y-4">
@@ -30,44 +99,14 @@ export function DocumentTemplatesSection() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-3">
-        <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-          <div className="flex items-start justify-between">
-            <div className="w-10 h-10 rounded-lg bg-[hsl(var(--status-info-bg))] text-[hsl(var(--status-info))] flex items-center justify-center">
-              <Receipt size={20} />
-            </div>
-            <Badge variant="secondary" className="font-normal text-xs">PDF</Badge>
-          </div>
-          <div>
-            <h3 className="typo-h3">Счёт на оплату</h3>
-            <p className="typo-descriptor mt-1">
-              Реквизиты сторон, банковские данные, таблица позиций, НДС, сумма прописью, печать и подпись.
-            </p>
-          </div>
-          <Button variant="outline" size="sm" className="w-full gap-1.5" onClick={() => setInvoiceOpen(true)}>
-            <FileDown size={14} /> Заполнить и сформировать
-          </Button>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-          <div className="flex items-start justify-between">
-            <div className="w-10 h-10 rounded-lg bg-[hsl(var(--status-success-bg))] text-[hsl(var(--status-success))] flex items-center justify-center">
-              <FileSignature size={20} />
-            </div>
-            <Badge variant="secondary" className="font-normal text-xs">PDF</Badge>
-          </div>
-          <div>
-            <h3 className="typo-h3">Договор подряда</h3>
-            <p className="typo-descriptor mt-1">
-              Типовой договор с редактируемыми пунктами, Приложение № 1 (сметный расчёт) и Приложение № 2
-              (техническое задание).
-            </p>
-          </div>
-          <Button variant="outline" size="sm" className="w-full gap-1.5" onClick={() => setContractOpen(true)}>
-            <FileDown size={14} /> Заполнить и сформировать
-          </Button>
-        </div>
-
+      <TemplateGroup
+        id="cp"
+        title="Коммерческие предложения"
+        description="Шаблоны КП, которые можно заполнять и запускать из справочника или других рабочих разделов."
+        count={groupedMetadata.cp.length + 1}
+        metadata={groupedMetadata.cp}
+        metadataState={metadataState}
+      >
         <div className="rounded-xl border border-border bg-card p-4 space-y-3">
           <div className="flex items-start justify-between">
             <div className="w-10 h-10 rounded-lg bg-[hsl(var(--status-info-bg))] text-[hsl(var(--status-info))] flex items-center justify-center">
@@ -76,7 +115,7 @@ export function DocumentTemplatesSection() {
             <Badge variant="secondary" className="font-normal text-xs">PDF</Badge>
           </div>
           <div>
-            <h3 className="typo-h3">Коммерческое предложение — деловой бланк</h3>
+            <h4 className="typo-h3">{STATIC_DOCUMENT_TEMPLATES.cp.name}</h4>
             <p className="typo-descriptor mt-1">
               Форма по образцу документа: фиксированные реквизиты ООО «ПСК СИСТЕМА», номер и дата, адрес объекта,
               таблица услуг, сроки, итоги и блок подписи.
@@ -87,28 +126,66 @@ export function DocumentTemplatesSection() {
             <FileDown size={14} /> Заполнить и сформировать
           </Button>
         </div>
+      </TemplateGroup>
 
-      </div>
-      <div className="rounded-xl border border-border bg-card p-4">
-        <h3 className="typo-h3">Каталог метаданных</h3>
-        {metadataState === 'loading' && <p className="typo-descriptor mt-2">Загрузка…</p>}
-        {metadataState === 'error' && <p className="text-sm text-destructive mt-2">Каталог метаданных недоступен</p>}
-        {metadataState === 'ready' && metadata.length === 0 && <p className="typo-descriptor mt-2">Опубликованных шаблонов пока нет</p>}
-        {metadataState === 'ready' && <div className="mt-2 space-y-2">
-          {metadata.filter((item) => item.type !== 'cp').map((item) => (
-            <div key={item.id} className="flex justify-between gap-3 text-sm">
-              <span>{item.name}</span><Badge variant="outline">{item.type}</Badge>
+      <TemplateGroup
+        id="contract"
+        title="Договоры"
+        description="Шаблоны договоров для запуска из справочника и связанных рабочих процессов."
+        count={groupedMetadata.contract.length + 1}
+        metadata={groupedMetadata.contract}
+        metadataState={metadataState}
+      >
+        <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+          <div className="flex items-start justify-between">
+            <div className="w-10 h-10 rounded-lg bg-[hsl(var(--status-success-bg))] text-[hsl(var(--status-success))] flex items-center justify-center">
+              <FileSignature size={20} />
             </div>
-          ))}
-        </div>}
-      </div>
+            <Badge variant="secondary" className="font-normal text-xs">PDF</Badge>
+          </div>
+          <div>
+            <h4 className="typo-h3">{STATIC_DOCUMENT_TEMPLATES.contract.name}</h4>
+            <p className="typo-descriptor mt-1">
+              Типовой договор с редактируемыми пунктами, Приложение № 1 (сметный расчёт) и Приложение № 2
+              (техническое задание).
+            </p>
+          </div>
+          <Button variant="outline" size="sm" className="w-full gap-1.5" onClick={() => setContractOpen(true)}>
+            <FileDown size={14} /> Заполнить и сформировать
+          </Button>
+        </div>
+      </TemplateGroup>
+
+      <TemplateGroup
+        id="other"
+        title="Прочие документы"
+        description="Счета, акты, заявки и другие шаблоны, которые не относятся к КП или договорам."
+        count={groupedMetadata.other.length + 1}
+        metadata={groupedMetadata.other}
+        metadataState={metadataState}
+      >
+        <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+          <div className="flex items-start justify-between">
+            <div className="w-10 h-10 rounded-lg bg-[hsl(var(--status-info-bg))] text-[hsl(var(--status-info))] flex items-center justify-center">
+              <Receipt size={20} />
+            </div>
+            <Badge variant="secondary" className="font-normal text-xs">PDF</Badge>
+          </div>
+          <div>
+            <h4 className="typo-h3">{STATIC_DOCUMENT_TEMPLATES.invoice.name}</h4>
+            <p className="typo-descriptor mt-1">
+              Реквизиты сторон, банковские данные, таблица позиций, НДС, сумма прописью, печать и подпись.
+            </p>
+          </div>
+          <Button variant="outline" size="sm" className="w-full gap-1.5" onClick={() => setInvoiceOpen(true)}>
+            <FileDown size={14} /> Заполнить и сформировать
+          </Button>
+        </div>
+      </TemplateGroup>
 
       <InvoiceModal open={invoiceOpen} onOpenChange={setInvoiceOpen} />
       <ContractModal open={contractOpen} onOpenChange={setContractOpen} />
-
       <PskSystemaCpForm open={pskFormOpen} onOpenChange={setPskFormOpen} />
-
     </div>
   );
 }
-
