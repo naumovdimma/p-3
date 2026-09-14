@@ -103,7 +103,7 @@ export function DocumentTemplatesSection() {
         id="cp"
         title="Коммерческие предложения"
         description="Шаблоны КП, которые можно заполнять и запускать из справочника или других рабочих разделов."
-        count={groupedMetadata.cp.length + 1}
+        count={groupedMetadata.cp.length + 2}
         metadata={groupedMetadata.cp}
         metadataState={metadataState}
       >
@@ -125,6 +125,23 @@ export function DocumentTemplatesSection() {
           <Button variant="outline" size="sm" className="w-full gap-1.5" onClick={() => setPskFormOpen(true)}>
             <FileDown size={14} /> Заполнить и сформировать
           </Button>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+          <div className="flex items-start justify-between">
+            <div className="w-10 h-10 rounded-lg bg-[hsl(var(--status-info-bg))] text-[hsl(var(--status-info))] flex items-center justify-center">
+              <FileText size={20} />
+            </div>
+            <Badge variant="secondary" className="font-normal text-xs">PDF</Badge>
+          </div>
+          <div>
+            <h4 className="typo-h3">{STATIC_DOCUMENT_TEMPLATES.cpR3.name}</h4>
+            <p className="typo-descriptor mt-1">{STATIC_DOCUMENT_TEMPLATES.cpR3.description}</p>
+          </div>
+          <div className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            Источник запуска: <span className="font-medium text-foreground">{STATIC_DOCUMENT_TEMPLATES.cpR3.sourceLabel}</span>.
+            Формируется из карточек проектов и ежемесячных услуг.
+          </div>
         </div>
       </TemplateGroup>
 

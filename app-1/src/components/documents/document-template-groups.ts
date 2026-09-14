@@ -1,3 +1,5 @@
+import { R3_COMMERCIAL_PROPOSAL_TEMPLATE } from '@/services/document-templates';
+
 export interface DocumentTemplateMetadata {
   id: number;
   name: string;
@@ -9,6 +11,7 @@ export type DocumentTemplateGroup = 'cp' | 'contract' | 'other';
 
 export const STATIC_DOCUMENT_TEMPLATES = {
   cp: { type: 'cp', name: 'Коммерческое предложение — деловой бланк' },
+  cpR3: R3_COMMERCIAL_PROPOSAL_TEMPLATE,
   contract: { type: 'contract', name: 'Договор подряда' },
   invoice: { type: 'invoice', name: 'Счёт на оплату' },
 } as const;
@@ -26,15 +29,19 @@ function getTemplateGroup(type: string): DocumentTemplateGroup {
   return 'other';
 }
 
-function isStaticDuplicate(item: DocumentTemplateMetadata, group: DocumentTemplateGroup): boolean {
-  const staticTemplate = group === 'cp'
-    ? STATIC_DOCUMENT_TEMPLATES.cp
-    : group === 'contract'
-      ? STATIC_DOCUMENT_TEMPLATES.contract
-      : STATIC_DOCUMENT_TEMPLATES.invoice;
+type StaticTemplateDescriptor = Pick<DocumentTemplateMetadata, 'type' | 'name'>;
 
-  return normalizeTemplateValue(item.type) === staticTemplate.type
-    && normalizeTemplateValue(item.name) === normalizeTemplateValue(staticTemplate.name);
+const STATIC_TEMPLATES_BY_GROUP: Record<DocumentTemplateGroup, readonly StaticTemplateDescriptor[]> = {
+  cp: [STATIC_DOCUMENT_TEMPLATES.cp, STATIC_DOCUMENT_TEMPLATES.cpR3],
+  contract: [STATIC_DOCUMENT_TEMPLATES.contract],
+  other: [STATIC_DOCUMENT_TEMPLATES.invoice],
+};
+
+function isStaticDuplicate(item: DocumentTemplateMetadata, group: DocumentTemplateGroup): boolean {
+  return STATIC_TEMPLATES_BY_GROUP[group].some((staticTemplate) =>
+    normalizeTemplateValue(item.type) === normalizeTemplateValue(staticTemplate.type)
+    && normalizeTemplateValue(item.name) === normalizeTemplateValue(staticTemplate.name),
+  );
 }
 
 /** Groups backend metadata and removes only exact type/name duplicates of static cards. */

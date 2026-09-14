@@ -10,6 +10,7 @@ describe('groupDocumentTemplateMetadata', () => {
       { id: 4, type: 'cp', name: 'КП для монтажа' },
       { id: 5, type: 'mounting_act', name: 'Акт монтажа', description: 'Акт выполненных работ' },
       { id: 6, type: 'unknown_future_type', name: 'Новый документ' },
+      { id: 7, type: ' CP ', name: ' Коммерческое   предложение — Р-3 ГРУП ' },
     ]);
 
     expect(groups.cp.map((item) => item.id)).toEqual([4]);

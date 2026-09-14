@@ -23,4 +23,12 @@ export const COMMERCIAL_PROPOSAL_TEMPLATE: DocumentTemplateOption = {
   ],
 };
 
+/** Descriptor for the existing КП flow used by project and monthly-service cards. */
+export const R3_COMMERCIAL_PROPOSAL_TEMPLATE = {
+  type: 'cp',
+  name: 'Коммерческое предложение — Р-3 ГРУП',
+  description: 'КП с фирменным бланком Р-3 ГРУП, адресами и услугами, сроками, суммами, примечаниями и подписью.',
+  sourceLabel: 'Проекты и услуги',
+} as const;
+
 export const DOCUMENT_TEMPLATE_OPTIONS: DocumentTemplateOption[] = [COMMERCIAL_PROPOSAL_TEMPLATE];
