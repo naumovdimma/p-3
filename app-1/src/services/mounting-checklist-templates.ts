@@ -35,6 +35,8 @@ export const CHECKLIST_SYSTEM_ORDER: ChecklistSystemKey[] = [
 export interface ChecklistTemplateItem {
   id: string;
   title: string;
+  /** Position in the selected checklist section (the API also returns this field). */
+  sort_order?: number;
   /** Скрытые работы — пункт попадает в акт скрытых работ */
   hidden_works?: boolean;
   /** Требуется фотофиксация */

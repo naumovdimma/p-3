@@ -14,12 +14,13 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/dialog';
-import { Plus, Pencil, Trash2, LockKeyhole } from 'lucide-react';
+import { GripVertical, Plus, Pencil, Trash2, LockKeyhole } from 'lucide-react';
 import { toast } from 'sonner';
 import { COLUMN_LABELS } from '@/types/kanban-guards';
 import type { KanbanColumn } from '@/types/project';
 import type { TaskPriority, TaskCompletionType } from '@/types/project-tasks';
 import { taskPatternsApi, isBuiltinPattern, type TaskPattern } from '@/services/task-patterns';
+import { useTaskPatternReorder } from '@/hooks/useTaskPatternReorder';
 
 const STAGES: KanbanColumn[] = [
   'incoming', 'sales_quiz', 'cp_approval', 'supply',
@@ -85,6 +86,23 @@ export function TaskPatternsSection() {
   const filtered = activeStage === 'all'
     ? patterns
     : patterns.filter(p => p.stage === activeStage);
+
+  const {
+    draggingId,
+    dragOverId,
+    reordering,
+    isStageSelected,
+    clearDragState,
+    handleDragStart,
+    handleDragOver,
+    handleDrop,
+  } = useTaskPatternReorder({
+    patterns,
+    setPatterns,
+    activeStage,
+    stageMatches: (pattern, stage) => pattern.stage === stage,
+    getPatterns: () => taskPatternsApi.getProjectPatterns(),
+  });
 
   const openCreate = () => {
     setEditing(null);
@@ -204,10 +222,16 @@ export function TaskPatternsSection() {
         ))}
       </div>
 
+      <p className="typo-descriptor mb-3 text-muted-foreground">
+        {isStageSelected
+          ? 'Перетаскивайте пользовательские паттерны внутри выбранного этапа. Системные задачи закреплены в порядке процесса.'
+          : 'Чтобы изменить порядок, выберите конкретный этап. При просмотре всех этапов перетаскивание отключено.'}
+      </p>
+
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className="w-8">№</TableHead>
+            <TableHead className="w-24">№</TableHead>
             <TableHead>Этап</TableHead>
             <TableHead>Задача</TableHead>
             <TableHead>Исполнитель</TableHead>
@@ -219,8 +243,45 @@ export function TaskPatternsSection() {
         </TableHeader>
         <TableBody>
           {filtered.map((p, idx) => (
-            <TableRow key={p.id} className={!p.is_active ? 'opacity-50' : ''}>
-              <TableCell className="text-muted-foreground">{idx + 1}</TableCell>
+            <TableRow
+              key={p.id}
+              className={`${!p.is_active ? 'opacity-50' : ''} ${dragOverId === p.id ? 'bg-primary/10' : ''}`}
+              onDragOver={(event) => handleDragOver(event, p)}
+              onDrop={(event) => handleDrop(event, p)}
+            >
+              <TableCell className="text-muted-foreground">
+                <div className="flex items-center gap-1.5">
+                  {isStageSelected && !isBuiltinPattern(p) ? (
+                    <button
+                      type="button"
+                      draggable={!reordering}
+                      aria-label={`Перетащить паттерн «${p.title}»`}
+                      title="Перетащить паттерн внутри выбранного этапа"
+                      className="cursor-grab rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground active:cursor-grabbing disabled:cursor-not-allowed"
+                      onDragStart={(event) => handleDragStart(event, p)}
+                      onDragEnd={clearDragState}
+                      disabled={reordering}
+                    >
+                      <GripVertical size={15} />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      aria-label={isStageSelected
+                        ? 'Системная задача: порядок закреплён'
+                        : 'Выберите конкретный этап для изменения порядка'}
+                      title={isStageSelected
+                        ? 'Системная задача: порядок закреплён'
+                        : 'Выберите конкретный этап, чтобы изменить порядок'}
+                      className="cursor-not-allowed rounded p-1 text-muted-foreground/40"
+                    >
+                      <GripVertical size={15} />
+                    </button>
+                  )}
+                  <span>{idx + 1}</span>
+                </div>
+              </TableCell>
               <TableCell>
                 <Badge variant="secondary" className="font-normal">{COLUMN_LABELS[p.stage as KanbanColumn]}</Badge>
               </TableCell>
