@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable, { type RowInput } from 'jspdf-autotable';
 import { fmtMoney, registerR3Fonts } from './pdf/r3-cp-layout';
+import { PSK_SYSTEMA_LOGO_JPG, PSK_SYSTEMA_SIGNATURE_STAMP_JPG } from './assets/psk-systema-cp-brand';
 
 export interface PskSystemaCpLine {
   address: string;
@@ -29,16 +30,9 @@ const COMPANY = {
 };
 
 function drawBrand(doc: jsPDF): void {
-  doc.setFont('Roboto', 'bold');
-  doc.setFontSize(24);
-  doc.setTextColor(105, 112, 120);
-  doc.text('ПСК СИСТЕМА', 102, 21, { align: 'center' });
-  doc.setFont('Roboto', 'normal');
-  doc.setFontSize(9);
-  doc.text('проектно-строительная компания', 102, 27, { align: 'center' });
-  doc.setFillColor(135, 210, 40); doc.rect(24, 12, 12, 5, 'F');
-  doc.setFillColor(35, 170, 210); doc.rect(29, 18, 12, 5, 'F');
-  doc.setFillColor(245, 210, 25); doc.rect(35, 24, 12, 5, 'F');
+  // The JPEG contains the exact logo and slogan from the source CP. Keep its
+  // white background: it is part of the original fragment and matches the page.
+  doc.addImage(PSK_SYSTEMA_LOGO_JPG, 'JPEG', 52.5, 0, 105, 33.72);
   doc.setDrawColor(0); doc.setLineWidth(0.7); doc.line(15, 32, 195, 32); doc.line(15, 40, 195, 40);
   doc.setFontSize(9); doc.setTextColor(0, 0, 0);
   doc.text(COMPANY.address, 105, 36.5, { align: 'center' });
@@ -90,7 +84,9 @@ export function generatePskSystemaCpPdf(data: PskSystemaCpData): Blob {
   doc.text('ООО «ПСК СИСТЕМА» применяет УСН и не является плательщиком НДС на основании пункта 2 статьи 346.11 НК РФ', 15, y + 6, { maxWidth: 180 });
   doc.text('Генеральный директор', 15, y + 28);
   doc.text('Дробчук', 160, y + 28); doc.text('Евгений Викторович', 160, y + 34);
-  doc.setDrawColor(80, 110, 180); doc.setLineWidth(0.8); doc.circle(105, y + 31, 14); doc.setFontSize(6); doc.text('ПСК СИСТЕМА', 105, y + 32, { align: 'center' });
+  // Keep the signature/stamp between the role and the signer's name, as in the
+  // source CP, instead of drawing a placeholder seal.
+  doc.addImage(PSK_SYSTEMA_SIGNATURE_STAMP_JPG, 'JPEG', 78, y + 9, 60, 47.51);
   return doc.output('blob');
 }
 
