@@ -13,6 +13,7 @@ return [
     'components' => [
         'cache' => [
             'class' => yii\caching\FileCache::class,
+            'cachePath' => '/tmp/look-backend-cache',
         ],
         // Amazi supplies DATABASE_URL for managed PostgreSQL; the shared
         // adapter also retains the archive's DB_* fallback for local runs.
@@ -33,6 +34,7 @@ return [
                 [
                     'class' => yii\log\FileTarget::class,
                     'levels' => ['error', 'warning'],
+                    'logFile' => '/tmp/look-backend-logs/app.log',
                 ],
             ],
         ],
