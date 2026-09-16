@@ -1,6 +1,54 @@
 <?php
 
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+$method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+
+$applyCorsHeaders = static function (): void {
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? null;
+    $allowedOrigins = array_values(array_filter(array_map(
+        'trim',
+        explode(',', getenv('CORS_ALLOWED_ORIGINS') ?: 'http://localhost:5571')
+    )));
+
+    if ($origin !== null) {
+        header('Vary: Origin');
+
+        if (in_array($origin, $allowedOrigins, true)) {
+            header('Access-Control-Allow-Origin: ' . $origin);
+        }
+    }
+
+    header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    header('Access-Control-Allow-Headers: Content-Type, Authorization');
+};
+
+if (is_string($path) && $method === 'OPTIONS' && str_starts_with($path, '/api/')) {
+    $applyCorsHeaders();
+    http_response_code(204);
+    exit;
+}
+
+if (is_string($path) && in_array($path, ['/', '/health', '/api/health'], true) && in_array($method, ['GET', 'HEAD'], true)) {
+    $applyCorsHeaders();
+    http_response_code(200);
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Cache-Control: no-store');
+
+    $health = [
+        'ok' => true,
+        'service' => 'look-backend',
+        'timestamp' => gmdate(DATE_ATOM),
+    ];
+
+    if ($path === '/api/health') {
+        $health['db'] = 'unknown';
+    }
+
+    if ($method !== 'HEAD') {
+        echo json_encode($health, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    exit;
+}
 
 // Uploaded files must be served by the API origin, not by the frontend SPA.
 // Otherwise a document link receives index.html instead of the file bytes.
