@@ -1,12 +1,13 @@
 /**
  * Centralized HTTP client for backend API.
  *
- * The base URL is read from VITE_API_URL env variable.
- * Defaults to '/api' which works with a reverse-proxy setup,
- * but in dev you can set VITE_API_URL=http://localhost:8096/api
+ * Development/preview requests use the relative /api path so Vite can proxy
+ * them to the Backend application. Production uses the runtime-provided
+ * backend origin.
  */
+import { getBackendApiBaseUrl } from '@/services/backend-url';
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'https://backend-lly-crm.ruyou.ru/api';
+const BASE_URL = getBackendApiBaseUrl();
 
 interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | undefined>;

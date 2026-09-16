@@ -3,6 +3,7 @@
 
 import { http, isBackendAvailable } from '@/services/http-client';
 import { filesApi } from '@/services/api';
+import { resolveBackendAssetUrl } from '@/services/asset-url';
 import type {
   ObjectPassport,
   ObjectPassportStatus,
@@ -28,11 +29,8 @@ let cache: ObjectPassport[] = [];
 let hasLoaded = false;
 let loadingPromise: Promise<ObjectPassport[]> | null = null;
 
-const BACKEND_BASE = (import.meta.env.VITE_API_URL || 'https://backend-lly-crm.ruyou.ru/api').replace(/\/api$/, '');
 export function resolveObjectFileUrl(url?: string): string | undefined {
-  if (!url) return undefined;
-  if (/^(https?:|blob:|data:)/.test(url)) return url;
-  return `${BACKEND_BASE}${url.startsWith('/') ? '' : '/'}${url}`;
+  return resolveBackendAssetUrl(url);
 }
 
 // ─── Mapping ────────────────────────────────────────────────────────────
