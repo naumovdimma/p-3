@@ -169,7 +169,7 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
           Новый лид
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[520px]">
+      <DialogContent className="sm:max-w-[520px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="typo-h2">Новый лид</DialogTitle>
         </DialogHeader>
