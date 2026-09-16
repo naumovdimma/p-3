@@ -44,7 +44,8 @@ return [
             'enableStrictParsing' => true,
             'showScriptName' => false,
             'rules' => [
-                'GET /' => 'health/index',
+                '' => 'health/index',
+                'GET health' => 'health/index',
                 'OPTIONS api/<path:.*>' => 'health/options',
                 'GET api/health' => 'health/index',
 
