@@ -1,9 +1,8 @@
 /**
  * Centralized HTTP client for backend API.
  *
- * Development/preview requests use the relative /api path so Vite can proxy
- * them to the Backend application. Production uses the runtime-provided
- * backend origin.
+ * Requests use the relative /api path so Vite can proxy development/preview
+ * traffic and the production Nginx can proxy the same path to Backend.
  */
 import { getBackendApiBaseUrl } from '@/services/backend-url';
 

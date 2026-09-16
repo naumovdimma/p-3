@@ -12,13 +12,7 @@ export function getBackendOrigin(): string {
     .replace(/\/api$/i, '');
 }
 
-/**
- * API requests use the Vite proxy in development/preview and the configured
- * backend origin in production. There is deliberately no external fallback.
- */
+/** API requests use the same-origin /api path in every environment. */
 export function getBackendApiBaseUrl(): string {
-  if (import.meta.env.DEV) return API_PATH;
-
-  const origin = getBackendOrigin();
-  return origin ? `${origin}${API_PATH}` : API_PATH;
+  return API_PATH;
 }
