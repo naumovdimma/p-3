@@ -16,8 +16,19 @@ import { legalEntitiesApi, subscribeLegalEntities, type LegalEntity } from '@/se
 
 type MetadataState = 'loading' | 'ready' | 'error';
 
-function MetadataTemplateCard({ item, entities }: { item: DocumentTemplateMetadata; entities: LegalEntity[] }) {
+function LinkedEntities({ item, entities }: { item: DocumentTemplateMetadata; entities: LegalEntity[] }) {
   const linked = entities.filter((entity) => String(entity.document_template_id) === String(item.id));
+
+  return (
+    <p className="text-xs text-muted-foreground">
+      {linked.length > 0
+        ? `Привязан к: ${linked.map((entity) => entity.name).join(', ')}`
+        : 'Не привязан — выберите его в карточке юр. лица'}
+    </p>
+  );
+}
+
+function MetadataTemplateCard({ item, entities }: { item: DocumentTemplateMetadata; entities: LegalEntity[] }) {
   return (
     <div className="rounded-xl border border-border bg-card p-4 space-y-2">
       <div className="flex items-start justify-between gap-3">
@@ -26,11 +37,56 @@ function MetadataTemplateCard({ item, entities }: { item: DocumentTemplateMetada
       </div>
       {item.description && <p className="typo-descriptor">{item.description}</p>}
       {item.type === 'cp' && (
-        <p className="text-xs text-muted-foreground">
-          {linked.length > 0
-            ? `Привязан к: ${linked.map((entity) => entity.name).join(', ')}`
-            : 'Не привязан — выберите его в карточке юр. лица'}
-        </p>
+        <LinkedEntities item={item} entities={entities} />
+      )}
+    </div>
+  );
+}
+
+function CpTemplateCard({
+  item,
+  entities,
+  onOpenPsk,
+}: {
+  item: DocumentTemplateMetadata;
+  entities: LegalEntity[];
+  onOpenPsk: () => void;
+}) {
+  const isPskSystema = item.template_key === 'cp_psk_systema';
+  const isR3 = item.template_key === 'cp_r3';
+
+  return (
+    <div className="h-full rounded-xl border border-border bg-card p-4 flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="w-10 h-10 rounded-lg bg-[hsl(var(--status-info-bg))] text-[hsl(var(--status-info))] flex items-center justify-center">
+          <FileText size={20} />
+        </div>
+        <Badge variant="secondary" className="shrink-0 font-normal text-xs">PDF</Badge>
+      </div>
+
+      <div>
+        <h4 className="typo-h3">{item.name}</h4>
+        {item.description && <p className="typo-descriptor mt-1">{item.description}</p>}
+      </div>
+
+      <LinkedEntities item={item} entities={entities} />
+
+      {isPskSystema && (
+        <>
+          <div className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            Реквизиты ООО «ПСК СИСТЕМА» и оформление зафиксированы в шаблоне.
+          </div>
+          <Button variant="outline" size="sm" className="w-full gap-1.5 mt-auto" onClick={onOpenPsk}>
+            <FileDown size={14} /> Заполнить и сформировать
+          </Button>
+        </>
+      )}
+
+      {isR3 && (
+        <div className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground mt-auto">
+          Источник запуска: <span className="font-medium text-foreground">Проекты и ежемесячные услуги</span>.
+          Формируется из карточек проектов и ежемесячных услуг.
+        </div>
       )}
     </div>
   );
@@ -54,6 +110,7 @@ function TemplateGroup({
   metadata,
   metadataState,
   entities,
+  renderMetadata = true,
   children,
 }: {
   id: DocumentTemplateGroup;
@@ -63,6 +120,7 @@ function TemplateGroup({
   metadata: DocumentTemplateMetadata[];
   metadataState: MetadataState;
   entities: LegalEntity[];
+  renderMetadata?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -76,7 +134,7 @@ function TemplateGroup({
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {children}
-        {metadata.map((item) => <MetadataTemplateCard key={item.id} item={item} entities={entities} />)}
+        {renderMetadata && metadata.map((item) => <MetadataTemplateCard key={item.id} item={item} entities={entities} />)}
         <MetadataStateMessage state={metadataState} />
       </div>
     </section>
@@ -121,47 +179,15 @@ export function DocumentTemplatesSection() {
         id="cp"
         title="Коммерческие предложения"
         description="Шаблоны КП, которые можно заполнять и запускать из справочника или других рабочих разделов."
-        count={groupedMetadata.cp.length + 2}
+        count={groupedMetadata.cp.length}
         metadata={groupedMetadata.cp}
         metadataState={metadataState}
         entities={entities}
+        renderMetadata={false}
       >
-        <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-          <div className="flex items-start justify-between">
-            <div className="w-10 h-10 rounded-lg bg-[hsl(var(--status-info-bg))] text-[hsl(var(--status-info))] flex items-center justify-center">
-              <FileText size={20} />
-            </div>
-            <Badge variant="secondary" className="font-normal text-xs">PDF</Badge>
-          </div>
-          <div>
-            <h4 className="typo-h3">{STATIC_DOCUMENT_TEMPLATES.cp.name}</h4>
-            <p className="typo-descriptor mt-1">
-              Форма по образцу документа: фиксированные реквизиты ООО «ПСК СИСТЕМА», номер и дата, адрес объекта,
-              таблица услуг, сроки, итоги и блок подписи.
-            </p>
-          </div>
-          <div className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Реквизиты ООО «ПСК СИСТЕМА» и оформление зафиксированы в шаблоне.</div>
-          <Button variant="outline" size="sm" className="w-full gap-1.5" onClick={() => setPskFormOpen(true)}>
-            <FileDown size={14} /> Заполнить и сформировать
-          </Button>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-          <div className="flex items-start justify-between">
-            <div className="w-10 h-10 rounded-lg bg-[hsl(var(--status-info-bg))] text-[hsl(var(--status-info))] flex items-center justify-center">
-              <FileText size={20} />
-            </div>
-            <Badge variant="secondary" className="font-normal text-xs">PDF</Badge>
-          </div>
-          <div>
-            <h4 className="typo-h3">{STATIC_DOCUMENT_TEMPLATES.cpR3.name}</h4>
-            <p className="typo-descriptor mt-1">{STATIC_DOCUMENT_TEMPLATES.cpR3.description}</p>
-          </div>
-          <div className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-            Источник запуска: <span className="font-medium text-foreground">{STATIC_DOCUMENT_TEMPLATES.cpR3.sourceLabel}</span>.
-            Формируется из карточек проектов и ежемесячных услуг.
-          </div>
-        </div>
+        {groupedMetadata.cp.map((item) => (
+          <CpTemplateCard key={item.id} item={item} entities={entities} onOpenPsk={() => setPskFormOpen(true)} />
+        ))}
       </TemplateGroup>
 
       <TemplateGroup

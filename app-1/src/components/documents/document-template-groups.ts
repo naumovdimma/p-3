@@ -1,5 +1,3 @@
-import { R3_COMMERCIAL_PROPOSAL_TEMPLATE } from '@/services/document-templates';
-
 export interface DocumentTemplateMetadata {
   id: number | string;
   name: string;
@@ -11,8 +9,6 @@ export interface DocumentTemplateMetadata {
 export type DocumentTemplateGroup = 'cp' | 'contract' | 'other';
 
 export const STATIC_DOCUMENT_TEMPLATES = {
-  cp: { type: 'cp', name: 'Коммерческое предложение — деловой бланк' },
-  cpR3: R3_COMMERCIAL_PROPOSAL_TEMPLATE,
   contract: { type: 'contract', name: 'Договор подряда' },
   invoice: { type: 'invoice', name: 'Счёт на оплату' },
 } as const;
@@ -33,7 +29,9 @@ function getTemplateGroup(type: string): DocumentTemplateGroup {
 type StaticTemplateDescriptor = Pick<DocumentTemplateMetadata, 'type' | 'name'>;
 
 const STATIC_TEMPLATES_BY_GROUP: Record<DocumentTemplateGroup, readonly StaticTemplateDescriptor[]> = {
-  cp: [STATIC_DOCUMENT_TEMPLATES.cp, STATIC_DOCUMENT_TEMPLATES.cpR3],
+  // КП-карточки полностью определяются backend-метаданными; здесь нельзя
+  // добавлять или отбрасывать статические варианты.
+  cp: [],
   contract: [STATIC_DOCUMENT_TEMPLATES.contract],
   other: [STATIC_DOCUMENT_TEMPLATES.invoice],
 };

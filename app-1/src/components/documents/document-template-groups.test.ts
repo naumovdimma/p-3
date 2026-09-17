@@ -13,7 +13,7 @@ describe('groupDocumentTemplateMetadata', () => {
       { id: 7, type: ' CP ', name: ' Коммерческое   предложение — Р-3 ГРУП ' },
     ]);
 
-    expect(groups.cp.map((item) => item.id)).toEqual([4]);
+    expect(groups.cp.map((item) => item.id)).toEqual([3, 4, 7]);
     expect(groups.contract).toEqual([]);
     expect(groups.other.map((item) => item.id)).toEqual([5, 6]);
   });
