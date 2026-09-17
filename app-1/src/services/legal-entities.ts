@@ -27,6 +27,8 @@ export interface LegalEntity {
   vat_note?: string;
   note?: string;
   is_default?: boolean;
+  /** Связанный шаблон оформления КП из справочника документов. */
+  document_template_id?: string;
   status?: 'draft' | 'published' | 'archived';
   is_test?: boolean;
 }
@@ -91,7 +93,11 @@ export const legalEntitiesApi = {
     // REST integer primary keys arrive as numbers, while selectors and local
     // references use strings. Keep one stable ID shape so selecting a card
     // reliably resolves its banking details.
-    const normalized = rows.map((entity) => ({ ...entity, id: String(entity.id) }));
+    const normalized = rows.map((entity) => ({
+      ...entity,
+      id: String(entity.id),
+      document_template_id: entity.document_template_id != null ? String(entity.document_template_id) : undefined,
+    }));
     write(normalized); return normalized;
   },
   create(data: Omit<LegalEntity, 'id'>): LegalEntity {

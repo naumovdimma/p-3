@@ -47,6 +47,8 @@ export interface CPVersion {
 /** Pricing snapshot for one directory legal entity. */
 export interface CPEntityPricing {
   legal_entity_id: string;
+  /** Snapshot of the directory template used for this entity's CP. */
+  template_id?: string;
   cost: number;
   discount_percent?: number;
   markup_percent?: number;

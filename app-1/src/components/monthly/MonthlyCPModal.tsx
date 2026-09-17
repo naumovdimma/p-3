@@ -14,9 +14,14 @@ import {
 } from 'lucide-react';
 import type { QuestionnaireData, ProjectSite } from '@/types/project';
 import type { MonthlyAddress, MonthlyCPState, MonthlyCPValidity } from '@/types/monthly-project';
+import { type MonthlyCPSiteSummary } from '@/services/monthly-cp-pdf-generator';
 import {
-  generateMonthlyCPPdf, type MonthlyCPSiteSummary,
-} from '@/services/monthly-cp-pdf-generator';
+  documentTemplatesApi,
+  resolveCpTemplate,
+  subscribeDocumentTemplates,
+  type DocumentTemplateMetadata,
+} from '@/services/document-templates';
+import { generateMonthlyCpByTemplate } from '@/services/cp-template-renderer';
 import { toast } from 'sonner';
 import {
   legalEntitiesApi, subscribeLegalEntities, toPdfCompany, type LegalEntity,
@@ -77,11 +82,20 @@ export function MonthlyCPModal({
   const [busy, setBusy] = useState(false);
   const [baseAmount, setBaseAmount] = useState<number>(monthlyAmount || 0);
   const [entities, setEntities] = useState<LegalEntity[]>(() => legalEntitiesApi.list());
+  const [templates, setTemplates] = useState<DocumentTemplateMetadata[]>(() => documentTemplatesApi.list());
   const [entityIds, setEntityIds] = useState<string[]>(
     initialState?.legal_entity_ids ?? [legalEntitiesApi.default().id],
   );
 
-  useEffect(() => subscribeLegalEntities(() => setEntities(legalEntitiesApi.list())), []);
+  useEffect(() => {
+    const unsubscribeEntities = subscribeLegalEntities(() => setEntities(legalEntitiesApi.list()));
+    const unsubscribeTemplates = subscribeDocumentTemplates(() => setTemplates(documentTemplatesApi.list()));
+    if (open) {
+      void legalEntitiesApi.load().catch(() => undefined);
+      void documentTemplatesApi.load().catch(() => undefined);
+    }
+    return () => { unsubscribeEntities(); unsubscribeTemplates(); };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -165,7 +179,8 @@ export function MonthlyCPModal({
       const pdfs: Array<{ blob: Blob; fileName: string }> = [];
       for (let i = 1; i <= copies; i++) {
         const entity = legalEntitiesApi.get(entityIds[i - 1]) ?? legalEntitiesApi.default();
-        const blob = generateMonthlyCPPdf({
+        const template = resolveCpTemplate(entity, templates);
+        const blob = generateMonthlyCpByTemplate(template, {
           requestNumber,
           title,
           clientName: questionnaire?.full_name || client.name,
@@ -190,6 +205,7 @@ export function MonthlyCPModal({
         valid_until: computedValidUntil,
         copies,
         legal_entity_ids: entityIds.slice(0, copies),
+        template_ids: entityIds.slice(0, copies).map((id) => String(resolveCpTemplate(legalEntitiesApi.get(id) ?? legalEntitiesApi.default(), templates).id)),
         discount_percent: discount,
         increase_percent: increase,
         monthly_total: finalMonthly,
@@ -414,6 +430,10 @@ export function MonthlyCPModal({
                       ))}
                     </SelectContent>
                   </Select>
+                  <p className="text-xs text-muted-foreground pl-1">
+                    Оформление: {resolveCpTemplate(entities.find((entity) => entity.id === entityIds[i]) ?? legalEntitiesApi.default(), templates).name}
+                    {!entities.find((entity) => entity.id === entityIds[i])?.document_template_id && ' (fallback)'}
+                  </p>
                 </div>
               ))}
               <p className="typo-descriptor text-xs">

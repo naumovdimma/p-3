@@ -1,10 +1,11 @@
 import { R3_COMMERCIAL_PROPOSAL_TEMPLATE } from '@/services/document-templates';
 
 export interface DocumentTemplateMetadata {
-  id: number;
+  id: number | string;
   name: string;
   type: string;
   description?: string;
+  template_key?: string;
 }
 
 export type DocumentTemplateGroup = 'cp' | 'contract' | 'other';

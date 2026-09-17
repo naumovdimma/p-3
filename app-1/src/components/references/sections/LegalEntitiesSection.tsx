@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter,
 } from '@/components/ui/sheet';
@@ -12,6 +13,7 @@ import { toast } from 'sonner';
 import {
   legalEntitiesApi, subscribeLegalEntities, type LegalEntity,
 } from '@/services/legal-entities';
+import { cpTemplates, documentTemplatesApi, subscribeDocumentTemplates, type DocumentTemplateMetadata } from '@/services/document-templates';
 
 const EMPTY: Omit<LegalEntity, 'id'> = {
   name: '', full_name: '', inn: '', kpp: '', ogrn: '', address: '',
@@ -42,11 +44,14 @@ export function LegalEntitiesSection({ search = '' }: { search?: string }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<DocumentTemplateMetadata[]>(() => documentTemplatesApi.list());
 
   useEffect(() => {
     const unsubscribe = subscribeLegalEntities(() => setList(legalEntitiesApi.list()));
+    const unsubscribeTemplates = subscribeDocumentTemplates(() => setTemplates(documentTemplatesApi.list()));
     legalEntitiesApi.load().catch(() => setError('Не удалось загрузить справочник юр. лиц')).finally(() => setLoading(false));
-    return unsubscribe;
+    documentTemplatesApi.load().catch(() => undefined);
+    return () => { unsubscribe(); unsubscribeTemplates(); };
   }, []);
 
   const filtered = useMemo(() => {
@@ -110,6 +115,10 @@ export function LegalEntitiesSection({ search = '' }: { search?: string }) {
                   {e.is_default && <Star size={13} className="text-primary shrink-0" />}
                 </div>
                 {e.full_name && <p className="typo-descriptor truncate">{e.full_name}</p>}
+                <Badge variant="secondary" className="mt-1 text-[11px] font-normal">
+                  {cpTemplates(templates).find((template) => String(template.id) === String(e.document_template_id))?.name
+                    ?? 'Шаблон КП: универсальный формат'}
+                </Badge>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 {!e.is_default && (
@@ -201,6 +210,24 @@ export function LegalEntitiesSection({ search = '' }: { search?: string }) {
             <Field label="НДС" value={draft.vat_note} placeholder="Плательщик НДС 5%"
               onChange={(v) => setDraft({ ...draft, vat_note: v })} />
             <Field label="Примечание" value={draft.note} onChange={(v) => setDraft({ ...draft, note: v })} />
+
+            <Separator />
+            <div className="space-y-1.5">
+              <Label className="typo-descriptor">Шаблон оформления КП</Label>
+              <Select
+                value={draft.document_template_id ?? 'fallback'}
+                onValueChange={(value) => setDraft({ ...draft, document_template_id: value === 'fallback' ? undefined : value })}
+              >
+                <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Универсальный формат" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="fallback">Без привязки — универсальный формат</SelectItem>
+                  {cpTemplates(templates).map((template) => (
+                    <SelectItem key={String(template.id)} value={String(template.id)}>{template.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="typo-descriptor text-xs">При выборе этого юр. лица в КП будет автоматически использован данный формат.</p>
+            </div>
           </div>
 
           <SheetFooter className="mt-6">

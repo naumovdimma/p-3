@@ -19,14 +19,19 @@ import {
   FileText, Calculator, Landmark, ShoppingCart, Handshake, FileCheck,
   Plus, Minus, Trash2, Search, Package, Loader2,
 } from 'lucide-react';
-import { generateCommercialProposalTemplatePdf } from '@/services/cp-pdf-generator';
+import { generateProjectCpByTemplate } from '@/services/cp-template-renderer';
 import { filesApi } from '@/services/api';
 import { refCategories } from '@/services/references-data';
 import { catalogPriceApi, type CatalogPriceItem } from '@/services/catalog-price';
 import { legalEntitiesApi, subscribeLegalEntities, toPdfCompany, type LegalEntity } from '@/services/legal-entities';
 import { downloadBlob } from '@/services/docx-generators';
 import { generateCPXlsx } from '@/services/cp-xlsx-generator';
-import { COMMERCIAL_PROPOSAL_TEMPLATE, COMMERCIAL_PROPOSAL_TEMPLATE_ID } from '@/services/document-templates';
+import {
+  documentTemplatesApi,
+  resolveCpTemplate,
+  subscribeDocumentTemplates,
+  type DocumentTemplateMetadata,
+} from '@/services/document-templates';
 
 const MONTHLY_CATEGORIES = new Set(['price-maintenance', 'price-channels']);
 
@@ -88,7 +93,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
   const [entities, setEntities] = useState<LegalEntity[]>(() => legalEntitiesApi.list());
   const [activeTab, setActiveTab] = useState<string>('all');
   const [hydrationWarning, setHydrationWarning] = useState<string | undefined>();
-  const [selectedTemplateId, setSelectedTemplateId] = useState(COMMERCIAL_PROPOSAL_TEMPLATE_ID);
+  const [templates, setTemplates] = useState<DocumentTemplateMetadata[]>(() => documentTemplatesApi.list());
   const hydratedForOpen = useRef(false);
   useEffect(() => {
     if (!open) return;
@@ -97,7 +102,14 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
       .catch(() => setCatalogState('error'));
   }, [open]);
   useEffect(() => subscribeLegalEntities(() => setEntities(legalEntitiesApi.list())), []);
-  useEffect(() => { if (open) void legalEntitiesApi.load().catch(() => undefined); }, [open]);
+  useEffect(() => {
+    const unsubscribe = subscribeDocumentTemplates(() => setTemplates(documentTemplatesApi.list()));
+    if (open) {
+      void legalEntitiesApi.load().catch(() => undefined);
+      void documentTemplatesApi.load().catch(() => undefined);
+    }
+    return unsubscribe;
+  }, [open]);
   // Restore the last snapshot when editing. Older snapshots did not persist the
   // catalog id or address scope, so resolve them by name and keep their legacy
   // scope (or the address embedded by older clients) when available.
@@ -136,7 +148,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
     setSelectedItems(restored);
     setHydrationWarning(missing > 0 ? `Не удалось восстановить позиций: ${missing}. Проверьте каталог.` : undefined);
     if (missing > 0) toast.warning(`Часть позиций КП не найдена в каталоге: ${missing}`);
-  }, [open, catalog, sales.cp_versions, project.sites]);
+  }, [open, catalog, sales.cp_versions, project.sites, project.id]);
   const [siteScope, setSiteScope] = useState<string>(() => {
     if (project.sites && project.sites[0]?.id) return project.sites[0].id;
     return `legacy-${project.id}`;
@@ -166,6 +178,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
 
   const selectedEntityIds = sales.cp_legal_entity_ids ?? (sales.cp_entity_pricing ? Object.keys(sales.cp_entity_pricing) : []);
   const selectedEntities = selectedEntityIds.map((id) => legalEntitiesApi.get(id) ?? entities.find((e) => e.id === id)).filter((e): e is LegalEntity => Boolean(e));
+  const getEntityTemplate = (entity: LegalEntity) => resolveCpTemplate(entity, templates);
   const baseEntityPricing = sales.cp_entity_pricing ?? {};
   const getEntityPricing = (entity: LegalEntity): CPEntityPricing => {
     const old = baseEntityPricing[entity.id];
@@ -672,14 +685,11 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
 
           <Separator />
           <div className="space-y-2">
-            <h4 className="typo-section-label">Шаблон документа</h4>
-            <Select value={selectedTemplateId} onValueChange={setSelectedTemplateId}>
-              <SelectTrigger aria-label="Шаблон коммерческого предложения"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value={COMMERCIAL_PROPOSAL_TEMPLATE_ID}>{COMMERCIAL_PROPOSAL_TEMPLATE.name}</SelectItem>
-              </SelectContent>
-            </Select>
-            <p className="typo-descriptor text-muted-foreground">Данные КП и реквизиты подставляются из проекта и выбранного юр. лица.</p>
+            <h4 className="typo-section-label">Оформление КП</h4>
+            <p className="typo-descriptor text-muted-foreground">
+              Формат выбирается автоматически по связи юр. лица с шаблоном в справочнике документов.
+              Если связи нет, используется универсальный формат Р-3 ГРУП.
+            </p>
           </div>
           <Separator />
           <div className="space-y-3">
@@ -688,10 +698,11 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
             {entities.map((entity) => {
               const checked = selectedEntityIds.includes(entity.id);
               const pricing = getEntityPricing(entity);
+              const template = getEntityTemplate(entity);
               return <div key={entity.id} className="rounded-md border border-border p-3 space-y-2">
                 <label className="flex items-start gap-2 cursor-pointer">
                   <Checkbox checked={checked} onCheckedChange={(value) => updateSales({ cp_legal_entity_ids: value ? [...new Set([...selectedEntityIds, entity.id])] : selectedEntityIds.filter((id) => id !== entity.id) })} />
-                  <span className="min-w-0 flex-1"><span className="typo-text font-medium">{entity.name}</span><span className="block typo-descriptor text-muted-foreground">ИНН {entity.inn || '—'} · {entity.status === 'draft' ? 'черновик' : entity.status === 'archived' ? 'архив' : 'опубликовано'}{(entity as LegalEntity & { is_test?: boolean }).is_test ? ' · тест' : ''}</span></span>
+                  <span className="min-w-0 flex-1"><span className="typo-text font-medium">{entity.name}</span><span className="block typo-descriptor text-muted-foreground">ИНН {entity.inn || '—'} · {entity.status === 'draft' ? 'черновик' : entity.status === 'archived' ? 'архив' : 'опубликовано'}{(entity as LegalEntity & { is_test?: boolean }).is_test ? ' · тест' : ''}</span><span className="block text-xs text-primary mt-1">Оформление: {template.name}{entity.document_template_id ? '' : ' (fallback)'}</span></span>
                 </label>
                 {checked && <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pl-6">
                   <Input aria-label={`Себестоимость ${entity.name}`} type="number" placeholder="Себестоимость" value={pricing.cost || ''} onChange={(e) => updateEntityPricing(entity, { cost: Number(e.target.value) || 0 })} />
@@ -721,14 +732,15 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                 const nextPricing: Record<string, CPEntityPricing> = { ...baseEntityPricing };
                 for (const entity of selectedEntities) {
                   const pricing = getEntityPricing(entity);
-                  const blob = generateCommercialProposalTemplatePdf(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
+                  const template = getEntityTemplate(entity);
+                  const blob = generateProjectCpByTemplate(template, project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
                   const safeLabel = entity.name.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 40);
                   const fileName = `КП_${project.request_number}_${safeLabel}_v${pricing.version + 1}_${dateStr}.pdf`;
                   const xlsxBlob = await generateCPXlsx(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
                   const xlsxName = fileName.replace(/\.pdf$/i, '.xlsx');
                   generated.push({ blob, fileName, mime: 'application/pdf' });
                   generated.push({ blob: xlsxBlob, fileName: xlsxName, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-                  nextPricing[entity.id] = { ...pricing, version: pricing.version + 1, files: [fileName, xlsxName], updated_at: new Date().toISOString() };
+                  nextPricing[entity.id] = { ...pricing, template_id: String(template.id), version: pricing.version + 1, files: [fileName, xlsxName], updated_at: new Date().toISOString() };
                 }
 
                 if (generated.length === 0) {

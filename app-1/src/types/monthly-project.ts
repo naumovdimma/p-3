@@ -256,6 +256,8 @@ export interface MonthlyCPState {
   copies?: number;
   /** Юр. лица (из справочника), от лица которых выставлены экземпляры КП */
   legal_entity_ids?: string[];
+  /** Снимок шаблона оформления для каждого экземпляра КП */
+  template_ids?: string[];
   discount_percent?: number;
   increase_percent?: number;
   monthly_total?: number;

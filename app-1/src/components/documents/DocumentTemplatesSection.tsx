@@ -12,10 +12,12 @@ import {
   type DocumentTemplateGroup,
   type DocumentTemplateMetadata,
 } from './document-template-groups';
+import { legalEntitiesApi, subscribeLegalEntities, type LegalEntity } from '@/services/legal-entities';
 
 type MetadataState = 'loading' | 'ready' | 'error';
 
-function MetadataTemplateCard({ item }: { item: DocumentTemplateMetadata }) {
+function MetadataTemplateCard({ item, entities }: { item: DocumentTemplateMetadata; entities: LegalEntity[] }) {
+  const linked = entities.filter((entity) => String(entity.document_template_id) === String(item.id));
   return (
     <div className="rounded-xl border border-border bg-card p-4 space-y-2">
       <div className="flex items-start justify-between gap-3">
@@ -23,6 +25,13 @@ function MetadataTemplateCard({ item }: { item: DocumentTemplateMetadata }) {
         <Badge variant="outline" className="shrink-0 font-normal text-xs">{item.type}</Badge>
       </div>
       {item.description && <p className="typo-descriptor">{item.description}</p>}
+      {item.type === 'cp' && (
+        <p className="text-xs text-muted-foreground">
+          {linked.length > 0
+            ? `Привязан к: ${linked.map((entity) => entity.name).join(', ')}`
+            : 'Не привязан — выберите его в карточке юр. лица'}
+        </p>
+      )}
     </div>
   );
 }
@@ -44,6 +53,7 @@ function TemplateGroup({
   count,
   metadata,
   metadataState,
+  entities,
   children,
 }: {
   id: DocumentTemplateGroup;
@@ -52,6 +62,7 @@ function TemplateGroup({
   count: number;
   metadata: DocumentTemplateMetadata[];
   metadataState: MetadataState;
+  entities: LegalEntity[];
   children: ReactNode;
 }) {
   return (
@@ -65,7 +76,7 @@ function TemplateGroup({
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {children}
-        {metadata.map((item) => <MetadataTemplateCard key={item.id} item={item} />)}
+        {metadata.map((item) => <MetadataTemplateCard key={item.id} item={item} entities={entities} />)}
         <MetadataStateMessage state={metadataState} />
       </div>
     </section>
@@ -79,12 +90,19 @@ export function DocumentTemplatesSection() {
   const [metadata, setMetadata] = useState<DocumentTemplateMetadata[]>([]);
   const [metadataState, setMetadataState] = useState<MetadataState>('loading');
   const [pskFormOpen, setPskFormOpen] = useState(false);
+  const [entities, setEntities] = useState<LegalEntity[]>(() => legalEntitiesApi.list());
 
   useEffect(() => {
     http.get<DocumentTemplateMetadata[]>('/document-template')
       .then(setMetadata)
       .then(() => setMetadataState('ready'))
       .catch(() => setMetadataState('error'));
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = subscribeLegalEntities(() => setEntities(legalEntitiesApi.list()));
+    void legalEntitiesApi.load().catch(() => undefined);
+    return unsubscribe;
   }, []);
 
   const groupedMetadata = groupDocumentTemplateMetadata(metadata);
@@ -106,6 +124,7 @@ export function DocumentTemplatesSection() {
         count={groupedMetadata.cp.length + 2}
         metadata={groupedMetadata.cp}
         metadataState={metadataState}
+        entities={entities}
       >
         <div className="rounded-xl border border-border bg-card p-4 space-y-3">
           <div className="flex items-start justify-between">
@@ -152,6 +171,7 @@ export function DocumentTemplatesSection() {
         count={groupedMetadata.contract.length + 1}
         metadata={groupedMetadata.contract}
         metadataState={metadataState}
+        entities={entities}
       >
         <div className="rounded-xl border border-border bg-card p-4 space-y-3">
           <div className="flex items-start justify-between">
@@ -180,6 +200,7 @@ export function DocumentTemplatesSection() {
         count={groupedMetadata.other.length + 1}
         metadata={groupedMetadata.other}
         metadataState={metadataState}
+        entities={entities}
       >
         <div className="rounded-xl border border-border bg-card p-4 space-y-3">
           <div className="flex items-start justify-between">
