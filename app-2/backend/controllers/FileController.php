@@ -3,7 +3,6 @@
 namespace backend\controllers;
 
 use backend\models\File;
-use backend\models\Project;
 use backend\models\Task;
 use backend\services\ProjectStorageService;
 use Yii;
@@ -121,51 +120,6 @@ class FileController extends BaseApiController
 
         Yii::$app->response->statusCode = 201;
         return $model;
-    }
-
-    /**
-     * One-time, idempotent migration for legacy КП files that are still present
-     * in the development upload directory. The action is deliberately limited
-     * to director/admin and to CP records; it is removed after migration.
-     */
-    public function actionMigrateStorage(): array
-    {
-        $role = Yii::$app->params['currentUserRole'] ?? null;
-        if (!in_array($role, ['director', 'admin'], true)) {
-            throw new \yii\web\ForbiddenHttpException('Только директор или администратор может перенести файлы КП');
-        }
-        if (!ProjectStorageService::isConfigured()) {
-            throw new \yii\web\ServerErrorHttpException('Project storage is not configured');
-        }
-
-        $files = File::find()
-            ->where(['or', ['category' => 'cp'], ['like', 'original_name', 'КП_']])
-            ->andWhere(['not like', 'path', 'storage://%', false])
-            ->orderBy(['id' => SORT_ASC])
-            ->all();
-        $result = ['considered' => count($files), 'migrated' => 0, 'missing' => [], 'failed' => []];
-
-        foreach ($files as $file) {
-            $source = ProjectStorageService::resolveLegacyLocalPath($file->path);
-            if (!$source) {
-                $result['missing'][] = ['id' => (int) $file->id, 'name' => $file->original_name];
-                continue;
-            }
-
-            try {
-                $objectId = ProjectStorageService::uploadFile($source, $file->original_name, $file->mime_type);
-                if ($file->updateAttributes(['path' => ProjectStorageService::pathForObject($objectId)]) !== 1) {
-                    ProjectStorageService::deleteObject($objectId);
-                    $result['failed'][] = ['id' => (int) $file->id, 'name' => $file->original_name];
-                    continue;
-                }
-                $result['migrated']++;
-            } catch (\Throwable $error) {
-                $result['failed'][] = ['id' => (int) $file->id, 'name' => $file->original_name];
-            }
-        }
-
-        return $result;
     }
 
     public function actionDelete(int $id): array

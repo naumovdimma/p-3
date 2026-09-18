@@ -52,7 +52,9 @@ final class ProjectStorageService
         }
 
         $boundary = '----look-storage-' . bin2hex(random_bytes(16));
-        $safeName = str_replace(["\r", "\n", '"', '\\'], '_', basename($originalName));
+        // Keep multipart headers ASCII-only; the original UTF-8 name remains
+        // in the database and is used by the application download attribute.
+        $safeName = preg_replace('/[^A-Za-z0-9._-]+/', '_', basename($originalName)) ?: 'upload.bin';
         $contentType = $mimeType && preg_match('/^[A-Za-z0-9!#$%&*+.^_`|~-]+\/[A-Za-z0-9!#$%&*+.^_`|~-]+$/', $mimeType)
             ? $mimeType
             : 'application/octet-stream';
@@ -115,27 +117,6 @@ final class ProjectStorageService
             Yii::warning('Project storage download URL is unavailable', __METHOD__);
             return '';
         }
-    }
-
-    /** Resolve a legacy /uploads path safely inside the local upload directory. */
-    public static function resolveLegacyLocalPath(?string $path): ?string
-    {
-        if (!is_string($path) || !str_starts_with($path, '/uploads/')) {
-            return null;
-        }
-
-        $relative = str_replace('\\', '/', rawurldecode(substr($path, strlen('/uploads/'))));
-        if ($relative === '' || str_contains($relative, '..')) {
-            return null;
-        }
-
-        $root = realpath(Yii::getAlias('@app/web/uploads'));
-        $resolved = $root ? realpath($root . '/' . $relative) : false;
-        if (!$root || !$resolved || !str_starts_with($resolved, $root . DIRECTORY_SEPARATOR) || !is_file($resolved)) {
-            return null;
-        }
-
-        return $resolved;
     }
 
     /** @return array{0:string,1:array<int,string>} */
