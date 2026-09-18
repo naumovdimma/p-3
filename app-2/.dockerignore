@@ -11,5 +11,4 @@ coverage
 *.log
 backend/runtime
 backend/web/assets
-backend/web/uploads
 console/runtime
