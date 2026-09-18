@@ -90,6 +90,7 @@ return [
                 'POST api/task/sync-auto' => 'task/sync-auto',
                 'GET api/file/project-pnr' => 'file/project-pnr',
                 'POST api/file/<id:\d+>/move' => 'file/move',
+                'POST api/file/migrate-storage' => 'file/migrate-storage',
 
                 // ── Notifications ──
                 'GET    api/notifications'                  => 'notification/index',
