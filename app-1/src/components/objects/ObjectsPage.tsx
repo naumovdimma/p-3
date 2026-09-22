@@ -146,7 +146,15 @@ export function ObjectsPage() {
             </p>
           </div>
         ) : (
-          <table className="w-full">
+          <table className="w-full table-fixed">
+            <colgroup>
+              <col className="w-[220px]" />
+              <col className="w-[190px]" />
+              <col className="w-[150px]" />
+              <col className="w-[130px]" />
+              <col className="w-[120px]" />
+              <col />
+            </colgroup>
             <thead className="sticky top-0 bg-background border-b border-border">
               <tr className="text-left typo-descriptor text-muted-foreground">
                 <th className="px-5 py-2.5 font-medium">Адрес</th>
