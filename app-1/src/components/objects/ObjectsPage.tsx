@@ -148,17 +148,19 @@ export function ObjectsPage() {
         ) : (
           <table className="w-full table-fixed">
             <colgroup>
-              <col className="w-[220px]" />
-              <col className="w-[190px]" />
+              <col className="w-[210px]" />
+              <col className="w-[180px]" />
+              <col className="w-[170px]" />
               <col className="w-[150px]" />
               <col className="w-[130px]" />
-              <col className="w-[120px]" />
+              <col className="w-[110px]" />
               <col />
             </colgroup>
             <thead className="sticky top-0 bg-background border-b border-border">
               <tr className="text-left typo-descriptor text-muted-foreground">
                 <th className="px-5 py-2.5 font-medium">Адрес</th>
                 <th className="px-3 py-2.5 font-medium">Заказчик</th>
+                <th className="px-3 py-2.5 font-medium">Ответственный инженер</th>
                 <th className="px-3 py-2.5 font-medium">Система</th>
                 <th className="px-3 py-2.5 font-medium">Контракт до</th>
                 <th className="px-3 py-2.5 font-medium">ТУ</th>
@@ -183,6 +185,11 @@ export function ObjectsPage() {
                     </td>
                     <td className="px-3 py-3 typo-text text-muted-foreground truncate">
                       {o.client_name || '—'}
+                    </td>
+                    <td className="px-3 py-3 typo-text truncate">
+                      {o.responsible_engineer?.name || (
+                        <span className="text-muted-foreground">Не назначен</span>
+                      )}
                     </td>
                     <td className="px-3 py-3">
                       {systems.length === 0 ? (
