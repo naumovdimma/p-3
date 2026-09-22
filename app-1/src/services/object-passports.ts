@@ -149,7 +149,9 @@ async function fetchAll(): Promise<ObjectPassport[]> {
   if (endpointMissing) return loadLocal();
   if (!(await isBackendAvailable())) return loadLocal();
   try {
-    const resp = await http.get<unknown>('/object-passport');
+    // The backend keeps the engineer id on the passport and exposes the
+    // readable employee object only through the explicit REST expansion.
+    const resp = await http.get<unknown>('/object-passport', { expand: 'responsibleEngineer' });
     return unwrapList<any>(resp).map(mapObject);
   } catch (e) {
     if (isMissingEndpoint(e)) {
@@ -200,7 +202,7 @@ export const objectsApi = {
     if (endpointMissing) return cache.find((o) => o.id === id);
     if (!(await isBackendAvailable())) return cache.find((o) => o.id === id);
     try {
-      const raw = await http.get<any>(`/object-passport/${id}`);
+      const raw = await http.get<any>(`/object-passport/${id}`, { expand: 'responsibleEngineer' });
       const obj = mapObject(raw);
       upsert(obj);
       notify();
