@@ -13,6 +13,7 @@ class ObjectPassport extends ActiveRecord
     public const JSON_FIELDS = ['contacts_on_site', 'network_details', 'equipment_list', 'attachments'];
 
     public const STATUSES = ['lead_inspection', 'under_construction', 'active_service', 'archived'];
+    public const VERIFICATION_STATUSES = ['ai_created', 'verified'];
     public const S112_STATUSES = ['not_started', 'tu_requested', 'pending_approval', 'passed', 'failed'];
 
     public static function tableName(): string
@@ -32,6 +33,11 @@ class ObjectPassport extends ActiveRecord
             ['responsible_engineer_id', 'integer'],
             ['maintenance_periodicity', 'string', 'max' => 100],
             ['next_maintenance_date', 'date', 'format' => 'php:Y-m-d'],
+            ['verification_status', 'in', 'range' => self::VERIFICATION_STATUSES],
+            ['verification_source', 'string', 'max' => 32],
+            ['verified_by_employee_id', 'integer'],
+            ['verified_at', 'safe'],
+            ['verification_note', 'string'],
             [['object_code', 'responsible_engineer_id', 'maintenance_periodicity', 'next_maintenance_date'], 'default', 'value' => null],
             ['status', 'in', 'range' => self::STATUSES],
             ['system_112_status', 'in', 'range' => self::S112_STATUSES],

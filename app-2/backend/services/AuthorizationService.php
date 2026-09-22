@@ -23,6 +23,7 @@ final class AuthorizationService
     public const CHAT = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'designer', 'chief_accountant', 'accountant', 'supply', 'tender_specialist', 'commissioning_engineer', 'service_engineer', 'installation_team'];
     public const MONTHLY = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'chief_accountant', 'accountant', 'admin', 'service_engineer'];
     public const OBJECTS = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'designer', 'supply', 'admin', 'commissioning_engineer', 'service_engineer', 'installation_team'];
+    public const MAINTENANCE = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'service_engineer', 'installation_team', 'commissioning_engineer', 'admin'];
     public const LEADS = ['director', 'deputy_director', 'head_manager', 'agent'];
     public const EMPLOYEE_READ = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin', 'tech_director', 'agent'];
 
@@ -93,6 +94,7 @@ final class AuthorizationService
             'file' => ['read' => self::PROJECT_READ, 'create' => self::TASKS, 'update' => self::FULL, 'delete' => self::FULL],
             'document-folder' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'object-passport' => ['read' => self::OBJECTS, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
+            'maintenance-visit' => ['read' => self::MAINTENANCE, 'create' => self::MAINTENANCE, 'update' => self::MAINTENANCE, 'delete' => self::FULL],
             'monthly-project' => ['read' => self::MONTHLY, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'monthly-service-cycle' => ['read' => self::MONTHLY, 'update' => self::FULL],
             'project-assignee' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],

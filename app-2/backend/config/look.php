@@ -142,6 +142,7 @@ return [
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'monthly-project', 'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'monthly-service-cycle', 'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'object-passport', 'prefix' => 'api', 'pluralize' => false],
+                ['class' => yii\rest\UrlRule::class, 'controller' => 'maintenance-visit', 'prefix' => 'api', 'pluralize' => false],
 
                 // ── Contact search (non-REST) ──
                 'GET api/contact/search' => 'contact/search',

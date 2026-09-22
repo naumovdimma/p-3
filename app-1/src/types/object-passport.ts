@@ -6,6 +6,13 @@ export type ObjectPassportStatus =
   | 'active_service'
   | 'archived';
 
+export type ObjectVerificationStatus = 'ai_created' | 'verified';
+
+export const OBJECT_VERIFICATION_LABELS: Record<ObjectVerificationStatus, string> = {
+  ai_created: 'Создан с помощью ИИ',
+  verified: 'Проверено',
+};
+
 export type System112Status =
   | 'not_started'
   | 'tu_requested'
@@ -101,6 +108,11 @@ export interface ObjectPassport {
   maintenance_periodicity?: string;
   next_maintenance_date?: string | null;
   status: ObjectPassportStatus;
+  verification_status: ObjectVerificationStatus;
+  verification_source?: string;
+  verified_by_employee_id?: string | null;
+  verified_at?: string | null;
+  verification_note?: string;
   contacts_on_site: ObjectSiteContact[];
   access_rules?: string;
 

@@ -19,7 +19,7 @@ import type {
 } from '@/types/object-passport';
 import {
   OBJECT_STATUS_LABELS, SYSTEM_112_LABELS, ATTACHMENT_CATEGORY_LABELS,
-  daysUntil, TU_WARNING_DAYS,
+  OBJECT_VERIFICATION_LABELS, daysUntil, TU_WARNING_DAYS,
 } from '@/types/object-passport';
 import { objectsApi } from '@/services/object-passports';
 import { projectsApi, employeesApi } from '@/services/api';
@@ -39,6 +39,7 @@ import {
 import { COLUMN_LABELS } from '@/types/kanban-guards';
 import { useNavigate } from '@/lib/router-compat';
 import { EntityComments } from '@/components/comments/EntityComments';
+import { MaintenanceVisitsTab } from '@/components/objects/MaintenanceVisitsTab';
 
 interface Props {
   object: ObjectPassport | null;
@@ -280,6 +281,9 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
             <Badge variant="outline" className={cn('shrink-0', statusTone[draft.status])}>
               {OBJECT_STATUS_LABELS[draft.status]}
             </Badge>
+            <Badge variant="outline" className={draft.verification_status === 'verified' ? 'border-emerald-300 text-emerald-700' : 'border-amber-300 text-amber-700'}>
+              {OBJECT_VERIFICATION_LABELS[draft.verification_status]}
+            </Badge>
           </div>
         </div>
 
@@ -290,6 +294,7 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
               <TabsTrigger value="tech">ТУ и 112</TabsTrigger>
               <TabsTrigger value="network">Сеть и связь</TabsTrigger>
               <TabsTrigger value="equipment">Оборудование и медиа</TabsTrigger>
+              <TabsTrigger value="maintenance">ТО</TabsTrigger>
               <TabsTrigger value="linked">Процессы</TabsTrigger>
             </TabsList>
           </div>
@@ -347,6 +352,12 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
                           <SelectItem key={k} value={k}>{v}</SelectItem>
                         ))}
                       </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field label="Проверка данных">
+                    <Select value={draft.verification_status} onValueChange={v => save({ verification_status: v as ObjectPassport['verification_status'], ...(v === 'verified' ? { verified_at: new Date().toISOString() } : { verified_at: null, verified_by_employee_id: null }) })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>{Object.entries(OBJECT_VERIFICATION_LABELS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
                     </Select>
                   </Field>
                   <Field label="ИНН заказчика">
@@ -671,6 +682,10 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
                   </p>
                 )}
               </Section>
+            </TabsContent>
+
+            <TabsContent value="maintenance" className="m-0 space-y-4">
+              <MaintenanceVisitsTab object={draft} monthly={linkedMonthly} engineers={engineers} />
             </TabsContent>
 
             {/* ── Tab 5: Связанные процессы ── */}

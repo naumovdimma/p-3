@@ -3,6 +3,8 @@
 namespace backend\controllers;
 
 use backend\models\ObjectPassport;
+use backend\models\Employee;
+use backend\services\AuthenticationService;
 use Yii;
 use yii\web\NotFoundHttpException;
 
@@ -64,6 +66,22 @@ class ObjectPassportController extends BaseApiController
         $model = $this->findModel((int) $id);
         $body = Yii::$app->request->getBodyParams();
         unset($body['id'], $body['projects'], $body['monthlyProjects'], $body['leads'], $body['files']);
+
+        if (($body['verification_status'] ?? null) === 'verified') {
+            $body['verified_at'] = $body['verified_at'] ?? date('Y-m-d H:i:sP');
+            try {
+                $user = AuthenticationService::currentUser();
+                $employee = Employee::findOne(['user_id' => $user->id]);
+                if ($employee) {
+                    $body['verified_by_employee_id'] = (int) $employee->id;
+                }
+            } catch (\Throwable $ignored) {
+                // Keep the status change available for trusted technical imports.
+            }
+        } elseif (($body['verification_status'] ?? null) === 'ai_created') {
+            $body['verified_at'] = null;
+            $body['verified_by_employee_id'] = null;
+        }
 
         $model->load($body, '');
         if (!$model->save()) {
