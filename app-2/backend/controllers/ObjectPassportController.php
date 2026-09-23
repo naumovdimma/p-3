@@ -41,7 +41,10 @@ class ObjectPassportController extends BaseApiController
         return new \yii\data\ActiveDataProvider([
             'query' => $query,
             'sort' => ['defaultOrder' => ['updated_at' => SORT_DESC]],
-            'pagination' => ['pageSize' => 300],
+            // The objects screen loads the complete passport registry once and
+            // filters it locally. Do not silently truncate the registry at
+            // the previous 300-row limit.
+            'pagination' => false,
         ]);
     }
 

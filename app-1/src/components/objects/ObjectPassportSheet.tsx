@@ -40,6 +40,7 @@ import { COLUMN_LABELS } from '@/types/kanban-guards';
 import { useNavigate } from '@/lib/router-compat';
 import { EntityComments } from '@/components/comments/EntityComments';
 import { MaintenanceVisitsTab } from '@/components/objects/MaintenanceVisitsTab';
+import { useRole } from '@/contexts/RoleContext';
 
 interface Props {
   object: ObjectPassport | null;
@@ -111,6 +112,8 @@ const MONTHLY_PAYMENT_LABELS: Record<string, string> = {
 
 
 export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject }: Props) {
+  const { role } = useRole();
+  const canEditObject = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin'].includes(role ?? '');
   const [draft, setDraft] = useState<ObjectPassport | null>(object);
   const [projects, setProjects] = useState<Project[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -216,6 +219,7 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
   if (!draft) return null;
 
   const save = async (patch: Partial<ObjectPassport>) => {
+    if (!canEditObject) return;
     setDraft(prev => (prev ? { ...prev, ...patch } : prev));
     try {
       await objectsApi.update(draft.id, patch);
@@ -301,7 +305,7 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
 
           <div className="flex-1 overflow-y-auto scrollbar-thin px-5 py-4">
             {/* ── Tab 1: General ── */}
-            <TabsContent value="general" className="m-0 space-y-4">
+            <TabsContent value="general" className={cn('m-0 space-y-4', !canEditObject && 'pointer-events-none opacity-90')}>
               <Section title="Объект">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Field label="ID объекта">
@@ -431,7 +435,7 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
             </TabsContent>
 
             {/* ── Tab 2: ТУ и Система-112 ── */}
-            <TabsContent value="tech" className="m-0 space-y-4">
+            <TabsContent value="tech" className={cn('m-0 space-y-4', !canEditObject && 'pointer-events-none opacity-90')}>
               <Section title="Технические условия (ТУ)">
                 <Field label="Номер ТУ">
                   <Input
@@ -498,7 +502,7 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
             </TabsContent>
 
             {/* ── Tab 3: Сеть и связь ── */}
-            <TabsContent value="network" className="m-0 space-y-4">
+            <TabsContent value="network" className={cn('m-0 space-y-4', !canEditObject && 'pointer-events-none opacity-90')}>
               <Section title="Сетевые параметры">
                 <Field label="IP-адреса (через запятую)">
                   <Input
@@ -547,7 +551,7 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
             </TabsContent>
 
             {/* ── Tab 4: Оборудование и медиа ── */}
-            <TabsContent value="equipment" className="m-0 space-y-4">
+            <TabsContent value="equipment" className={cn('m-0 space-y-4', !canEditObject && 'pointer-events-none opacity-90')}>
               <Section title="Установленное оборудование">
                 {draft.equipment_list.length === 0 && (
                   <p className="typo-descriptor">Оборудование не добавлено</p>
