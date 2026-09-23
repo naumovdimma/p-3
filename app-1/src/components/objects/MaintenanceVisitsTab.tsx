@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Check, Clock3, Plus, RotateCcw, Save } from 'lucide-react';
+import { Check, Clock3, RotateCcw, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Employee } from '@/types/project';
 import type { MonthlyProject } from '@/types/monthly-project';
@@ -98,7 +97,18 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
   const [draft, setDraft] = useState<MaintenanceVisit | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [creating, setCreating] = useState(false);
+
+  const emptyVisit = (): MaintenanceVisit => ({
+    id: '',
+    object_id: object.id,
+    monthly_project_id: monthly[0]?.id ?? null,
+    engineer_employee_id: object.responsible_engineer_id ?? null,
+    visit_date: null,
+    status: 'draft',
+    data: {},
+    last_changed_fields: [],
+    files: [],
+  });
 
   useEffect(() => {
     setLoading(true);
@@ -107,9 +117,9 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
     maintenanceVisitsApi.list(object.id).then(rows => {
       const row = rows[0] ?? null;
       setSaved(row);
-      setDraft(row ? { ...row, data: { ...row.data } } : null);
+      setDraft(row ? { ...row, data: { ...row.data } } : emptyVisit());
     }).catch(() => toast.error('Не удалось загрузить результаты ТО')).finally(() => setLoading(false));
-  }, [object.id]);
+  }, [object.id, monthly, object.responsible_engineer_id]);
 
   const updateDraft = (patch: Partial<MaintenanceVisit>) => {
     setDraft(prev => prev ? { ...prev, ...patch } : prev);
@@ -119,60 +129,67 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
     setDraft(prev => prev ? { ...prev, data: { ...prev.data, [key]: value } } : prev);
   };
 
-  const createRecord = async () => {
-    setCreating(true);
+  const persistDraft = async (): Promise<MaintenanceVisit | undefined> => {
+    if (!draft) return undefined;
+    const lastChangedFields = saved
+      ? changedFieldsBetween(saved, draft)
+      : Object.keys(draft.data).filter(key => draft.data[key] !== '' && draft.data[key] !== undefined && draft.data[key] !== null);
     try {
-      const row = await maintenanceVisitsApi.create({
-        object_id: object.id,
-        monthly_project_id: monthly[0]?.id,
-        engineer_employee_id: object.responsible_engineer_id,
-        visit_date: new Date().toISOString().slice(0, 10),
-        status: 'in_progress',
-        data: {},
-      });
-      setSaved(row);
-      setDraft({ ...row, data: { ...row.data } });
-      toast.success('Карточка ТО создана');
+      const result = saved
+        ? await maintenanceVisitsApi.update(saved.id, {
+            monthly_project_id: draft.monthly_project_id,
+            engineer_employee_id: draft.engineer_employee_id,
+            visit_date: draft.visit_date,
+            status: draft.status === 'draft' ? 'in_progress' : draft.status,
+            data: draft.data,
+            last_changed_fields: lastChangedFields,
+          })
+        : await maintenanceVisitsApi.create({
+            object_id: object.id,
+            monthly_project_id: draft.monthly_project_id,
+            engineer_employee_id: draft.engineer_employee_id,
+            visit_date: draft.visit_date ?? undefined,
+            status: draft.status === 'draft' ? 'in_progress' : draft.status,
+            data: draft.data,
+          });
+      setSaved(result);
+      setDraft({ ...result, data: { ...result.data } });
+      return result;
     } catch {
-      toast.error('Не удалось создать карточку ТО');
-    } finally {
-      setCreating(false);
+      toast.error('Не удалось сохранить результаты ТО');
+      return undefined;
     }
   };
 
   const saveResults = async () => {
     if (!draft) return;
     setSaving(true);
-    const lastChangedFields = saved ? changedFieldsBetween(saved, draft) : draft.last_changed_fields;
-    try {
-      const result = await maintenanceVisitsApi.update(draft.id, {
-        monthly_project_id: draft.monthly_project_id,
-        engineer_employee_id: draft.engineer_employee_id,
-        visit_date: draft.visit_date,
-        status: draft.status === 'draft' ? 'in_progress' : draft.status,
-        data: draft.data,
-        last_changed_fields: lastChangedFields,
-      });
-      setSaved(result);
-      setDraft({ ...result, data: { ...result.data } });
-      toast.success('Результаты ТО сохранены');
-    } catch {
-      toast.error('Не удалось сохранить результаты ТО');
-    } finally {
-      setSaving(false);
-    }
+    const result = await persistDraft();
+    if (result) toast.success('Результаты ТО сохранены');
+    setSaving(false);
+  };
+
+  const ensureSavedBeforeUpload = async (): Promise<MaintenanceVisit | undefined> => {
+    if (saved) return saved;
+    setSaving(true);
+    const result = await persistDraft();
+    setSaving(false);
+    return result;
   };
 
   const discardChanges = () => {
     if (saved) setDraft({ ...saved, data: { ...saved.data } });
+    else setDraft(emptyVisit());
   };
 
   const upload = async (category: string, key: keyof MaintenanceVisitData, files: FileList | null) => {
     if (!draft || !files?.length) return;
+    const visit = await ensureSavedBeforeUpload();
+    if (!visit) return;
     const uploadedNames: string[] = [];
     for (const file of Array.from(files)) {
       try {
-        const uploaded = await maintenanceVisitsApi.uploadFile(draft.id, file, category);
+        const uploaded = await maintenanceVisitsApi.uploadFile(visit.id, file, category);
         uploadedNames.push(uploaded.original_name || file.name);
       } catch {
         toast.error(`Не удалось загрузить ${file.name}`);
@@ -186,15 +203,19 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
   };
 
   if (loading) return <p className="typo-descriptor">Загружаю результаты ТО…</p>;
-  if (!draft) return <Section title="ТО на объекте"><p className="typo-descriptor">Для объекта пока нет карточки ТО. Она создаётся один раз, а дальше дополняется после каждого выезда.</p><Button onClick={createRecord} disabled={creating}><Plus size={15} className="mr-1.5" />{creating ? 'Создаю…' : 'Создать карточку ТО'}</Button></Section>;
+  if (!draft) return null;
 
-  const isDirty = saved ? JSON.stringify(saved) !== JSON.stringify(draft) : false;
+  const isDirty = saved
+    ? JSON.stringify(saved) !== JSON.stringify(draft)
+    : Boolean(draft.visit_date)
+      || draft.engineer_employee_id !== (object.responsible_engineer_id ?? null)
+      || draft.monthly_project_id !== (monthly[0]?.id ?? null)
+      || Object.values(draft.data).some(value => value !== '' && value !== undefined && value !== null);
 
   return <div className="space-y-4">
     <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">{MAINTENANCE_VISIT_STATUS_LABELS[draft.status]}</Badge>
           {saved?.last_saved_at && <span className="text-xs text-muted-foreground flex items-center gap-1"><Clock3 size={13} /> Последнее сохранение: {new Date(saved.last_saved_at).toLocaleString('ru-RU')}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -202,7 +223,7 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
           <Button variant="ghost" onClick={discardChanges} disabled={!isDirty}><RotateCcw size={15} className="mr-1.5" />Отменить</Button>
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">Это общая карточка ТО объекта, а не отдельная запись на каждый месяц. После нового выезда дополните поля и сохраните результат.</p>
+      <p className="text-xs text-muted-foreground">Поля заполняются постепенно после каждого выезда. Данные сохраняются в объекте и дополняются, а не создаются заново по месяцам.</p>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="space-y-1.5"><Label className="typo-descriptor">Дата последнего выезда</Label><Input type="date" value={draft.visit_date ?? ''} onChange={e => updateDraft({ visit_date: e.target.value })} /></div>
         <div className="space-y-1.5"><Label className="typo-descriptor">Монтажник / инженер</Label><Select value={draft.engineer_employee_id ?? 'none'} onValueChange={v => updateDraft({ engineer_employee_id: v === 'none' ? null : v })}><SelectTrigger><SelectValue placeholder="Не назначен" /></SelectTrigger><SelectContent><SelectItem value="none">Не назначен</SelectItem>{engineers.map(e => <SelectItem key={e.id} value={String(e.id)}>{e.name}</SelectItem>)}</SelectContent></Select></div>
@@ -212,7 +233,7 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
     </div>
 
     <Field label="Контакты на объекте" value={valueAsText(draft.data.contacts)} onChange={v => updateData('contacts', v)} changed={draft.last_changed_fields.includes('contacts')} multiline />
-    {GROUPS.map(group => <Section key={group.title} title={group.title}><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{group.fields.map(f => <Field key={String(f.key)} label={f.label} value={valueAsText(draft.data[f.key])} onChange={v => updateData(f.key, v)} changed={draft.last_changed_fields.includes(String(f.key))} multiline={f.multiline} />)}</div>{(group.title === 'ТО АПУ' || group.title === 'ТО РСПИ' || group.title === 'Журналы и закрытие') && <div><Label className="typo-descriptor">Файлы и фото</Label><Input className="mt-1.5" type="file" multiple onChange={e => void upload(group.title, group.title === 'ТО АПУ' ? 'to_apu_photos' : group.title === 'ТО РСПИ' ? 'to_rspi_files' : 'closing_files', e.target.files)} /><div className="text-xs text-muted-foreground mt-1">Файлы загружаются в эту карточку. После загрузки сохраните результаты.</div></div>}</Section>)}
+    {GROUPS.map(group => <Section key={group.title} title={group.title}><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{group.fields.map(f => <Field key={String(f.key)} label={f.label} value={valueAsText(draft.data[f.key])} onChange={v => updateData(f.key, v)} changed={draft.last_changed_fields.includes(String(f.key))} multiline={f.multiline} />)}</div>{(group.title === 'ТО АПУ' || group.title === 'ТО РСПИ' || group.title === 'Журналы и закрытие') && <div><Label className="typo-descriptor">Файлы и фото</Label><Input className="mt-1.5" type="file" multiple onChange={e => void upload(group.title, group.title === 'ТО АПУ' ? 'to_apu_photos' : group.title === 'ТО РСПИ' ? 'to_rspi_files' : 'closing_files', e.target.files)} /><div className="text-xs text-muted-foreground mt-1">Файлы загружаются в результаты ТО.</div></div>}</Section>)}
     <Section title="Комментарии"><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{NOTES.map(n => <Field key={String(n.key)} label={n.label} value={valueAsText(draft.data[n.key])} onChange={v => updateData(n.key, v)} changed={draft.last_changed_fields.includes(String(n.key))} multiline />)}</div></Section>
     <div className="flex items-center gap-2 text-xs text-muted-foreground"><Check size={14} /> Поля, заполненные в последних результатах, подсвечиваются до следующего обновления.</div>
   </div>;
