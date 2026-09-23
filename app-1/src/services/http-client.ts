@@ -73,22 +73,51 @@ export const http = {
   },
 };
 
-/** Check if backend is reachable (cached for session) */
+/**
+ * Check if backend is reachable without poisoning the whole session after a
+ * short startup hiccup. The preview can briefly return a gateway/process error
+ * while the backend container is coming up; caching that first failure made
+ * objects and projects stay empty until a full page reload.
+ */
 let _backendAvailable: boolean | null = null;
+let _backendCheckedAt = 0;
+let _backendCheckPromise: Promise<boolean> | null = null;
+const BACKEND_CHECK_TTL_MS = 15_000;
+const BACKEND_CHECK_DELAYS_MS = [0, 250, 750] as const;
 
 export async function isBackendAvailable(): Promise<boolean> {
-  if (_backendAvailable !== null) return _backendAvailable;
-  try {
-    await http.get('/health');
-    _backendAvailable = true;
-  } catch {
-    _backendAvailable = false;
-    console.warn('[API] Backend unavailable, using mock data');
-  }
-  return _backendAvailable;
+  const fresh = _backendAvailable === true && Date.now() - _backendCheckedAt < BACKEND_CHECK_TTL_MS;
+  if (fresh) return true;
+  if (_backendCheckPromise) return _backendCheckPromise;
+
+  _backendCheckPromise = (async () => {
+    for (const delay of BACKEND_CHECK_DELAYS_MS) {
+      if (delay > 0) await new Promise(resolve => globalThis.setTimeout(resolve, delay));
+      try {
+        await http.get('/health');
+        _backendAvailable = true;
+        _backendCheckedAt = Date.now();
+        return true;
+      } catch {
+        // A preview/backend container may still be starting. Retry a couple
+        // of times before letting the caller use its existing fallback.
+      }
+    }
+
+    _backendAvailable = null;
+    _backendCheckedAt = 0;
+    console.warn('[API] Backend unavailable after retries; data loading will be retried on the next request');
+    return false;
+  })().finally(() => {
+    _backendCheckPromise = null;
+  });
+
+  return _backendCheckPromise;
 }
 
 /** Reset cache (e.g. for retry) */
 export function resetBackendCheck() {
   _backendAvailable = null;
+  _backendCheckedAt = 0;
+  _backendCheckPromise = null;
 }
