@@ -40,14 +40,15 @@ class MaintenanceVisitController extends BaseApiController
     {
         $body = Yii::$app->request->getBodyParams();
         unset($body['id'], $body['object'], $body['monthlyProject'], $body['engineer'], $body['files']);
-        $model = new MaintenanceVisit();
+        $existing = isset($body['object_id']) ? MaintenanceVisit::findOne(['object_id' => (int) $body['object_id']]) : null;
+        $model = $existing ?: new MaintenanceVisit();
         $model->load($body, '');
         $this->stampSave($model);
         if (!$model->save()) {
             Yii::$app->response->statusCode = 422;
             return ['errors' => $model->errors];
         }
-        Yii::$app->response->statusCode = 201;
+        Yii::$app->response->statusCode = $existing ? 200 : 201;
         return $model->toArray();
     }
 

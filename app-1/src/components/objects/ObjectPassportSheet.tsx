@@ -125,7 +125,7 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
   useEffect(() => {
     if (!open) return;
     projectsApi.getAll().then(setProjects).catch(() => {});
-    employeesApi.getAll().then(all => setEngineers(all.filter(e => ['engineer', 'installation_team'].includes(e.role)))).catch(() => {});
+    employeesApi.getAll().then(all => setEngineers(all.filter(e => ['engineer', 'installation_team'].includes(e.role) || ['SuhovM', 'MashkovA'].includes(e.name)))).catch(() => {});
     getLeads().then(setLeads).catch(() => {});
     void monthlyApi.refresh();
     const unsub = subscribeMonthly(() => setMonthly(monthlyApi.list()));
@@ -684,7 +684,7 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
               </Section>
             </TabsContent>
 
-            <TabsContent value="maintenance" className="m-0 space-y-4">
+            <TabsContent value="maintenance" forceMount className="m-0 space-y-4">
               <MaintenanceVisitsTab object={draft} monthly={linkedMonthly} engineers={engineers} />
             </TabsContent>
 
