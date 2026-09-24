@@ -17,7 +17,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import {
-  Search, Filter, UserPlus, MoreHorizontal, ArrowUpDown, Mail, Phone,
+  Search, Filter, UserPlus, MoreHorizontal, ArrowUpDown, Mail, Phone, Loader2,
   MessageCircle, Send, Globe, ExternalLink, Users, Inbox, RefreshCw, CheckCircle, Database, CalendarDays, List,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -52,6 +52,9 @@ type LeadView = 'list' | 'calendar';
 
 export function LeadsPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [leadsLoading, setLeadsLoading] = useState(true);
+  const [leadsLoadError, setLeadsLoadError] = useState(false);
+  const [leadsLoadAttempt, setLeadsLoadAttempt] = useState(0);
   const [managersList, setManagersList] = useState<{ id: string; name: string }[]>([]);
   const [search, setSearch] = useState('');
   const [channelFilter, setChannelFilter] = useState<string>('all');
@@ -66,9 +69,33 @@ export function LeadsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
-    getLeads().then(setLeads);
-    getManagers().then(setManagersList);
-  }, []);
+    let active = true;
+    const load = async () => {
+      setLeadsLoading(true);
+      setLeadsLoadError(false);
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          const data = await getLeads();
+          if (active) {
+            setLeads(data);
+            setLeadsLoading(false);
+          }
+          return;
+        } catch {
+          if (attempt < 3) {
+            await new Promise(resolve => globalThis.setTimeout(resolve, 500 * (attempt + 1)));
+          }
+        }
+      }
+      if (active) {
+        setLeadsLoadError(true);
+        setLeadsLoading(false);
+      }
+    };
+    void load();
+    getManagers().then(data => { if (active) setManagersList(data); }).catch(() => {});
+    return () => { active = false; };
+  }, [leadsLoadAttempt]);
 
   // Открытие лида по deep-link ?lead=ID
   useEffect(() => {
@@ -152,9 +179,9 @@ export function LeadsPage() {
     PIPELINE_STAGES.map(stage => ({
       stage,
       label: STATUS_LABELS[stage],
-      count: leads.filter(l => l.status === stage).length,
+      count: leadsLoading || leadsLoadError ? '—' : leads.filter(l => l.status === stage).length,
     })),
-  [leads]);
+  [leads, leadsLoading, leadsLoadError]);
 
   const handleActivitiesChanged = useCallback(() => {
     setCalendarRefreshKey(value => value + 1);
@@ -165,10 +192,10 @@ export function LeadsPage() {
       {/* Stats strip */}
       <div className="px-3 sm:px-6 pt-3 sm:pt-5 pb-3 grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4 shrink-0">
         {[
-          { label: 'Всего лидов', value: stats.total, filter: 'all', icon: Users, iconColor: 'text-primary', bg: 'bg-primary/10' },
-          { label: 'Новые', value: stats.new, filter: 'new', icon: Inbox, iconColor: 'text-[hsl(var(--status-info))]', bg: 'bg-[hsl(var(--status-info-bg))]' },
-          { label: 'В работе', value: stats.active, filter: 'active', icon: RefreshCw, iconColor: 'text-[hsl(var(--status-warning))]', bg: 'bg-[hsl(var(--status-warning-bg))]' },
-          { label: 'Сконвертированы', value: stats.converted, filter: 'converted', icon: CheckCircle, iconColor: 'text-[hsl(var(--status-success))]', bg: 'bg-[hsl(var(--status-success-bg))]' },
+          { label: 'Всего лидов', value: leadsLoading || leadsLoadError ? '—' : stats.total, filter: 'all', icon: Users, iconColor: 'text-primary', bg: 'bg-primary/10' },
+          { label: 'Новые', value: leadsLoading || leadsLoadError ? '—' : stats.new, filter: 'new', icon: Inbox, iconColor: 'text-[hsl(var(--status-info))]', bg: 'bg-[hsl(var(--status-info-bg))]' },
+          { label: 'В работе', value: leadsLoading || leadsLoadError ? '—' : stats.active, filter: 'active', icon: RefreshCw, iconColor: 'text-[hsl(var(--status-warning))]', bg: 'bg-[hsl(var(--status-warning-bg))]' },
+          { label: 'Сконвертированы', value: leadsLoading || leadsLoadError ? '—' : stats.converted, filter: 'converted', icon: CheckCircle, iconColor: 'text-[hsl(var(--status-success))]', bg: 'bg-[hsl(var(--status-success-bg))]' },
         ].map(s => (
           <Card key={s.label} className={cn('shadow-none transition-colors', statusFilter === s.filter && 'border-primary/50')}>
             <CardContent
@@ -269,7 +296,18 @@ export function LeadsPage() {
         </div>
       </div>
 
-      {view === 'calendar' ? (
+      {leadsLoading ? (
+        <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground" role="status" aria-live="polite">
+          <Loader2 size={16} className="animate-spin" /> Загружаем список лидов…
+        </div>
+      ) : leadsLoadError ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center" role="alert">
+          <p className="text-sm text-destructive">Не удалось загрузить лиды. Записи не удалены — проверьте соединение и повторите загрузку.</p>
+          <Button variant="outline" size="sm" onClick={() => setLeadsLoadAttempt(value => value + 1)}>
+            <RefreshCw size={14} className="mr-1.5" /> Повторить загрузку
+          </Button>
+        </div>
+      ) : view === 'calendar' ? (
         <LeadCalendarView
           leads={filtered}
           refreshKey={calendarRefreshKey}

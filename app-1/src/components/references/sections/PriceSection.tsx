@@ -1,7 +1,7 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Plus } from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
 import { refCategories } from '@/services/references-data';
 import { catalogPriceApi, type CatalogPriceItem } from '@/services/catalog-price';
 import { useEffect, useState } from 'react';
@@ -19,14 +19,27 @@ export function PriceSection({ categoryId, search }: Props) {
   const category = refCategories.find((c) => c.id === categoryId);
   const [items, setItems] = useState<CatalogPriceItem[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [retryKey, setRetryKey] = useState(0);
   useEffect(() => {
     let active = true;
-    setState('loading');
-    catalogPriceApi.list(categoryId).then((data) => {
-      if (active) { setItems(data); setState('ready'); }
-    }).catch(() => { if (active) setState('error'); });
+    const load = async () => {
+      setState('loading');
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          const data = await catalogPriceApi.list(categoryId);
+          if (active) { setItems(data); setState('ready'); }
+          return;
+        } catch {
+          if (attempt < 3) {
+            await new Promise(resolve => globalThis.setTimeout(resolve, 500 * (attempt + 1)));
+          }
+        }
+      }
+      if (active) setState('error');
+    };
+    void load();
     return () => { active = false; };
-  }, [categoryId]);
+  }, [categoryId, retryKey]);
   const filtered = items.filter((item) => !search || item.name.toLowerCase().includes(search.toLowerCase()));
 
   return (
@@ -51,7 +64,14 @@ export function PriceSection({ categoryId, search }: Props) {
         </TableHeader>
         <TableBody>
           {state === 'loading' && <TableRow><TableCell colSpan={5} className="text-center py-8">Загрузка каталога…</TableCell></TableRow>}
-          {state === 'error' && <TableRow><TableCell colSpan={5} className="text-center py-8 text-destructive">Не удалось загрузить опубликованный каталог</TableCell></TableRow>}
+          {state === 'error' && <TableRow><TableCell colSpan={5} className="text-center py-8 text-destructive">
+            <div className="flex flex-col items-center gap-2">
+              <span>Не удалось загрузить опубликованный каталог</span>
+              <Button size="sm" variant="outline" onClick={() => setRetryKey(value => value + 1)}>
+                <RefreshCw size={14} className="mr-1.5" /> Повторить загрузку
+              </Button>
+            </div>
+          </TableCell></TableRow>}
           {state === 'ready' && filtered.map((item, idx) => (
             <TableRow key={item.id} className="cursor-pointer hover:bg-accent/50">
               <TableCell className="text-muted-foreground">{idx + 1}</TableCell>

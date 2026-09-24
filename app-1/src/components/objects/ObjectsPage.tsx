@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
-import { Building2, Plus, Search } from 'lucide-react';
+import { Building2, Loader2, Plus, RefreshCw, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   objectsApi, subscribeObjects, refreshObjects,
@@ -33,6 +33,9 @@ const CONTRACT_WARNING_DAYS = 45;
 
 export function ObjectsPage() {
   const [objects, setObjects] = useState<ObjectPassport[]>(objectsApi.list());
+  const [objectsLoading, setObjectsLoading] = useState(true);
+  const [objectsLoadError, setObjectsLoadError] = useState(false);
+  const [objectsLoadAttempt, setObjectsLoadAttempt] = useState(0);
   const [projects, setProjects] = useState<Project[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [monthly, setMonthly] = useState<MonthlyProject[]>(monthlyApi.list());
@@ -45,7 +48,32 @@ export function ObjectsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
-    void refreshObjects();
+    let active = true;
+    const load = async () => {
+      setObjectsLoading(true);
+      setObjectsLoadError(false);
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        await refreshObjects();
+        if (!active) return;
+        setObjects([...objectsApi.list()]);
+        if (!objectsApi.getLoadError()) {
+          setObjectsLoading(false);
+          return;
+        }
+        if (attempt < 3) {
+          await new Promise(resolve => globalThis.setTimeout(resolve, 500 * (attempt + 1)));
+        }
+      }
+      if (active) {
+        setObjectsLoadError(true);
+        setObjectsLoading(false);
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [objectsLoadAttempt]);
+
+  useEffect(() => {
     projectsApi.getAll().then(setProjects).catch(() => {});
     getLeads().then(setLeads).catch(() => {});
     void monthlyApi.refresh();
@@ -138,7 +166,18 @@ export function ObjectsPage() {
 
       {/* Table */}
       <div className="flex-1 overflow-auto scrollbar-thin">
-        {filtered.length === 0 ? (
+        {objectsLoading && objects.length === 0 ? (
+          <div className="h-full flex items-center justify-center gap-2 text-sm text-muted-foreground" role="status" aria-live="polite">
+            <Loader2 size={16} className="animate-spin" /> Загружаем объекты…
+          </div>
+        ) : objectsLoadError && objects.length === 0 ? (
+          <div className="h-full flex flex-col items-center justify-center gap-3 text-center px-6" role="alert">
+            <p className="text-sm text-destructive">Не удалось загрузить объекты. Записи не удалены — проверьте соединение и повторите загрузку.</p>
+            <Button variant="outline" size="sm" onClick={() => setObjectsLoadAttempt(value => value + 1)}>
+              <RefreshCw size={14} className="mr-1.5" /> Повторить загрузку
+            </Button>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center gap-2 text-center px-6">
             <Building2 size={28} className="text-muted-foreground" />
             <p className="typo-text text-muted-foreground">

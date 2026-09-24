@@ -57,15 +57,11 @@ function backendToLead(raw: any): Lead {
 }
 
 export async function getLeads(): Promise<Lead[]> {
-  if (await isBackendAvailable()) {
-    try {
-      const data = await http.get<any[]>('/lead');
-      return data.map(backendToLead);
-    } catch (e) {
-      console.warn('[getLeads] Backend error, using mock', e);
-    }
-  }
-  return [...mockLeads];
+  // Leads are persisted in the CRM backend. Returning the empty in-memory
+  // fallback after a temporary outage made the page claim that no leads
+  // existed, so let the caller show a loading/error state and retry instead.
+  const data = await http.get<any[]>('/lead');
+  return data.map(backendToLead);
 }
 
 // Map frontend Lead fields to backend DB columns

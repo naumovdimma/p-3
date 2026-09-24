@@ -28,6 +28,7 @@ export function subscribeObjects(l: Listener): () => void {
 let cache: ObjectPassport[] = [];
 let hasLoaded = false;
 let loadingPromise: Promise<ObjectPassport[]> | null = null;
+let lastRefreshError: unknown = null;
 
 export function resolveObjectFileUrl(url?: string): string | undefined {
   return resolveBackendAssetUrl(url);
@@ -147,7 +148,7 @@ function saveLocal() {
 // ─── Loading ────────────────────────────────────────────────────────────
 async function fetchAll(): Promise<ObjectPassport[]> {
   if (endpointMissing) return loadLocal();
-  if (!(await isBackendAvailable())) return loadLocal();
+  if (!(await isBackendAvailable())) throw new Error('Backend unavailable while loading object passports');
   try {
     // The backend keeps the engineer id on the passport and exposes the
     // readable employee object only through the explicit REST expansion.
@@ -166,13 +167,16 @@ export async function refreshObjects(): Promise<ObjectPassport[]> {
   if (loadingPromise) return loadingPromise;
   loadingPromise = fetchAll()
     .then((list) => {
+      lastRefreshError = null;
       cache = list;
       hasLoaded = true;
       notify();
       return cache;
     })
     .catch((e) => {
+      lastRefreshError = e;
       console.warn('[objects] refresh failed', e);
+      notify();
       return cache;
     })
     .finally(() => { loadingPromise = null; });
@@ -192,6 +196,10 @@ export const objectsApi = {
   },
 
   refresh: refreshObjects,
+
+  getLoadError(): unknown {
+    return lastRefreshError;
+  },
 
   /** Работает ли раздел на локальном хранилище (бэкенд ещё не задеплоен). */
   isLocalMode(): boolean {

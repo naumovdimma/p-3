@@ -66,4 +66,16 @@ describe('LeadsPage mobile filters', () => {
     fireEvent.click(screen.getByRole('button', { name: /LD-0102 Компания в работе/ }));
     expect(screen.getByTestId('selected-lead')).toHaveTextContent('Компания в работе');
   });
+
+  it('shows a loading state instead of a false empty list while the request is pending', async () => {
+    let finishLoading: ((leads: Lead[]) => void) | undefined;
+    vi.mocked(getLeads).mockReturnValueOnce(new Promise(resolve => { finishLoading = resolve; }));
+
+    render(<LeadsPage />);
+    expect(screen.getByRole('status')).toHaveTextContent('Загружаем список лидов');
+    expect(screen.queryByText('Лиды не найдены')).not.toBeInTheDocument();
+
+    finishLoading?.([]);
+    expect(await screen.findAllByText('Лиды не найдены')).not.toHaveLength(0);
+  });
 });
