@@ -9,11 +9,12 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/dialog';
 import {
-  Mail, Phone, MessageCircle, Send, Globe, ExternalLink, Save, X, User, Building2, Hash, Loader2, Target, ArrowRight,
+  Mail, Phone, MessageCircle, Send, Globe, ExternalLink, Save, X, User, Users, Database, Building2, Hash, Loader2, Target, ArrowRight,
 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
@@ -31,6 +32,8 @@ import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
 import { toast } from 'sonner';
 import { EntityComments } from '@/components/comments/EntityComments';
+import { formatRussianPhone } from '@/lib/phone-format';
+import { LeadActivityPanel } from '@/components/leads/LeadActivityPanel';
 
 const channelIcons: Record<LeadChannel, React.ReactNode> = {
   email: <Mail size={16} />,
@@ -38,6 +41,9 @@ const channelIcons: Record<LeadChannel, React.ReactNode> = {
   whatsapp: <MessageCircle size={16} />,
   telegram: <Send size={16} />,
   website_form: <Globe size={16} />,
+  old_client: <Users size={16} />,
+  manager_database: <Database size={16} />,
+  cold_call: <Phone size={16} />,
 };
 
 const statusColors = LEAD_STATUS_COLORS;
@@ -84,10 +90,11 @@ interface LeadDetailSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onLeadUpdate: (lead: Lead) => void;
+  onActivitiesChanged?: () => void;
   onOpenProject?: (projectId: string) => void;
 }
 
-export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpenProject }: LeadDetailSheetProps) {
+export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActivitiesChanged, onOpenProject }: LeadDetailSheetProps) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [statusSaving, setStatusSaving] = useState(false);
@@ -120,7 +127,13 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
   });
 
   const startEdit = () => {
-    setForm({ ...currentLead });
+    setForm({
+      ...currentLead,
+      client_phone: formatRussianPhone(currentLead.client_phone || ''),
+      work_directions: currentLead.work_directions?.length
+        ? [...currentLead.work_directions]
+        : currentLead.work_direction ? [currentLead.work_direction] : [],
+    });
     setEditing(true);
   };
 
@@ -332,7 +345,13 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
                   <div>
                     <Label className="text-xs text-muted-foreground mb-1.5 block">Телефон</Label>
                     {editing ? (
-                      <Input value={form?.client_phone ?? ''} onChange={e => updateField('client_phone', e.target.value)} className="h-9" />
+                      <Input
+                        value={form?.client_phone ?? ''}
+                        onChange={e => updateField('client_phone', formatRussianPhone(e.target.value))}
+                        inputMode="tel"
+                        autoComplete="tel"
+                        className="h-9"
+                      />
                     ) : (
                       <p className="text-sm font-medium">{currentLead.client_phone || '—'}</p>
                     )}
@@ -448,27 +467,44 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
                 </Badge>
               </div>
               <div className="p-4 space-y-4">
-                <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-4">
                   <div>
-                    <Label className="text-xs text-muted-foreground mb-1.5 block">Направление работ</Label>
+                    <Label className="text-xs text-muted-foreground mb-1.5 block">Направления работ</Label>
                     {editing ? (
-                      <Select
-                        value={form?.work_direction ?? ''}
-                        onValueChange={v => updateField('work_direction', v as LeadWorkDirection)}
-                      >
-                        <SelectTrigger className="h-9"><SelectValue placeholder="Не выбрано" /></SelectTrigger>
-                        <SelectContent>
-                          {Object.entries(WORK_DIRECTION_LABELS).map(([k, v]) => (
-                            <SelectItem key={k} value={k}>{v}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 rounded-lg border border-border p-3">
+                        {(Object.entries(WORK_DIRECTION_LABELS) as [LeadWorkDirection, string][]).map(([key, label]) => {
+                          const selected = form?.work_directions ?? [];
+                          return (
+                            <label key={key} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
+                              <Checkbox
+                                checked={selected.includes(key)}
+                                onCheckedChange={checked => updateField(
+                                  'work_directions',
+                                  checked === true ? [...selected, key] : selected.filter(item => item !== key),
+                                )}
+                              />
+                              <span>{label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
                     ) : (
-                      <p className="text-sm font-medium">
-                        {currentLead.work_direction ? WORK_DIRECTION_LABELS[currentLead.work_direction] : '—'}
-                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(currentLead.work_directions?.length
+                          ? currentLead.work_directions
+                          : currentLead.work_direction ? [currentLead.work_direction] : []
+                        ).map(direction => (
+                          <Badge key={direction} variant="secondary" className="font-normal">
+                            {WORK_DIRECTION_LABELS[direction]}
+                          </Badge>
+                        ))}
+                        {!currentLead.work_directions?.length && !currentLead.work_direction && (
+                          <span className="text-sm font-medium">—</span>
+                        )}
+                      </div>
                     )}
                   </div>
+                  <div className="grid grid-cols-2 gap-4">
                   <div>
                     <Label className="text-xs text-muted-foreground mb-1.5 block">Бюджет, ₽</Label>
                     {editing ? (
@@ -485,6 +521,7 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
                           : '—'}
                       </p>
                     )}
+                  </div>
                   </div>
                 </div>
 
@@ -563,6 +600,9 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onOpen
                 </div>
               </div>
             </div>
+
+            {/* Lead-scoped contact history and calendar actions */}
+            <LeadActivityPanel leadId={currentLead.id} open={open} onChanged={onActivitiesChanged} />
 
 
             {/* Linked projects card */}

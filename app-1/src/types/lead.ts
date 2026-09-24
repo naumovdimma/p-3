@@ -1,4 +1,12 @@
-export type LeadChannel = 'email' | 'phone' | 'whatsapp' | 'telegram' | 'website_form';
+export type LeadChannel =
+  | 'email'
+  | 'phone'
+  | 'whatsapp'
+  | 'telegram'
+  | 'website_form'
+  | 'old_client'
+  | 'manager_database'
+  | 'cold_call';
 export type LeadStatus =
   | 'new'
   | 'called'
@@ -89,6 +97,8 @@ export interface Lead {
   object_id?: string;
   /** ── Квалификация (процесс 1.1) ── */
   work_direction?: LeadWorkDirection;
+  /** Multi-select work directions; work_direction is retained for older clients. */
+  work_directions?: LeadWorkDirection[];
   budget_amount?: number;
   /** Желаемый срок выполнения работ */
   target_deadline?: string;
@@ -126,6 +136,9 @@ export const CHANNEL_LABELS: Record<LeadChannel, string> = {
   whatsapp: 'WhatsApp',
   telegram: 'Telegram',
   website_form: 'Форма на сайте',
+  old_client: 'Наш старый клиент',
+  manager_database: 'Из клиентской базы менеджера',
+  cold_call: 'Холодный звонок',
 };
 
 export const STATUS_LABELS: Record<LeadStatus, string> = {

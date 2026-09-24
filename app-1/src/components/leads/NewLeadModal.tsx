@@ -12,8 +12,10 @@ import {
 } from '@/components/ui/select';
 import { toast } from 'sonner';
 import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import type { Lead, LeadChannel, LeadWorkDirection } from '@/types/lead';
 import { CHANNEL_LABELS, WORK_DIRECTION_LABELS } from '@/types/lead';
+import { formatRussianPhone } from '@/lib/phone-format';
 
 import { createLead, findLeadDuplicates, type LeadDuplicate } from '@/services/leads-data';
 import { searchContacts, type ContactSuggestion } from '@/services/contacts-data';
@@ -29,7 +31,7 @@ interface NewLeadForm {
   client_comment: string;
   channel: LeadChannel;
   agent: string;
-  work_direction: LeadWorkDirection | '';
+  work_directions: LeadWorkDirection[];
   budget_amount: string;
   target_deadline: string;
   needs_survey: boolean;
@@ -46,7 +48,7 @@ const emptyForm: NewLeadForm = {
   client_comment: '',
   channel: 'phone',
   agent: '',
-  work_direction: '',
+  work_directions: [],
   budget_amount: '',
   target_deadline: '',
   needs_survey: false,
@@ -70,6 +72,15 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
   const update = <K extends keyof NewLeadForm>(key: K, value: NewLeadForm[K]) => {
     setForm(prev => ({ ...prev, [key]: value }));
     if (key === 'client_name') setContactSelected(false);
+  };
+
+  const toggleWorkDirection = (direction: LeadWorkDirection, checked: boolean) => {
+    update(
+      'work_directions',
+      checked
+        ? [...form.work_directions, direction]
+        : form.work_directions.filter(item => item !== direction),
+    );
   };
 
   // Contact name search with debounce
@@ -115,7 +126,7 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
     setForm(prev => ({
       ...prev,
       client_name: contact.name,
-      client_phone: contact.phone || prev.client_phone,
+      client_phone: contact.phone ? formatRussianPhone(contact.phone) : prev.client_phone,
       client_email: contact.email || prev.client_email,
       client_address: contact.address || prev.client_address,
       client_inn: contact.inn || prev.client_inn,
@@ -144,7 +155,7 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
         client_comment: form.client_comment.trim() || undefined,
         channel: form.channel,
         agent: form.agent.trim() || undefined,
-        work_direction: form.work_direction || undefined,
+        work_directions: form.work_directions,
         budget_amount: form.budget_amount ? Number(form.budget_amount) : undefined,
         target_deadline: form.target_deadline || undefined,
         needs_survey: form.needs_survey,
@@ -246,9 +257,11 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
             <div className="space-y-1.5">
               <Label className="typo-text font-medium">Телефон</Label>
               <Input
-                placeholder="+7 999 123 45 67"
+                placeholder="+7 (999) 123-45-67"
+                inputMode="tel"
+                autoComplete="tel"
                 value={form.client_phone}
-                onChange={e => update('client_phone', e.target.value)}
+                onChange={e => update('client_phone', formatRussianPhone(e.target.value))}
               />
             </div>
             <div className="space-y-1.5">
@@ -320,23 +333,21 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
           </div>
 
           {/* Qualification */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label className="typo-text font-medium">Направление работ</Label>
-              <Select
-                value={form.work_direction}
-                onValueChange={v => update('work_direction', v as LeadWorkDirection)}
-              >
-                <SelectTrigger className="h-9">
-                  <SelectValue placeholder="Не выбрано" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(Object.entries(WORK_DIRECTION_LABELS) as [LeadWorkDirection, string][]).map(([k, v]) => (
-                    <SelectItem key={k} value={k}>{v}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <fieldset className="space-y-2">
+              <legend className="typo-text font-medium">Направления работ</legend>
+              <div className="grid grid-cols-1 gap-1.5 rounded-lg border border-border p-3">
+                {(Object.entries(WORK_DIRECTION_LABELS) as [LeadWorkDirection, string][]).map(([key, label]) => (
+                  <label key={key} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={form.work_directions.includes(key)}
+                      onCheckedChange={checked => toggleWorkDirection(key, checked === true)}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <div className="space-y-1.5">
               <Label className="typo-text font-medium">Бюджет, ₽</Label>
               <Input

@@ -9,6 +9,18 @@ const managers: { id: string; name: string }[] = [];
 
 function backendToLead(raw: any): Lead {
   const reqNum = raw.request_number || (raw.id != null ? `LD-${String(raw.id).padStart(4, '0')}` : '');
+  let workDirections: string[] = [];
+  if (Array.isArray(raw.work_directions)) {
+    workDirections = raw.work_directions;
+  } else if (typeof raw.work_directions === 'string') {
+    try {
+      const parsed = JSON.parse(raw.work_directions);
+      if (Array.isArray(parsed)) workDirections = parsed;
+    } catch {
+      workDirections = [];
+    }
+  }
+  if (workDirections.length === 0 && raw.work_direction) workDirections = [raw.work_direction];
   return {
     id: String(raw.id),
     request_number: reqNum,
@@ -30,6 +42,7 @@ function backendToLead(raw: any): Lead {
     project_id: raw.project_id ? String(raw.project_id) : undefined,
     object_id: raw.object_id ? String(raw.object_id) : undefined,
     work_direction: raw.work_direction || undefined,
+    work_directions: workDirections as Lead['work_directions'],
     budget_amount: raw.budget_amount != null && raw.budget_amount !== '' ? Number(raw.budget_amount) : undefined,
     target_deadline: raw.target_deadline || undefined,
     needs_survey: raw.needs_survey != null ? !!Number(raw.needs_survey) : undefined,
@@ -70,7 +83,8 @@ function leadToBackend(lead: Partial<Lead>): Record<string, any> {
   if (lead.agent !== undefined) payload.source = lead.agent;
   if (lead.is_agent !== undefined) payload.is_agent = lead.is_agent;
   if (lead.status !== undefined) payload.status = lead.status;
-  if (lead.work_direction !== undefined) payload.work_direction = lead.work_direction;
+  if (lead.work_directions !== undefined) payload.work_directions = lead.work_directions;
+  else if (lead.work_direction !== undefined) payload.work_directions = lead.work_direction ? [lead.work_direction] : [];
   if (lead.budget_amount !== undefined) payload.budget_amount = lead.budget_amount;
   if (lead.target_deadline !== undefined) payload.target_deadline = lead.target_deadline || null;
   if (lead.needs_survey !== undefined) payload.needs_survey = lead.needs_survey ? 1 : 0;

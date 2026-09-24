@@ -22,7 +22,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
         <AppHeader onOpenMobileNav={() => setMobileOpen(true)} />
-        <main className="flex-1 overflow-hidden">
+        <main className="flex-1 min-h-0 overflow-hidden">
           {children}
         </main>
       </div>

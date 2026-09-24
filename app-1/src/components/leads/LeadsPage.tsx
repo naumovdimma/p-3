@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import {
   Search, Filter, UserPlus, MoreHorizontal, ArrowUpDown, Mail, Phone,
-  MessageCircle, Send, Globe, ExternalLink, Users, Inbox, RefreshCw, CheckCircle,
+  MessageCircle, Send, Globe, ExternalLink, Users, Inbox, RefreshCw, CheckCircle, Database, CalendarDays, List,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getLeads, getManagers } from '@/services/leads-data';
@@ -32,18 +32,23 @@ import type { Project } from '@/types/project';
 import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
 import { toast } from 'sonner';
+import { LeadCalendarView } from './LeadCalendarView';
 
 const channelIcons: Record<LeadChannel, React.ReactNode> = {
   email: <Mail size={14} />,
   phone: <Phone size={14} />,
+  cold_call: <Phone size={14} />,
   whatsapp: <MessageCircle size={14} />,
   telegram: <Send size={14} />,
   website_form: <Globe size={14} />,
+  old_client: <Users size={14} />,
+  manager_database: <Database size={14} />,
 };
 
 const statusColors = LEAD_STATUS_COLORS;
 
 type SortField = 'created_at' | 'client_name' | 'status';
+type LeadView = 'list' | 'calendar';
 
 export function LeadsPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -51,6 +56,8 @@ export function LeadsPage() {
   const [search, setSearch] = useState('');
   const [channelFilter, setChannelFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [view, setView] = useState<LeadView>('list');
+  const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
   const [sortField, setSortField] = useState<SortField>('created_at');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [assignDialogLead, setAssignDialogLead] = useState<Lead | null>(null);
@@ -90,7 +97,8 @@ export function LeadsPage() {
       );
     }
     if (channelFilter !== 'all') result = result.filter(l => l.channel === channelFilter);
-    if (statusFilter !== 'all') result = result.filter(l => l.status === statusFilter);
+    if (statusFilter === 'active') result = result.filter(l => isActiveLeadStage(l.status) && l.status !== 'new');
+    else if (statusFilter !== 'all') result = result.filter(l => l.status === statusFilter);
     result.sort((a, b) => {
       let cmp = 0;
       if (sortField === 'created_at') cmp = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
@@ -134,6 +142,11 @@ export function LeadsPage() {
     converted: leads.filter(l => l.status === 'converted').length,
   }), [leads]);
 
+  const selectListStatus = (status: string) => {
+    setStatusFilter(status);
+    setView('list');
+  };
+
   // Распределение по этапам воронки (для мини-визуализации).
   const funnel = useMemo(() =>
     PIPELINE_STAGES.map(stage => ({
@@ -143,24 +156,44 @@ export function LeadsPage() {
     })),
   [leads]);
 
+  const handleActivitiesChanged = useCallback(() => {
+    setCalendarRefreshKey(value => value + 1);
+  }, []);
+
   return (
-    <div className="h-full flex flex-col overflow-hidden">
+    <div className="h-full min-h-0 flex flex-col overflow-hidden">
       {/* Stats strip */}
-      <div className="px-6 pt-5 pb-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
+      <div className="px-3 sm:px-6 pt-3 sm:pt-5 pb-3 grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4 shrink-0">
         {[
-          { label: 'Всего лидов', value: stats.total, icon: Users, iconColor: 'text-primary', bg: 'bg-primary/10' },
-          { label: 'Новые', value: stats.new, icon: Inbox, iconColor: 'text-[hsl(var(--status-info))]', bg: 'bg-[hsl(var(--status-info-bg))]' },
-          { label: 'В работе', value: stats.active, icon: RefreshCw, iconColor: 'text-[hsl(var(--status-warning))]', bg: 'bg-[hsl(var(--status-warning-bg))]' },
-          { label: 'Сконвертированы', value: stats.converted, icon: CheckCircle, iconColor: 'text-[hsl(var(--status-success))]', bg: 'bg-[hsl(var(--status-success-bg))]' },
+          { label: 'Всего лидов', value: stats.total, filter: 'all', icon: Users, iconColor: 'text-primary', bg: 'bg-primary/10' },
+          { label: 'Новые', value: stats.new, filter: 'new', icon: Inbox, iconColor: 'text-[hsl(var(--status-info))]', bg: 'bg-[hsl(var(--status-info-bg))]' },
+          { label: 'В работе', value: stats.active, filter: 'active', icon: RefreshCw, iconColor: 'text-[hsl(var(--status-warning))]', bg: 'bg-[hsl(var(--status-warning-bg))]' },
+          { label: 'Сконвертированы', value: stats.converted, filter: 'converted', icon: CheckCircle, iconColor: 'text-[hsl(var(--status-success))]', bg: 'bg-[hsl(var(--status-success-bg))]' },
         ].map(s => (
-          <Card key={s.label} className="shadow-none">
-            <CardContent className="flex items-center gap-4 p-5">
-              <div className={cn('w-11 h-11 rounded-xl flex items-center justify-center shrink-0', s.bg)}>
-                <s.icon size={22} className={s.iconColor} />
+          <Card key={s.label} className={cn('shadow-none transition-colors', statusFilter === s.filter && 'border-primary/50')}>
+            <CardContent
+              role="button"
+              tabIndex={0}
+              aria-pressed={statusFilter === s.filter}
+              onClick={() => {
+                if (s.filter === 'all') { setChannelFilter('all'); setSearch(''); }
+                selectListStatus(s.filter);
+              }}
+              onKeyDown={event => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  if (s.filter === 'all') { setChannelFilter('all'); setSearch(''); }
+                  selectListStatus(s.filter);
+                }
+              }}
+              className="flex cursor-pointer items-center gap-2 rounded-xl p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-4 sm:p-5"
+            >
+              <div className={cn('w-9 h-9 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center shrink-0', s.bg)}>
+                <s.icon size={18} className={s.iconColor} />
               </div>
               <div className="min-w-0">
-                <p className="typo-descriptor">{s.label}</p>
-                <p className="typo-h2 mt-0.5 truncate">{s.value}</p>
+                <p className="text-xs sm:text-sm text-muted-foreground leading-tight">{s.label}</p>
+                <p className="text-lg sm:text-xl font-semibold mt-0.5 truncate">{s.value}</p>
               </div>
             </CardContent>
           </Card>
@@ -168,15 +201,20 @@ export function LeadsPage() {
       </div>
 
       {/* Funnel breakdown */}
-      <div className="px-6 pb-3 shrink-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="typo-descriptor text-muted-foreground mr-1">Воронка:</span>
+      <div className="px-3 sm:px-6 pb-3 shrink-0">
+        <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1 touch-pan-x">
+          <span className="typo-descriptor text-muted-foreground mr-1 shrink-0">Воронка:</span>
           {funnel.map((f, i) => (
-            <div key={f.stage} className="flex items-center gap-2">
-              <span className={cn('inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs', LEAD_STATUS_COLORS[f.stage])}>
+            <div key={f.stage} className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={statusFilter === f.stage}
+                onClick={() => selectListStatus(f.stage)}
+                className={cn('inline-flex min-h-10 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', LEAD_STATUS_COLORS[f.stage], statusFilter === f.stage && 'ring-2 ring-primary/40')}
+              >
                 {f.label}
                 <span className="font-semibold">{f.count}</span>
-              </span>
+              </button>
               {i < funnel.length - 1 && <span className="text-muted-foreground/50 text-xs">→</span>}
             </div>
           ))}
@@ -184,9 +222,17 @@ export function LeadsPage() {
       </div>
 
       {/* Toolbar */}
-      <div className="px-6 pb-3 flex items-center gap-3 shrink-0 flex-wrap">
+      <div className="px-3 sm:px-6 pb-3 flex items-center gap-2 sm:gap-3 shrink-0 flex-wrap">
         <NewLeadModal onCreated={(lead) => setLeads(prev => [lead, ...prev])} />
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
+        <div className="inline-flex shrink-0 rounded-lg bg-muted p-1 gap-1" role="group" aria-label="Вид базы лидов">
+          <Button type="button" size="sm" variant={view === 'list' ? 'secondary' : 'ghost'} className="h-8 gap-1 px-2" aria-pressed={view === 'list'} onClick={() => setView('list')}>
+            <List size={14} /> <span className="hidden sm:inline">Список</span>
+          </Button>
+          <Button type="button" size="sm" variant={view === 'calendar' ? 'secondary' : 'ghost'} className="h-8 gap-1 px-2" aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}>
+            <CalendarDays size={14} /> <span className="hidden sm:inline">Календарь</span>
+          </Button>
+        </div>
+        <div className="relative order-last w-full min-w-0 sm:order-none sm:w-auto sm:min-w-[200px] sm:flex-1 sm:max-w-sm">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
             placeholder="Поиск по имени, номеру, телефону..."
@@ -195,10 +241,10 @@ export function LeadsPage() {
             className="pl-9 h-9"
           />
         </div>
-        <div className="flex items-center gap-2">
-          <Filter size={14} className="text-muted-foreground" />
+        <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+          <Filter size={14} className="hidden shrink-0 text-muted-foreground sm:block" />
           <Select value={channelFilter} onValueChange={setChannelFilter}>
-            <SelectTrigger className="h-9 w-[150px]">
+            <SelectTrigger className="h-9 min-w-0 flex-1 sm:w-[150px] sm:flex-none">
               <SelectValue placeholder="Канал" />
             </SelectTrigger>
             <SelectContent>
@@ -209,11 +255,12 @@ export function LeadsPage() {
             </SelectContent>
           </Select>
           <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="h-9 w-[160px]">
+            <SelectTrigger className="h-9 min-w-0 flex-1 sm:w-[160px] sm:flex-none">
               <SelectValue placeholder="Статус" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Все статусы</SelectItem>
+              <SelectItem value="active">В работе</SelectItem>
               {Object.entries(STATUS_LABELS).map(([k, v]) => (
                 <SelectItem key={k} value={k}>{v}</SelectItem>
               ))}
@@ -222,8 +269,48 @@ export function LeadsPage() {
         </div>
       </div>
 
-      {/* Table */}
-      <div className="flex-1 overflow-auto px-6 pb-6">
+      {view === 'calendar' ? (
+        <LeadCalendarView
+          leads={filtered}
+          refreshKey={calendarRefreshKey}
+          onOpenLead={setSelectedLead}
+        />
+      ) : (
+      /* Lead list */
+      <div className="flex-1 min-h-0 overflow-auto px-3 sm:px-6 pb-6">
+        <div className="md:hidden space-y-2">
+          {filtered.length === 0 && <Card className="p-8 text-center text-sm text-muted-foreground">Лиды не найдены</Card>}
+          {filtered.map(lead => (
+            <Card key={lead.id} className="p-3 shadow-none">
+              <div className="flex items-start justify-between gap-2">
+                <button type="button" className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded" onClick={() => setSelectedLead(lead)}>
+                  <span className="block font-mono text-xs text-muted-foreground">{lead.request_number}</span>
+                  <span className="mt-0.5 block truncate text-sm font-semibold">{lead.client_name}</span>
+                  {lead.client_phone && <span className="mt-0.5 block text-xs text-muted-foreground">{lead.client_phone}</span>}
+                </button>
+                <Badge variant="outline" className={`shrink-0 text-[11px] ${statusColors[lead.status]}`}>
+                  {STATUS_LABELS[lead.status]}
+                </Badge>
+              </div>
+              {lead.client_comment && <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">{lead.client_comment}</p>}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  {channelIcons[lead.channel]} {CHANNEL_LABELS[lead.channel]}
+                </span>
+                {lead.assigned_manager_name ? (
+                  <span className="text-xs text-muted-foreground">{lead.assigned_manager_name}</span>
+                ) : (
+                  <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-xs text-primary" onClick={() => setAssignDialogLead(lead)}>
+                    <UserPlus size={13} /> Назначить менеджера
+                  </Button>
+                )}
+              </div>
+            </Card>
+          ))}
+        </div>
+
+        {/* Desktop table */}
+        <div className="hidden md:block min-h-full">
         <div className="border border-border rounded-xl overflow-hidden bg-card">
           <Table>
             <TableHeader>
@@ -340,6 +427,8 @@ export function LeadsPage() {
           </Table>
         </div>
       </div>
+      </div>
+      )}
 
       {/* Assign dialog */}
       <Dialog open={!!assignDialogLead} onOpenChange={() => setAssignDialogLead(null)}>
@@ -389,6 +478,7 @@ export function LeadsPage() {
         open={!!selectedLead}
         onOpenChange={(v) => { if (!v) setSelectedLead(null); }}
         onLeadUpdate={handleLeadUpdate}
+        onActivitiesChanged={handleActivitiesChanged}
         onOpenProject={handleOpenProject}
       />
 

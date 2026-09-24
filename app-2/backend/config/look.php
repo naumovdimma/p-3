@@ -127,6 +127,7 @@ return [
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'checklist-item', 'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'document-template', 'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'lead',      'prefix' => 'api', 'pluralize' => false],
+                ['class' => yii\rest\UrlRule::class, 'controller' => 'lead-activity', 'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'project',   'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'project-stage-data', 'prefix' => 'api', 'pluralize' => false],
                 ['class' => yii\rest\UrlRule::class, 'controller' => 'project-assignee', 'prefix' => 'api', 'pluralize' => false],
