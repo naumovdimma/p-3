@@ -10,7 +10,7 @@ import { LogOut, Send, CheckCircle2, FilePlus2, LayoutDashboard } from 'lucide-r
 import { cn } from '@/lib/utils';
 import type { LeadChannel } from '@/types/lead';
 import { CHANNEL_LABELS } from '@/types/lead';
-import { formatRussianPhone } from '@/lib/phone-format';
+import { RussianPhoneInput } from '@/components/leads/RussianPhoneInput';
 import { createLead } from '@/services/leads-data';
 import { useAuth } from '@/contexts/AuthContext';
 import { KanbanBoard } from '@/components/kanban/KanbanBoard';
@@ -150,12 +150,10 @@ export default function AgentLeadForm() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label className="typo-text font-medium">Телефон</Label>
-                    <Input
+                    <RussianPhoneInput
                       placeholder="+7 (999) 123-45-67"
-                      inputMode="tel"
-                      autoComplete="tel"
                       value={form.client_phone}
-                      onChange={e => update('client_phone', formatRussianPhone(e.target.value))}
+                      onValueChange={value => update('client_phone', value)}
                     />
                   </div>
                   <div className="space-y-1.5">

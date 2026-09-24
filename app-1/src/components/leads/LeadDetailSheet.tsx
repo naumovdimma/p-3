@@ -33,6 +33,7 @@ import { ru } from 'date-fns/locale';
 import { toast } from 'sonner';
 import { EntityComments } from '@/components/comments/EntityComments';
 import { formatRussianPhone } from '@/lib/phone-format';
+import { RussianPhoneInput } from './RussianPhoneInput';
 import { LeadActivityPanel } from '@/components/leads/LeadActivityPanel';
 
 const channelIcons: Record<LeadChannel, React.ReactNode> = {
@@ -345,11 +346,9 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
                   <div>
                     <Label className="text-xs text-muted-foreground mb-1.5 block">Телефон</Label>
                     {editing ? (
-                      <Input
+                      <RussianPhoneInput
                         value={form?.client_phone ?? ''}
-                        onChange={e => updateField('client_phone', formatRussianPhone(e.target.value))}
-                        inputMode="tel"
-                        autoComplete="tel"
+                        onValueChange={value => updateField('client_phone', value)}
                         className="h-9"
                       />
                     ) : (

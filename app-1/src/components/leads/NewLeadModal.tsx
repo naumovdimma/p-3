@@ -16,6 +16,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import type { Lead, LeadChannel, LeadWorkDirection } from '@/types/lead';
 import { CHANNEL_LABELS, WORK_DIRECTION_LABELS } from '@/types/lead';
 import { formatRussianPhone } from '@/lib/phone-format';
+import { RussianPhoneInput } from './RussianPhoneInput';
 
 import { createLead, findLeadDuplicates, type LeadDuplicate } from '@/services/leads-data';
 import { searchContacts, type ContactSuggestion } from '@/services/contacts-data';
@@ -256,12 +257,10 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label className="typo-text font-medium">Телефон</Label>
-              <Input
+              <RussianPhoneInput
                 placeholder="+7 (999) 123-45-67"
-                inputMode="tel"
-                autoComplete="tel"
                 value={form.client_phone}
-                onChange={e => update('client_phone', formatRussianPhone(e.target.value))}
+                onValueChange={value => update('client_phone', value)}
               />
             </div>
             <div className="space-y-1.5">
@@ -333,30 +332,30 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
           </div>
 
           {/* Qualification */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <fieldset className="space-y-2">
-              <legend className="typo-text font-medium">Направления работ</legend>
-              <div className="grid grid-cols-1 gap-1.5 rounded-lg border border-border p-3">
-                {(Object.entries(WORK_DIRECTION_LABELS) as [LeadWorkDirection, string][]).map(([key, label]) => (
-                  <label key={key} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={form.work_directions.includes(key)}
-                      onCheckedChange={checked => toggleWorkDirection(key, checked === true)}
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <div className="space-y-1.5">
-              <Label className="typo-text font-medium">Бюджет, ₽</Label>
-              <Input
-                type="number"
-                placeholder="0"
-                value={form.budget_amount}
-                onChange={e => update('budget_amount', e.target.value)}
-              />
+          <fieldset className="space-y-2">
+            <legend className="typo-text font-medium">Направления работ</legend>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-lg border border-border p-3">
+              {(Object.entries(WORK_DIRECTION_LABELS) as [LeadWorkDirection, string][]).map(([key, label]) => (
+                <label key={key} className="flex min-h-9 cursor-pointer items-start gap-2 py-1 text-sm">
+                  <Checkbox
+                    className="mt-0.5 shrink-0"
+                    checked={form.work_directions.includes(key)}
+                    onCheckedChange={checked => toggleWorkDirection(key, checked === true)}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
             </div>
+          </fieldset>
+
+          <div className="space-y-1.5 sm:w-1/2">
+            <Label className="typo-text font-medium">Бюджет, ₽</Label>
+            <Input
+              type="number"
+              placeholder="0"
+              value={form.budget_amount}
+              onChange={e => update('budget_amount', e.target.value)}
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-3 items-end">
