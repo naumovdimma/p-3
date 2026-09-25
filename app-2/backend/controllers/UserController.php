@@ -59,7 +59,7 @@ class UserController extends BaseApiController
             // Create user
             $user = new User(['scenario' => 'create']);
             $user->username = $body['username'] ?? '';
-            $user->email = $body['email'] ?? null;
+            $user->email = $this->normalizeOptionalEmail($body['email'] ?? null);
             $user->password = $body['password'] ?? '';
             $user->status = 10;
 
@@ -109,9 +109,13 @@ class UserController extends BaseApiController
         }
 
         $body = Yii::$app->request->getBodyParams();
+        $emailProvided = array_key_exists('email', $body);
+        $email = $emailProvided
+            ? $this->normalizeOptionalEmail($body['email'])
+            : $user->email;
 
         if (isset($body['username'])) $user->username = $body['username'];
-        if (isset($body['email'])) $user->email = $body['email'];
+        if ($emailProvided) $user->email = $email;
         if (!empty($body['password'])) $user->password = $body['password'];
 
         if (!$user->save()) {
@@ -123,7 +127,7 @@ class UserController extends BaseApiController
             if (isset($body['name'])) $employee->name = $body['name'];
             if (isset($body['role'])) $employee->primary_role = $body['role'];
             if (isset($body['phone'])) $employee->phone = $body['phone'];
-            if (isset($body['email'])) $employee->email = $body['email'];
+            if ($emailProvided) $employee->email = $email;
             $employee->save();
         }
 
@@ -155,5 +159,15 @@ class UserController extends BaseApiController
 
         Yii::$app->response->statusCode = 204;
         return '';
+    }
+
+    private function normalizeOptionalEmail($email): ?string
+    {
+        if ($email === null) {
+            return null;
+        }
+
+        $email = trim((string) $email);
+        return $email === '' ? null : $email;
     }
 }
