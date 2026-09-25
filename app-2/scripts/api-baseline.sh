@@ -27,4 +27,6 @@ check_status /api/legal-entity 401
 check_status /api/checklist-template 401
 check_status /api/checklist-item 401
 check_status /api/document-template 401
+check_status /api/integrations/v1/maintenance/employees 401
+check_status '/api/integrations/v1/maintenance/objects?q=ab' 401
 echo 'PASS unauthenticated API baseline'

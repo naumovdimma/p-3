@@ -8,7 +8,7 @@ use yii\db\ActiveRecord;
 /** One incremental field visit/questionnaire for an object. */
 class MaintenanceVisit extends ActiveRecord
 {
-    private const JSON_FIELDS = ['data', 'last_changed_fields'];
+    private const JSON_FIELDS = ['data', 'last_changed_fields', 'last_changed_files'];
     public const STATUSES = ['draft', 'in_progress', 'submitted', 'verified', 'rework'];
 
     public static function tableName(): string
@@ -23,7 +23,7 @@ class MaintenanceVisit extends ActiveRecord
             [['object_id', 'monthly_project_id', 'engineer_employee_id', 'last_saved_by_employee_id'], 'integer'],
             ['visit_date', 'date', 'format' => 'php:Y-m-d'],
             ['status', 'in', 'range' => self::STATUSES],
-            [['data', 'last_changed_fields'], 'safe'],
+            [['data', 'last_changed_fields', 'last_changed_files'], 'safe'],
         ];
     }
 

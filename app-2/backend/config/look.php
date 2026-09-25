@@ -69,6 +69,12 @@ return [
                 'DELETE api/chat/messages/<id:\d+>'                   => 'chat-message/delete',
                 'POST   api/chat/attachments'                         => 'chat-attachment/create',
 
+                // ── Server-to-server maintenance questionnaire integration ──
+                'GET api/integrations/v1/maintenance/employees' => 'maintenance-integration/employees',
+                'GET api/integrations/v1/maintenance/objects' => 'maintenance-integration/objects',
+                'GET api/integrations/v1/maintenance/objects/<objectId:\d+>' => 'maintenance-integration/object',
+                'POST api/integrations/v1/maintenance/objects/<objectId:\d+>/updates' => 'maintenance-integration/sync-object',
+
                 // ── Custom actions ──
                 'POST api/project-stage-data/upsert' => 'project-stage-data/upsert',
                 'POST api/project-stage-data/bulk-upsert' => 'project-stage-data/bulk-upsert',

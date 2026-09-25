@@ -1,0 +1,530 @@
+<?php
+
+namespace backend\services;
+
+use backend\models\Employee;
+use backend\models\File;
+use backend\models\MaintenanceVisit;
+use backend\models\ObjectPassport;
+use Yii;
+use yii\db\Query;
+use yii\web\BadRequestHttpException;
+use yii\web\ConflictHttpException;
+use yii\web\NotFoundHttpException;
+use yii\web\HttpException;
+use yii\web\UploadedFile;
+
+/** Server-side data boundary for the external maintenance questionnaire. */
+final class MaintenanceIntegrationService
+{
+    /** These CRM roles may be identified as engineers by the questionnaire. */
+    public const ENGINEER_ROLES = [
+        'engineer',
+        'service_engineer',
+        'commissioning_engineer',
+        'installation_team',
+        'tech_director',
+    ];
+
+    private const MAX_FILES = 20;
+    private const MAX_FILE_BYTES = 52428800; // 50 MiB per file
+    private const MAX_TOTAL_FILE_BYTES = 209715200; // 200 MiB per submission
+
+    /** @return array{items: array<int, array<string, mixed>>} */
+    public static function employees(): array
+    {
+        $rows = Employee::find()
+            ->where(['primary_role' => self::ENGINEER_ROLES])
+            ->orderBy(['name' => SORT_ASC, 'id' => SORT_ASC])
+            ->all();
+
+        $items = [];
+        foreach ($rows as $employee) {
+            $items[] = [
+                'employee_id' => (int) $employee->id,
+                'name' => (string) $employee->name,
+                'phone' => self::normalizePhone($employee->phone),
+                'role' => (string) $employee->primary_role,
+            ];
+        }
+
+        return ['items' => $items];
+    }
+
+    /** @return array<string, mixed> */
+    public static function searchObjects(string $query, int $limit, int $offset, ?int $responsibleEmployeeId): array
+    {
+        $query = trim($query);
+        preg_match_all('/./us', $query, $characters);
+        if (count($characters[0] ?? []) < 2) {
+            throw new BadRequestHttpException('Укажите не менее двух символов для поиска объекта');
+        }
+        if ($limit < 1 || $limit > 100 || $offset < 0) {
+            throw new BadRequestHttpException('Параметры limit/offset вне допустимого диапазона');
+        }
+
+        $objects = ObjectPassport::find()
+            ->with('responsibleEngineer')
+            ->where(['or',
+                ['ilike', 'client_name', $query],
+                ['ilike', 'address', $query],
+                ['ilike', 'object_code', $query],
+            ]);
+
+        if ($responsibleEmployeeId !== null) {
+            $objects->andWhere(['responsible_engineer_id' => $responsibleEmployeeId]);
+        }
+
+        $total = (int) (clone $objects)->count();
+        $rows = $objects
+            ->orderBy(['client_name' => SORT_ASC, 'address' => SORT_ASC, 'id' => SORT_ASC])
+            ->offset($offset)
+            ->limit($limit)
+            ->all();
+
+        $items = self::summaries($rows);
+        $nextOffset = $offset + count($items);
+
+        return [
+            'items' => $items,
+            'total' => $total,
+            'next_offset' => $nextOffset < $total ? $nextOffset : null,
+        ];
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function getObject(int $objectId): ?array
+    {
+        $object = ObjectPassport::find()->with('responsibleEngineer')->where(['id' => $objectId])->one();
+        if (!$object) {
+            return null;
+        }
+        return self::summaries([$object])[0] ?? null;
+    }
+
+    /**
+     * Apply one idempotent partial update to the current maintenance record.
+     * Uploaded bytes are stored through Amazi Storage before their metadata is
+     * committed; failed transactions clean up any successfully uploaded blobs.
+     *
+     * @param array<string, mixed> $payload
+     * @param UploadedFile[] $uploadedFiles
+     * @return array<string, mixed>
+     */
+    public static function syncObject(int $objectId, array $payload, array $uploadedFiles): array
+    {
+        [$normalized, $files, $requestHash] = self::validateSubmission($payload, $uploadedFiles);
+        $requestHash = hash('sha256', $objectId . ':' . $requestHash);
+        $db = Yii::$app->db;
+        $transaction = $db->beginTransaction();
+        $uploadedObjectIds = [];
+
+        try {
+            // Serialize retries with the same idempotency key, including the
+            // first request where no receipt row exists yet.
+            $db->createCommand(
+                'SELECT pg_advisory_xact_lock(731994, hashtext(:submission_id))',
+                [':submission_id' => $normalized['submission_id']]
+            )->queryScalar();
+
+            $receipt = (new Query())
+                ->from('{{%maintenance_integration_receipt}}')
+                ->where(['submission_id' => $normalized['submission_id']])
+                ->one($db);
+            if ($receipt) {
+                if (!hash_equals((string) $receipt['request_hash'], $requestHash)) {
+                    throw new ConflictHttpException('submission_id уже использован для другого содержимого');
+                }
+                $response = json_decode((string) $receipt['response_json'], true);
+                $transaction->commit();
+                return is_array($response) ? $response : ['ok' => true, 'submission_id' => $normalized['submission_id']];
+            }
+
+            $object = ObjectPassport::find()->where(['id' => $objectId])->forUpdate()->one();
+            if (!$object) {
+                throw new NotFoundHttpException('Объект CRM не найден');
+            }
+
+            $employee = Employee::find()
+                ->where(['id' => $normalized['employee_id']])
+                ->andWhere(['primary_role' => self::ENGINEER_ROLES])
+                ->one();
+            if (!$employee) {
+                throw new BadRequestHttpException('employee_id не найден среди инженеров CRM');
+            }
+
+            $visit = MaintenanceVisit::find()->where(['object_id' => $objectId])->forUpdate()->one();
+            if (!$visit) {
+                $visit = new MaintenanceVisit();
+                $visit->object_id = $objectId;
+                $visit->status = 'submitted';
+            } elseif ($visit->source_updated_at !== null) {
+                $previousSourceTime = new \DateTimeImmutable((string) $visit->source_updated_at, new \DateTimeZone('UTC'));
+                if ($normalized['changed_at'] < $previousSourceTime) {
+                    throw new ConflictHttpException('Получено устаревшее обновление; текущие данные ТО не изменены');
+                }
+            }
+
+            $currentValues = is_array($visit->data) ? $visit->data : [];
+            $visit->data = array_replace($currentValues, $normalized['fields']);
+            $visit->last_changed_fields = array_keys($normalized['fields']);
+            $visit->last_changed_files = [];
+            $visit->engineer_employee_id = (int) $employee->id;
+            $visit->last_saved_by_employee_id = (int) $employee->id;
+            $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+            $visit->last_saved_at = $now->format('Y-m-d H:i:s.uP');
+            // The Yii/PostgreSQL migration type is timestamp without time zone;
+            // persist an explicit UTC wall time and restore UTC on reads.
+            $visit->source_updated_at = $normalized['changed_at']->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s.u');
+            $visit->status = $normalized['status'] ?? 'submitted';
+            if (isset($normalized['visit_date'])) {
+                $visit->visit_date = $normalized['visit_date'];
+            }
+
+            if (!$visit->save()) {
+                throw new \RuntimeException('Unable to save the maintenance record');
+            }
+
+            $changedFiles = [];
+            foreach ($files as $fileInfo) {
+                if (!ProjectStorageService::isConfigured()) {
+                    throw new HttpException(503, 'Хранилище файлов CRM не настроено');
+                }
+
+                $objectIdInStorage = ProjectStorageService::uploadFile(
+                    $fileInfo['upload']->tempName,
+                    $fileInfo['original_name'],
+                    $fileInfo['mime_type']
+                );
+                $uploadedObjectIds[] = $objectIdInStorage;
+
+                $file = new File();
+                $file->entity_type = 'maintenance_visit';
+                $file->entity_id = (int) $visit->id;
+                $file->category = $fileInfo['field_id'];
+                $file->original_name = $fileInfo['original_name'];
+                $file->path = ProjectStorageService::pathForObject($objectIdInStorage);
+                $file->mime_type = $fileInfo['mime_type'];
+                $file->size = (int) $fileInfo['upload']->size;
+                $file->uploaded_by_employee_id = (int) $employee->id;
+
+                if (!$file->save()) {
+                    throw new \RuntimeException('Unable to save maintenance file metadata');
+                }
+
+                $changedFiles[] = [
+                    'file_id' => (int) $file->id,
+                    'field_id' => $fileInfo['field_id'],
+                    'original_name' => $fileInfo['original_name'],
+                    'mime_type' => $fileInfo['mime_type'],
+                    'size' => (int) $fileInfo['upload']->size,
+                ];
+            }
+
+            $visit->last_changed_files = $changedFiles;
+            $visit->last_saved_at = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d H:i:s.uP');
+            if (!$visit->save(false, ['last_changed_files', 'last_saved_at', 'updated_at'])) {
+                throw new \RuntimeException('Unable to save maintenance change markers');
+            }
+
+            $response = [
+                'ok' => true,
+                'submission_id' => $normalized['submission_id'],
+                'crm_object_id' => $objectId,
+                'maintenance_id' => (int) $visit->id,
+                'crm_updated_at' => self::formatDateTime($visit->last_saved_at),
+                'source_changed_at' => self::formatDateTime($normalized['changed_at']),
+                'changed_fields' => array_keys($normalized['fields']),
+                'changed_files' => $changedFiles,
+            ];
+
+            $db->createCommand()->insert('{{%maintenance_integration_receipt}}', [
+                'submission_id' => $normalized['submission_id'],
+                'request_hash' => $requestHash,
+                'object_id' => $objectId,
+                'response_json' => json_encode($response, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+            ])->execute();
+
+            $transaction->commit();
+            return $response;
+        } catch (\Throwable $error) {
+            if ($transaction->isActive) {
+                $transaction->rollBack();
+            }
+            foreach ($uploadedObjectIds as $storageObjectId) {
+                try {
+                    ProjectStorageService::deleteObject($storageObjectId);
+                } catch (\Throwable $cleanupError) {
+                    Yii::warning('Failed to clean up an integration upload after rollback', __METHOD__);
+                }
+            }
+            if ($error instanceof \yii\web\HttpException) {
+                throw $error;
+            }
+            Yii::error('Maintenance integration update failed: ' . get_class($error), __METHOD__);
+            throw new \yii\web\ServerErrorHttpException('Не удалось сохранить обновление ТО');
+        }
+    }
+
+    /** @return array{0: array<string, mixed>, 1: array<int, array<string, mixed>>, 2: string} */
+    private static function validateSubmission(array $payload, array $uploadedFiles): array
+    {
+        $allowedKeys = ['submission_id', 'employee_id', 'changed_at', 'fields', 'files', 'visit_date', 'status'];
+        $unknownKeys = array_diff(array_keys($payload), $allowedKeys);
+        if ($unknownKeys) {
+            throw new BadRequestHttpException('В payload присутствуют неизвестные поля');
+        }
+
+        $submissionId = $payload['submission_id'] ?? null;
+        if (!is_string($submissionId) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $submissionId)) {
+            throw new BadRequestHttpException('submission_id обязателен и должен быть стабильным идентификатором отправки');
+        }
+
+        $employeeId = filter_var($payload['employee_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$employeeId || $employeeId < 1) {
+            throw new BadRequestHttpException('Укажите корректный employee_id');
+        }
+
+        $changedAtRaw = $payload['changed_at'] ?? null;
+        if (!is_string($changedAtRaw) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/D', $changedAtRaw)) {
+            throw new BadRequestHttpException('changed_at должен быть датой ISO 8601 с часовым поясом');
+        }
+        try {
+            $changedAt = new \DateTimeImmutable($changedAtRaw);
+        } catch (\Throwable $error) {
+            throw new BadRequestHttpException('changed_at содержит некорректную дату');
+        }
+
+        $fields = $payload['fields'] ?? [];
+        if (!is_array($fields) || ($fields !== [] && array_is_list($fields))) {
+            throw new BadRequestHttpException('fields должен быть объектом с ID полей и значениями');
+        }
+        foreach ($fields as $fieldId => $_value) {
+            if (!is_string($fieldId) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/D', $fieldId)) {
+                throw new BadRequestHttpException('Некорректный ID поля ТО');
+            }
+        }
+
+        $fileMetadata = $payload['files'] ?? [];
+        if (!is_array($fileMetadata) || !array_is_list($fileMetadata) || count($fileMetadata) > self::MAX_FILES) {
+            throw new BadRequestHttpException('files должен быть списком не более чем из 20 файлов');
+        }
+        if (count($fileMetadata) !== count($uploadedFiles)) {
+            throw new BadRequestHttpException('Количество записей в files должно совпадать с количеством файлов files[]');
+        }
+        if (!$fields && !$uploadedFiles) {
+            throw new BadRequestHttpException('Передайте хотя бы одно изменённое поле или файл');
+        }
+
+        $preparedFiles = [];
+        $totalBytes = 0;
+        $fileDigests = [];
+        foreach ($uploadedFiles as $index => $upload) {
+            $metadata = $fileMetadata[$index] ?? null;
+            if (!$metadata || !is_array($metadata)) {
+                throw new BadRequestHttpException('У каждого файла должен быть указан field_id');
+            }
+            $fieldId = $metadata['field_id'] ?? null;
+            if (!is_string($fieldId) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/D', $fieldId)) {
+                throw new BadRequestHttpException('У каждого файла должен быть корректный field_id');
+            }
+            if ($upload->error !== UPLOAD_ERR_OK || !$upload->tempName || !is_file($upload->tempName)) {
+                throw new BadRequestHttpException('Не удалось получить загруженный файл');
+            }
+            if ($upload->size < 1 || $upload->size > self::MAX_FILE_BYTES) {
+                throw new BadRequestHttpException('Размер одного файла не должен превышать 50 МиБ');
+            }
+            $totalBytes += (int) $upload->size;
+            if ($totalBytes > self::MAX_TOTAL_FILE_BYTES) {
+                throw new BadRequestHttpException('Общий размер файлов не должен превышать 200 МиБ');
+            }
+
+            $originalName = self::safeOriginalName((string) $upload->name);
+            $finfo = new \finfo(FILEINFO_MIME_TYPE);
+            $mimeType = $finfo->file($upload->tempName) ?: 'application/octet-stream';
+            $blockedMimeTypes = [
+                'text/html', 'application/xhtml+xml', 'image/svg+xml', 'text/javascript',
+                'application/javascript', 'application/x-httpd-php', 'text/x-php',
+                'application/x-msdownload', 'application/x-executable', 'application/x-sh',
+            ];
+            $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+            $blockedExtensions = ['html', 'htm', 'xhtml', 'svg', 'js', 'mjs', 'php', 'phtml', 'phar', 'exe', 'dll', 'sh', 'bat', 'cmd'];
+            if (in_array(strtolower($mimeType), $blockedMimeTypes, true) || in_array($extension, $blockedExtensions, true)) {
+                throw new BadRequestHttpException('Этот тип файла нельзя прикрепить к ТО');
+            }
+
+            $digest = hash_file('sha256', $upload->tempName);
+            if (!is_string($digest)) {
+                throw new BadRequestHttpException('Не удалось проверить содержимое файла');
+            }
+            $preparedFiles[] = [
+                'upload' => $upload,
+                'field_id' => $fieldId,
+                'original_name' => $originalName,
+                'mime_type' => $mimeType,
+                'sha256' => $digest,
+            ];
+            $fileDigests[] = ['field_id' => $fieldId, 'name' => $originalName, 'sha256' => $digest];
+        }
+
+        $visitDate = null;
+        if (array_key_exists('visit_date', $payload) && $payload['visit_date'] !== null && $payload['visit_date'] !== '') {
+            $visitDate = is_string($payload['visit_date']) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $payload['visit_date']) : false;
+            $errors = \DateTimeImmutable::getLastErrors();
+            if (!$visitDate || ($errors !== false && ($errors['warning_count'] || $errors['error_count'])) || $visitDate->format('Y-m-d') !== $payload['visit_date']) {
+                throw new BadRequestHttpException('visit_date должен иметь формат YYYY-MM-DD');
+            }
+            $visitDate = $visitDate->format('Y-m-d');
+        }
+
+        $status = $payload['status'] ?? null;
+        if ($status !== null && !in_array($status, ['in_progress', 'submitted'], true)) {
+            throw new BadRequestHttpException('Для интеграции допустимы статусы in_progress или submitted');
+        }
+
+        $normalized = [
+            'submission_id' => $submissionId,
+            'employee_id' => (int) $employeeId,
+            'changed_at' => $changedAt,
+            'fields' => $fields,
+            'visit_date' => $visitDate,
+            'status' => $status,
+        ];
+        $canonicalPayload = self::canonicalize($payload);
+        $requestHash = hash('sha256', json_encode([
+            'payload' => $canonicalPayload,
+            'files' => $fileDigests,
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+
+        return [$normalized, $preparedFiles, $requestHash];
+    }
+
+    /** @param ObjectPassport[] $objects @return array<int, array<string, mixed>> */
+    private static function summaries(array $objects): array
+    {
+        if (!$objects) {
+            return [];
+        }
+
+        $objectIds = array_map(static fn(ObjectPassport $object): int => (int) $object->id, $objects);
+        $visits = MaintenanceVisit::find()
+            ->with('files')
+            ->where(['object_id' => $objectIds])
+            ->indexBy('object_id')
+            ->all();
+
+        $items = [];
+        foreach ($objects as $object) {
+            $responsible = $object->responsibleEngineer;
+            $visit = $visits[(string) $object->id] ?? $visits[(int) $object->id] ?? null;
+            $files = [];
+            if ($visit) {
+                foreach ($visit->files as $file) {
+                    $files[] = self::fileSummary($file);
+                }
+            }
+
+            $items[] = [
+                'crm_object_id' => (int) $object->id,
+                'customer_name' => $object->client_name,
+                'address' => $object->address,
+                'responsible' => $responsible ? [
+                    'employee_id' => (int) $responsible->id,
+                    'name' => (string) $responsible->name,
+                ] : null,
+                'contact' => $object->contacts_on_site ?? [],
+                'maintenance' => [
+                    'maintenance_id' => $visit ? (int) $visit->id : null,
+                    'status' => $visit?->status,
+                    'visit_date' => $visit?->visit_date,
+                    'values' => $visit && is_array($visit->data) ? $visit->data : new \stdClass(),
+                    'changed_fields' => $visit && is_array($visit->last_changed_fields) ? $visit->last_changed_fields : [],
+                    'changed_files' => $visit && is_array($visit->last_changed_files) ? $visit->last_changed_files : [],
+                    'crm_updated_at' => $visit?->last_saved_at,
+                    'source_changed_at' => $visit?->source_updated_at
+                        ? self::formatDateTime(new \DateTimeImmutable((string) $visit->source_updated_at, new \DateTimeZone('UTC')))
+                        : null,
+                    'files' => $files,
+                ],
+            ];
+        }
+        return $items;
+    }
+
+    /** @return array<string, mixed> */
+    private static function fileSummary(File $file): array
+    {
+        return [
+            'file_id' => (int) $file->id,
+            'field_id' => $file->category,
+            'original_name' => $file->original_name,
+            'mime_type' => $file->mime_type,
+            'size' => (int) $file->size,
+            'uploaded_at' => $file->created_at,
+        ];
+    }
+
+    private static function normalizePhone(?string $phone): ?string
+    {
+        if ($phone === null || trim($phone) === '') {
+            return null;
+        }
+        $phone = trim($phone);
+        $digits = preg_replace('/\D+/', '', $phone);
+        if (str_starts_with($phone, '+') && strlen($digits) >= 8 && strlen($digits) <= 15) {
+            return '+' . $digits;
+        }
+        if (strlen($digits) === 10) {
+            return '+7' . $digits;
+        }
+        if (strlen($digits) === 11 && ($digits[0] === '7' || $digits[0] === '8')) {
+            return '+7' . substr($digits, 1);
+        }
+        return $phone;
+    }
+
+    private static function safeOriginalName(string $name): string
+    {
+        $name = basename(str_replace('\\', '/', $name));
+        $name = preg_replace('/[\x00-\x1F\x7F]/u', '', $name) ?? '';
+        $name = trim($name);
+        if ($name === '') {
+            return 'attachment';
+        }
+        if (function_exists('mb_substr')) {
+            return mb_substr($name, 0, 500, 'UTF-8');
+        }
+        if (function_exists('iconv_substr')) {
+            $shortName = iconv_substr($name, 0, 500, 'UTF-8');
+            if (is_string($shortName)) {
+                return $shortName;
+            }
+        }
+        return substr($name, 0, 500);
+    }
+
+    private static function canonicalize($value)
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+        if (!array_is_list($value)) {
+            ksort($value);
+        }
+        foreach ($value as $key => $item) {
+            $value[$key] = self::canonicalize($item);
+        }
+        return $value;
+    }
+
+    private static function formatDateTime($value): ?string
+    {
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format(DATE_ATOM);
+        }
+        if (is_string($value) && $value !== '') {
+            return (new \DateTimeImmutable($value))->format(DATE_ATOM);
+        }
+        return null;
+    }
+}
