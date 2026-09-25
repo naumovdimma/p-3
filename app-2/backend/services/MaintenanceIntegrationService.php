@@ -55,21 +55,28 @@ final class MaintenanceIntegrationService
     public static function searchObjects(string $query, int $limit, int $offset, ?int $responsibleEmployeeId): array
     {
         $query = trim($query);
-        preg_match_all('/./us', $query, $characters);
-        if (count($characters[0] ?? []) < 2) {
-            throw new BadRequestHttpException('Укажите не менее двух символов для поиска объекта');
+        if ($query !== '') {
+            preg_match_all('/./us', $query, $characters);
+            if (count($characters[0] ?? []) < 2) {
+                throw new BadRequestHttpException('Укажите не менее двух символов для поиска объекта');
+            }
+        } elseif ($responsibleEmployeeId === null) {
+            throw new BadRequestHttpException(
+                'Укажите q для поиска или responsible_employee_id для списка объектов сотрудника'
+            );
         }
         if ($limit < 1 || $limit > 100 || $offset < 0) {
             throw new BadRequestHttpException('Параметры limit/offset вне допустимого диапазона');
         }
 
-        $objects = ObjectPassport::find()
-            ->with('responsibleEngineer')
-            ->where(['or',
+        $objects = ObjectPassport::find()->with('responsibleEngineer');
+        if ($query !== '') {
+            $objects->andWhere(['or',
                 ['ilike', 'client_name', $query],
                 ['ilike', 'address', $query],
                 ['ilike', 'object_code', $query],
             ]);
+        }
 
         if ($responsibleEmployeeId !== null) {
             $objects->andWhere(['responsible_engineer_id' => $responsibleEmployeeId]);

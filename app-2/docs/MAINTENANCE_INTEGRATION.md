@@ -60,14 +60,20 @@ GET /api/integrations/v1/maintenance/employees
 
 ```http
 GET /api/integrations/v1/maintenance/objects?q=часть%20заказчика%20или%20адрес&limit=30&offset=0
+GET /api/integrations/v1/maintenance/objects?responsible_employee_id=42&limit=30&offset=0
 GET /api/integrations/v1/maintenance/objects?q=улица&responsible_employee_id=42
 GET /api/integrations/v1/maintenance/objects/123
 ```
 
-Для поиска нужно не менее двух символов. `responsible_employee_id` — только
-необязательный фильтр, не проверка доступа. Результат содержит заказчика и
-адрес для выбора, постоянный `crm_object_id`, ответственного, контакты и
-текущее состояние ТО:
+`q` можно не передавать, если указан `responsible_employee_id`; в этом случае
+возвращаются назначенные этому сотруднику объекты. Если `q` передан, он должен
+содержать не менее двух символов и фильтрует по заказчику, адресу или коду
+объекта. При одновременной передаче обоих параметров применяются оба фильтра.
+`responsible_employee_id` — фильтр по назначенному ответственному, а не проверка
+доступа к отправке ТО. Для постраничного получения используются `limit` (по
+умолчанию 30, максимум 100) и `offset` (по умолчанию 0); ответ содержит `total`
+и `next_offset`. Результат содержит заказчика и адрес для выбора, постоянный
+`crm_object_id`, ответственного, контакты и текущее состояние ТО:
 
 ```json
 {

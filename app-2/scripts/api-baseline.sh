@@ -29,4 +29,5 @@ check_status /api/checklist-item 401
 check_status /api/document-template 401
 check_status /api/integrations/v1/maintenance/employees 401
 check_status '/api/integrations/v1/maintenance/objects?q=ab' 401
+check_status '/api/integrations/v1/maintenance/objects?responsible_employee_id=42&limit=30&offset=0' 401
 echo 'PASS unauthenticated API baseline'
