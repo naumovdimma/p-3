@@ -9,9 +9,10 @@ import { toast } from 'sonner';
 import type { Employee } from '@/types/project';
 import type { MonthlyProject } from '@/types/monthly-project';
 import type { ObjectPassport } from '@/types/object-passport';
-import type { MaintenanceVisit, MaintenanceVisitData, MaintenanceVisitStatus } from '@/types/maintenance-visit';
+import type { MaintenanceVisit, MaintenanceVisitData, MaintenanceVisitFile, MaintenanceVisitStatus } from '@/types/maintenance-visit';
 import { MAINTENANCE_VISIT_STATUS_LABELS } from '@/types/maintenance-visit';
 import { maintenanceVisitsApi } from '@/services/maintenance-visits';
+import { MaintenanceVisitSystemsForm, type MaintenanceVisitUploadCategory } from './MaintenanceVisitSystemsForm';
 
 interface Props {
   object: ObjectPassport;
@@ -37,39 +38,6 @@ function Field({ label, value, onChange, changed, multiline = false, placeholder
     : <Input className={className} value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)} />}</div>;
 }
 
-const GROUPS: Array<{ title: string; fields: Array<{ key: keyof MaintenanceVisitData; label: string; multiline?: boolean }> }> = [
-  { title: 'ТО АПУ', fields: [
-    { key: 'to_apu_equipment', label: 'Список оборудования АПУ', multiline: true },
-    { key: 'to_apu_main_channel', label: 'Основной канал' },
-    { key: 'to_apu_backup_channel', label: 'Резервный канал' },
-    { key: 'to_apu_wipe', label: 'Протирка АПУ' },
-    { key: 'to_apu_configs', label: 'Проверка конфигураций' },
-    { key: 'to_apu_signal', label: 'Прохождение сигнала' },
-    { key: 'to_apu_comment', label: 'Комментарий по АПУ', multiline: true },
-  ] },
-  { title: 'ТО РСПИ', fields: [
-    { key: 'to_rspi_equipment', label: 'Список оборудования РСПИ', multiline: true },
-    { key: 'to_rspi_fire', label: 'Пожарка' },
-    { key: 'to_rspi_tandem', label: 'Тандем' },
-    { key: 'to_rspi_ktso', label: 'КТСО' },
-    { key: 'to_rspi_station_number', label: 'Номер станции' },
-    { key: 'to_rspi_regulation', label: 'Постановка в регламент' },
-    { key: 'to_rspi_wipe', label: 'Протирка РСПИ' },
-    { key: 'to_rspi_activation', label: 'Сработка / активация' },
-    { key: 'to_rspi_video', label: 'Видео сработки' },
-    { key: 'to_rspi_battery', label: 'АКБ — сработка' },
-    { key: 'to_rspi_logs', label: 'Проверка логов' },
-    { key: 'to_rspi_log_seconds', label: 'Секунды логов' },
-  ] },
-  { title: 'Журналы и закрытие', fields: [
-    { key: 'journal_copies', label: 'Экземпляры журнала' },
-    { key: 'journal_photo', label: 'Фото журнала' },
-    { key: 'second_journal', label: 'Заполнить 2 журнала' },
-    { key: 'customer_representative', label: 'Представитель заказчика ФИО' },
-    { key: 'closing_documents_accepted_by', label: 'Кто принял закрывающие' },
-  ] },
-];
-
 const NOTES: Array<{ key: keyof MaintenanceVisitData; label: string }> = [
   { key: 'note_for_self', label: 'Для себя' },
   { key: 'note_for_technical_department', label: 'Для технического отдела' },
@@ -92,23 +60,30 @@ function changedFieldsBetween(saved: MaintenanceVisit, draft: MaintenanceVisit):
   return [...fields];
 }
 
-export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
-  const [saved, setSaved] = useState<MaintenanceVisit | null>(null);
-  const [draft, setDraft] = useState<MaintenanceVisit | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-
-  const emptyVisit = (): MaintenanceVisit => ({
+function createEmptyVisit(
+  objectId: ObjectPassport['id'],
+  defaultEngineerId: ObjectPassport['responsible_engineer_id'],
+  monthly: MonthlyProject[],
+): MaintenanceVisit {
+  return {
     id: '',
-    object_id: object.id,
+    object_id: objectId,
     monthly_project_id: monthly[0]?.id ?? null,
-    engineer_employee_id: object.responsible_engineer_id ?? null,
+    engineer_employee_id: defaultEngineerId ?? null,
     visit_date: null,
     status: 'draft',
     data: {},
     last_changed_fields: [],
     files: [],
-  });
+  };
+}
+
+export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
+  const [saved, setSaved] = useState<MaintenanceVisit | null>(null);
+  const [draft, setDraft] = useState<MaintenanceVisit | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [uploadingCategory, setUploadingCategory] = useState<MaintenanceVisitUploadCategory | null>(null);
 
   useEffect(() => {
     setLoading(true);
@@ -117,7 +92,7 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
     maintenanceVisitsApi.list(object.id).then(rows => {
       const row = rows[0] ?? null;
       setSaved(row);
-      setDraft(row ? { ...row, data: { ...row.data } } : emptyVisit());
+      setDraft(row ? { ...row, data: { ...row.data } } : createEmptyVisit(object.id, object.responsible_engineer_id, monthly));
     }).catch(() => toast.error('Не удалось загрузить результаты ТО')).finally(() => setLoading(false));
   }, [object.id, monthly, object.responsible_engineer_id]);
 
@@ -125,7 +100,7 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
     setDraft(prev => prev ? { ...prev, ...patch } : prev);
   };
 
-  const updateData = (key: keyof MaintenanceVisitData, value: string | string[]) => {
+  const updateData = (key: keyof MaintenanceVisitData, value: string | boolean | string[]) => {
     setDraft(prev => prev ? { ...prev, data: { ...prev.data, [key]: value } } : prev);
   };
 
@@ -179,26 +154,40 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
 
   const discardChanges = () => {
     if (saved) setDraft({ ...saved, data: { ...saved.data } });
-    else setDraft(emptyVisit());
+    else setDraft(createEmptyVisit(object.id, object.responsible_engineer_id, monthly));
   };
 
-  const upload = async (category: string, key: keyof MaintenanceVisitData, files: FileList | null) => {
+  const upload = async (category: MaintenanceVisitUploadCategory, key: 'to_apu_photos' | 'to_rspi_files' | 'closing_files', files: File[]) => {
     if (!draft || !files?.length) return;
     const visit = await ensureSavedBeforeUpload();
     if (!visit) return;
-    const uploadedNames: string[] = [];
-    for (const file of Array.from(files)) {
-      try {
-        const uploaded = await maintenanceVisitsApi.uploadFile(visit.id, file, category);
-        uploadedNames.push(uploaded.original_name || file.name);
-      } catch {
-        toast.error(`Не удалось загрузить ${file.name}`);
+    setUploadingCategory(category);
+    const uploadedFiles: MaintenanceVisitFile[] = [];
+    try {
+      for (const file of files) {
+        try {
+          const uploaded = await maintenanceVisitsApi.uploadFile(visit.id, file, category);
+          uploadedFiles.push(uploaded);
+        } catch {
+          toast.error(`Не удалось загрузить ${file.name}`);
+        }
       }
-    }
-    if (uploadedNames.length) {
-      const oldNames = Array.isArray(draft.data[key]) ? draft.data[key] as string[] : [];
-      updateData(key, [...oldNames, ...uploadedNames]);
-      toast.success('Файл добавлен. Нажмите «Сохранить результаты»');
+      if (uploadedFiles.length) {
+        setDraft(prev => prev ? {
+          ...prev,
+          files: [...(prev.files ?? visit.files ?? []), ...uploadedFiles],
+          data: {
+            ...prev.data,
+            [key]: [
+              ...(Array.isArray(prev.data[key]) ? prev.data[key] as string[] : []),
+              ...uploadedFiles.map(file => file.original_name || 'Файл'),
+            ],
+          },
+        } : prev);
+        toast.success(uploadedFiles.length === 1 ? 'Файл загружен' : `Загружено файлов: ${uploadedFiles.length}`);
+      }
+    } finally {
+      setUploadingCategory(null);
     }
   };
 
@@ -223,7 +212,7 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
           <Button variant="ghost" onClick={discardChanges} disabled={!isDirty}><RotateCcw size={15} className="mr-1.5" />Отменить</Button>
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">Поля заполняются постепенно после каждого выезда. Данные сохраняются в объекте и дополняются, а не создаются заново по месяцам.</p>
+      <p className="text-xs text-muted-foreground">Поля заполняются постепенно после каждого выезда. Результаты сохраняются в истории ТО объекта и дополняются, а не создаются заново по месяцам.</p>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="space-y-1.5"><Label className="typo-descriptor">Дата последнего выезда</Label><Input type="date" value={draft.visit_date ?? ''} onChange={e => updateDraft({ visit_date: e.target.value })} /></div>
         <div className="space-y-1.5"><Label className="typo-descriptor">Монтажник / инженер</Label><Select value={draft.engineer_employee_id ?? 'none'} onValueChange={v => updateDraft({ engineer_employee_id: v === 'none' ? null : v })}><SelectTrigger><SelectValue placeholder="Не назначен" /></SelectTrigger><SelectContent><SelectItem value="none">Не назначен</SelectItem>{engineers.map(e => <SelectItem key={e.id} value={String(e.id)}>{e.name}</SelectItem>)}</SelectContent></Select></div>
@@ -233,7 +222,25 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
     </div>
 
     <Field label="Контакты на объекте" value={valueAsText(draft.data.contacts)} onChange={v => updateData('contacts', v)} changed={draft.last_changed_fields.includes('contacts')} multiline />
-    {GROUPS.map(group => <Section key={group.title} title={group.title}><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{group.fields.map(f => <Field key={String(f.key)} label={f.label} value={valueAsText(draft.data[f.key])} onChange={v => updateData(f.key, v)} changed={draft.last_changed_fields.includes(String(f.key))} multiline={f.multiline} />)}</div>{(group.title === 'ТО АПУ' || group.title === 'ТО РСПИ' || group.title === 'Журналы и закрытие') && <div><Label className="typo-descriptor">Файлы и фото</Label><Input className="mt-1.5" type="file" multiple onChange={e => void upload(group.title, group.title === 'ТО АПУ' ? 'to_apu_photos' : group.title === 'ТО РСПИ' ? 'to_rspi_files' : 'closing_files', e.target.files)} /><div className="text-xs text-muted-foreground mt-1">Файлы загружаются в результаты ТО.</div></div>}</Section>)}
+    <MaintenanceVisitSystemsForm
+      data={draft.data}
+      changedFields={draft.last_changed_fields}
+      files={draft.files ?? []}
+      uploadingCategory={uploadingCategory}
+      onUpdate={updateData}
+      onUpload={(category, field, files) => void upload(category, field, files)}
+    />
+    <Section title="Журналы и закрытие">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="Экземпляры журнала" value={valueAsText(draft.data.journal_copies)} onChange={v => updateData('journal_copies', v)} changed={draft.last_changed_fields.includes('journal_copies')} />
+        <Field label="Фото журнала" value={valueAsText(draft.data.journal_photo)} onChange={v => updateData('journal_photo', v.split('\n').filter(Boolean))} changed={draft.last_changed_fields.includes('journal_photo')} multiline />
+        <Field label="Заполнить 2 журнала" value={valueAsText(draft.data.second_journal)} onChange={v => updateData('second_journal', v)} changed={draft.last_changed_fields.includes('second_journal')} />
+        <Field label="Представитель заказчика ФИО" value={valueAsText(draft.data.customer_representative)} onChange={v => updateData('customer_representative', v)} changed={draft.last_changed_fields.includes('customer_representative')} />
+        <Field label="Кто принял закрывающие" value={valueAsText(draft.data.closing_documents_accepted_by)} onChange={v => updateData('closing_documents_accepted_by', v)} changed={draft.last_changed_fields.includes('closing_documents_accepted_by')} />
+      </div>
+      <Label className="typo-descriptor">Файлы закрытия</Label>
+      <Input className="mt-1.5" type="file" multiple onChange={e => void upload('Журналы и закрытие', 'closing_files', Array.from(e.target.files ?? []))} />
+    </Section>
     <Section title="Комментарии"><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{NOTES.map(n => <Field key={String(n.key)} label={n.label} value={valueAsText(draft.data[n.key])} onChange={v => updateData(n.key, v)} changed={draft.last_changed_fields.includes(String(n.key))} multiline />)}</div></Section>
     <div className="flex items-center gap-2 text-xs text-muted-foreground"><Check size={14} /> Поля, заполненные в последних результатах, подсвечиваются до следующего обновления.</div>
   </div>;

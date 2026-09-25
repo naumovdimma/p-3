@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import type { MaintenanceVisitData } from '@/types/maintenance-visit';
+import {
+  APU_EQUIPMENT_OPTIONS,
+  RSPI_EQUIPMENT_OPTIONS,
+  isApuChannelEnabled,
+  isMaintenanceVisitChecked,
+  setRspiPersonalAccountUnavailable,
+} from './maintenance-visit-form';
+
+describe('maintenance visit form data', () => {
+  it('uses the fixed equipment options shown in the maintenance examples', () => {
+    expect(APU_EQUIPMENT_OPTIONS).toEqual(['БУУ-02', 'БУУ-3', 'БАО-60', 'БАО-300', 'Клон']);
+    expect(RSPI_EQUIPMENT_OPTIONS).toEqual(['РСПИ исп.2', 'РСПИ исп.2Т', 'БМС-VT']);
+  });
+
+  it('reads imported checkbox values and explicit unchecked channel state', () => {
+    expect(isMaintenanceVisitChecked(true)).toBe(true);
+    expect(isMaintenanceVisitChecked('Да')).toBe(true);
+    expect(isMaintenanceVisitChecked('Нет')).toBe(false);
+    expect(isApuChannelEnabled(undefined, '192.0.2.5')).toBe(true);
+    expect(isApuChannelEnabled(false, '192.0.2.5')).toBe(false);
+  });
+
+  it('fills both personal-account fields when unavailable and preserves manual values when cleared', () => {
+    const withUnavailableAccount = setRspiPersonalAccountUnavailable({}, true);
+    expect(withUnavailableAccount).toMatchObject({
+      to_rspi_lk_not_working: true,
+      to_rspi_logs: 'Не работает ЛК',
+      to_rspi_log_seconds: 'Не работает ЛК',
+    });
+    expect(setRspiPersonalAccountUnavailable(withUnavailableAccount, false)).toMatchObject({
+      to_rspi_lk_not_working: false,
+      to_rspi_logs: '',
+      to_rspi_log_seconds: '',
+    });
+
+    const manuallyEntered: MaintenanceVisitData = {
+      to_rspi_logs: 'Логи получены',
+      to_rspi_log_seconds: '24',
+    };
+    expect(setRspiPersonalAccountUnavailable(manuallyEntered, false)).toMatchObject(manuallyEntered);
+  });
+});
