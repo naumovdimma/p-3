@@ -41,6 +41,7 @@ function mapVisit(raw: unknown): MaintenanceVisit {
     data: parseJson<MaintenanceVisitData>(record.data, {}),
     last_changed_fields: parseJson<string[]>(record.last_changed_fields, []),
     last_saved_by_employee_id: record.last_saved_by_employee_id == null ? null : String(record.last_saved_by_employee_id),
+    last_saved_by_name: typeof record.last_saved_by_name === 'string' ? record.last_saved_by_name : null,
     last_saved_at: typeof record.last_saved_at === 'string' ? record.last_saved_at : null,
     created_at: typeof record.created_at === 'string' ? record.created_at : undefined,
     updated_at: typeof record.updated_at === 'string' ? record.updated_at : undefined,

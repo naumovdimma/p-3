@@ -3,6 +3,7 @@
 namespace backend\controllers;
 
 use backend\models\File;
+use backend\models\MaintenanceVisit;
 use backend\models\Task;
 use backend\services\ProjectStorageService;
 use Yii;
@@ -118,6 +119,8 @@ class FileController extends BaseApiController
             throw new \yii\web\ServerErrorHttpException('Failed to save file record: ' . implode(', ', $model->getFirstErrors()));
         }
 
+        $this->stampMaintenanceVisitFileChange($model, $uploader);
+
         Yii::$app->response->statusCode = 201;
         return $model;
     }
@@ -141,8 +144,30 @@ class FileController extends BaseApiController
             throw new \yii\web\ServerErrorHttpException('Failed to delete file record');
         }
 
+        $user = AuthenticationService::currentUser();
+        $editor = Employee::findOne(['user_id' => $user->id]);
+        $this->stampMaintenanceVisitFileChange($file, $editor);
+
         Yii::$app->response->statusCode = 204;
         return [];
+    }
+
+    private function stampMaintenanceVisitFileChange(File $file, ?Employee $editor): void
+    {
+        if ($file->entity_type !== 'maintenance_visit') {
+            return;
+        }
+
+        $visit = MaintenanceVisit::findOne((int) $file->entity_id);
+        if (!$visit) {
+            return;
+        }
+
+        $visit->last_saved_at = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d H:i:s.uP');
+        $visit->last_saved_by_employee_id = $editor?->id;
+        if (!$visit->save(false, ['last_saved_at', 'last_saved_by_employee_id', 'updated_at'])) {
+            Yii::warning('Could not update the maintenance visit editor after a file change', __METHOD__);
+        }
     }
 
     public function actionProjectPnr(int $project_id): array

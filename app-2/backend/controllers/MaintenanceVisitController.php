@@ -22,7 +22,7 @@ class MaintenanceVisitController extends BaseApiController
 
     public function prepareDataProvider(): \yii\data\ActiveDataProvider
     {
-        $query = MaintenanceVisit::find()->with(['engineer', 'files']);
+        $query = MaintenanceVisit::find()->with(['engineer', 'files', 'lastSavedByEmployee']);
         foreach (['object_id', 'monthly_project_id', 'status'] as $filter) {
             $value = Yii::$app->request->get($filter);
             if ($value !== null && $value !== '') {
@@ -39,7 +39,7 @@ class MaintenanceVisitController extends BaseApiController
     public function actionCreate(): array
     {
         $body = Yii::$app->request->getBodyParams();
-        unset($body['id'], $body['object'], $body['monthlyProject'], $body['engineer'], $body['files']);
+        unset($body['id'], $body['object'], $body['monthlyProject'], $body['engineer'], $body['files'], $body['last_saved_by_employee_id'], $body['last_saved_by_name'], $body['last_saved_at']);
         $existing = isset($body['object_id']) ? MaintenanceVisit::findOne(['object_id' => (int) $body['object_id']]) : null;
         $model = $existing ?: new MaintenanceVisit();
         $model->load($body, '');
@@ -56,7 +56,7 @@ class MaintenanceVisitController extends BaseApiController
     {
         $model = $this->findModel((int) $id);
         $body = Yii::$app->request->getBodyParams();
-        unset($body['id'], $body['object'], $body['monthlyProject'], $body['engineer'], $body['files']);
+        unset($body['id'], $body['object'], $body['monthlyProject'], $body['engineer'], $body['files'], $body['last_saved_by_employee_id'], $body['last_saved_by_name'], $body['last_saved_at']);
         $model->load($body, '');
         $this->stampSave($model);
         if (!$model->save()) {

@@ -177,6 +177,16 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
         }
       }
       if (uploadedFiles.length) {
+        const latestVisit = (await maintenanceVisitsApi.list(object.id).catch(() => [])).find(row => row.id === visit.id);
+        if (latestVisit) {
+          setSaved(latestVisit);
+          setDraft(prev => prev ? {
+            ...prev,
+            last_saved_at: latestVisit.last_saved_at,
+            last_saved_by_employee_id: latestVisit.last_saved_by_employee_id,
+            last_saved_by_name: latestVisit.last_saved_by_name,
+          } : prev);
+        }
         setDraft(prev => {
           if (!prev) return prev;
           const next = {
@@ -216,7 +226,7 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
     <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          {saved?.last_saved_at && <span className="text-xs text-muted-foreground flex items-center gap-1"><Clock3 size={13} /> Последнее сохранение: {new Date(saved.last_saved_at).toLocaleString('ru-RU')}</span>}
+          {saved?.last_saved_at && <span className="text-xs text-muted-foreground flex items-center gap-1"><Clock3 size={13} /> Последнее сохранение: {new Date(saved.last_saved_at).toLocaleString('ru-RU')} · Внёс: {saved.last_saved_by_name || 'автор не указан'}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={saveResults} disabled={saving || !isDirty}><Save size={15} className="mr-1.5" />{saving ? 'Сохраняю…' : 'Сохранить результаты'}</Button>

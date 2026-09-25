@@ -64,6 +64,7 @@ export interface MaintenanceVisit {
   data: MaintenanceVisitData;
   last_changed_fields: string[];
   last_saved_by_employee_id?: string | null;
+  last_saved_by_name?: string | null;
   last_saved_at?: string | null;
   created_at?: string;
   updated_at?: string;

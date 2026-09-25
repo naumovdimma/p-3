@@ -76,6 +76,11 @@ class MaintenanceVisit extends ActiveRecord
         return $this->hasOne(Employee::class, ['id' => 'engineer_employee_id']);
     }
 
+    public function getLastSavedByEmployee(): ActiveQuery
+    {
+        return $this->hasOne(Employee::class, ['id' => 'last_saved_by_employee_id']);
+    }
+
     public function getFiles(): ActiveQuery
     {
         return $this->hasMany(File::class, ['entity_id' => 'id'])
@@ -86,6 +91,7 @@ class MaintenanceVisit extends ActiveRecord
     {
         $fields = parent::fields();
         $fields['files'] = fn(self $model) => $model->files;
+        $fields['last_saved_by_name'] = static fn(self $model): ?string => $model->lastSavedByEmployee?->name;
         return $fields;
     }
 }
