@@ -9,8 +9,7 @@ import { toast } from 'sonner';
 import type { Employee } from '@/types/project';
 import type { MonthlyProject } from '@/types/monthly-project';
 import type { ObjectPassport } from '@/types/object-passport';
-import type { MaintenanceVisit, MaintenanceVisitData, MaintenanceVisitFile, MaintenanceVisitStatus } from '@/types/maintenance-visit';
-import { MAINTENANCE_VISIT_STATUS_LABELS } from '@/types/maintenance-visit';
+import type { MaintenanceVisit, MaintenanceVisitData, MaintenanceVisitFile } from '@/types/maintenance-visit';
 import { maintenanceVisitsApi } from '@/services/maintenance-visits';
 import {
   MaintenanceVisitFileUpload,
@@ -225,15 +224,12 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
         </div>
       </div>
       <p className="text-xs text-muted-foreground">Поля заполняются постепенно после каждого выезда. Результаты сохраняются в истории ТО объекта и дополняются, а не создаются заново по месяцам.</p>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1.5"><Label className="typo-descriptor">Дата последнего выезда</Label><Input type="date" value={draft.visit_date ?? ''} onChange={e => updateDraft({ visit_date: e.target.value })} /></div>
         <div className="space-y-1.5"><Label className="typo-descriptor">Монтажник / инженер</Label><Select value={draft.engineer_employee_id ?? 'none'} onValueChange={v => updateDraft({ engineer_employee_id: v === 'none' ? null : v })}><SelectTrigger><SelectValue placeholder="Не назначен" /></SelectTrigger><SelectContent><SelectItem value="none">Не назначен</SelectItem>{engineers.map(e => <SelectItem key={e.id} value={String(e.id)}>{e.name}</SelectItem>)}</SelectContent></Select></div>
-        <div className="space-y-1.5"><Label className="typo-descriptor">Связанная ежемесячная услуга</Label><Select value={draft.monthly_project_id ?? 'none'} onValueChange={v => updateDraft({ monthly_project_id: v === 'none' ? null : v })}><SelectTrigger><SelectValue placeholder="Не выбрана" /></SelectTrigger><SelectContent><SelectItem value="none">Не выбрана</SelectItem>{monthly.map(m => <SelectItem key={m.id} value={m.id}>{m.request_number} · {m.title}</SelectItem>)}</SelectContent></Select></div>
       </div>
-      <div className="flex items-center gap-2"><Label className="typo-descriptor">Статус</Label><Select value={draft.status} onValueChange={v => updateDraft({ status: v as MaintenanceVisitStatus })}><SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(MAINTENANCE_VISIT_STATUS_LABELS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select></div>
     </div>
 
-    <Field label="Контакты на объекте" value={valueAsText(draft.data.contacts)} onChange={v => updateData('contacts', v)} changed={draft.last_changed_fields.includes('contacts')} multiline />
     <MaintenanceVisitSystemsForm
       data={draft.data}
       changedFields={draft.last_changed_fields}
