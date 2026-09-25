@@ -87,7 +87,7 @@ function EquipmentSelect({ label = 'Список оборудования', valu
   );
 }
 
-function ChannelDetails({ title, ip, owner, legacyValue, ipKey, legacyKey, changedFields, onIpChange, onOwnerChange, onLegacyChange }: {
+function ChannelDetails({ title, ip, owner, legacyValue, ipKey, legacyKey, changedFields, stacked = false, onIpChange, onOwnerChange, onLegacyChange }: {
   title: string;
   ip?: string;
   owner?: string;
@@ -95,6 +95,7 @@ function ChannelDetails({ title, ip, owner, legacyValue, ipKey, legacyKey, chang
   ipKey: string;
   legacyKey: string;
   changedFields: string[];
+  stacked?: boolean;
   onIpChange: (value: string) => void;
   onOwnerChange: (value: string) => void;
   onLegacyChange: (value: string) => void;
@@ -104,7 +105,7 @@ function ChannelDetails({ title, ip, owner, legacyValue, ipKey, legacyKey, chang
     : APU_CHANNEL_OWNER_OPTIONS;
   const showLegacyValue = legacyValue && !['да', 'true', '1'].includes(legacyValue.trim().toLocaleLowerCase('ru-RU'));
   return (
-    <div className="grid gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-2">
+    <div className={`grid gap-3 rounded-lg border border-border bg-muted/30 p-3 ${stacked ? 'sm:grid-cols-1' : 'sm:grid-cols-2'}`}>
       {showLegacyValue && !ip && !owner && (
         <div className="space-y-1.5 sm:col-span-2">
           <Label className="typo-descriptor">Ранее сохранённые сведения</Label>
@@ -264,6 +265,7 @@ export function MaintenanceVisitSystemsForm({
                 ipKey="to_apu_backup_channel_ip"
                 legacyKey="to_apu_backup_channel"
                 changedFields={changedFields}
+                stacked
                 onIpChange={value => onUpdate('to_apu_backup_channel_ip', value)}
                 onOwnerChange={value => onUpdate('to_apu_backup_channel_owner', value)}
                 onLegacyChange={value => onUpdate('to_apu_backup_channel', value)}
