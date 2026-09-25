@@ -2,7 +2,7 @@ import type { MaintenanceVisitData } from '@/types/maintenance-visit';
 
 export const APU_EQUIPMENT_OPTIONS = ['БУУ-02', 'БУУ-3', 'БАО-60', 'БАО-300', 'Клон'] as const;
 export const RSPI_EQUIPMENT_OPTIONS = ['РСПИ исп.2', 'РСПИ исп.2Т', 'БМС-VT'] as const;
-export const APU_CHANNEL_OWNER_OPTIONS = ['Дисайдер'] as const;
+export const APU_CHANNEL_OWNER_OPTIONS = ['Дисайдер', 'Телесмарт', 'Другое'] as const;
 
 /** Read checkbox values from both the current UI and older/imported text payloads. */
 export function isMaintenanceVisitChecked(value: unknown): boolean {

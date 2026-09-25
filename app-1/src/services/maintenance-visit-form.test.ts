@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MaintenanceVisitData } from '@/types/maintenance-visit';
 import {
   APU_EQUIPMENT_OPTIONS,
+  APU_CHANNEL_OWNER_OPTIONS,
   RSPI_EQUIPMENT_OPTIONS,
   isApuChannelEnabled,
   isMaintenanceVisitChecked,
@@ -12,6 +13,7 @@ describe('maintenance visit form data', () => {
   it('uses the fixed equipment options shown in the maintenance examples', () => {
     expect(APU_EQUIPMENT_OPTIONS).toEqual(['БУУ-02', 'БУУ-3', 'БАО-60', 'БАО-300', 'Клон']);
     expect(RSPI_EQUIPMENT_OPTIONS).toEqual(['РСПИ исп.2', 'РСПИ исп.2Т', 'БМС-VT']);
+    expect(APU_CHANNEL_OWNER_OPTIONS).toEqual(['Дисайдер', 'Телесмарт', 'Другое']);
   });
 
   it('reads imported checkbox values and explicit unchecked channel state', () => {
