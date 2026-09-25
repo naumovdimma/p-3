@@ -12,7 +12,12 @@ import type { ObjectPassport } from '@/types/object-passport';
 import type { MaintenanceVisit, MaintenanceVisitData, MaintenanceVisitFile, MaintenanceVisitStatus } from '@/types/maintenance-visit';
 import { MAINTENANCE_VISIT_STATUS_LABELS } from '@/types/maintenance-visit';
 import { maintenanceVisitsApi } from '@/services/maintenance-visits';
-import { MaintenanceVisitSystemsForm, type MaintenanceVisitUploadCategory } from './MaintenanceVisitSystemsForm';
+import {
+  MaintenanceVisitFileUpload,
+  MaintenanceVisitSystemsForm,
+  type MaintenanceVisitUploadCategory,
+  type MaintenanceVisitUploadField,
+} from './MaintenanceVisitSystemsForm';
 
 interface Props {
   object: ObjectPassport;
@@ -157,7 +162,7 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
     else setDraft(createEmptyVisit(object.id, object.responsible_engineer_id, monthly));
   };
 
-  const upload = async (category: MaintenanceVisitUploadCategory, key: 'to_apu_photos' | 'to_rspi_files' | 'closing_files', files: File[]) => {
+  const upload = async (category: MaintenanceVisitUploadCategory, key: MaintenanceVisitUploadField, files: File[]) => {
     if (!draft || !files?.length) return;
     const visit = await ensureSavedBeforeUpload();
     if (!visit) return;
@@ -166,24 +171,31 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
     try {
       for (const file of files) {
         try {
-          const uploaded = await maintenanceVisitsApi.uploadFile(visit.id, file, category);
+          const uploaded = await maintenanceVisitsApi.uploadFile(visit.id, file, key);
           uploadedFiles.push(uploaded);
         } catch {
           toast.error(`Не удалось загрузить ${file.name}`);
         }
       }
       if (uploadedFiles.length) {
-        setDraft(prev => prev ? {
-          ...prev,
-          files: [...(prev.files ?? visit.files ?? []), ...uploadedFiles],
-          data: {
-            ...prev.data,
-            [key]: [
-              ...(Array.isArray(prev.data[key]) ? prev.data[key] as string[] : []),
-              ...uploadedFiles.map(file => file.original_name || 'Файл'),
-            ],
-          },
-        } : prev);
+        setDraft(prev => {
+          if (!prev) return prev;
+          const next = {
+            ...prev,
+            files: [...(prev.files ?? visit.files ?? []), ...uploadedFiles],
+          };
+          if (key === 'journal_photo' || key === 'second_journal') return next;
+          return {
+            ...next,
+            data: {
+              ...prev.data,
+              [key]: [
+                ...(Array.isArray(prev.data[key]) ? prev.data[key] as string[] : []),
+                ...uploadedFiles.map(file => file.original_name || 'Файл'),
+              ],
+            },
+          };
+        });
         toast.success(uploadedFiles.length === 1 ? 'Файл загружен' : `Загружено файлов: ${uploadedFiles.length}`);
       }
     } finally {
@@ -233,13 +245,36 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
     <Section title="Журналы и закрытие">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Экземпляры журнала" value={valueAsText(draft.data.journal_copies)} onChange={v => updateData('journal_copies', v)} changed={draft.last_changed_fields.includes('journal_copies')} />
-        <Field label="Фото журнала" value={valueAsText(draft.data.journal_photo)} onChange={v => updateData('journal_photo', v.split('\n').filter(Boolean))} changed={draft.last_changed_fields.includes('journal_photo')} multiline />
-        <Field label="Заполнить 2 журнала" value={valueAsText(draft.data.second_journal)} onChange={v => updateData('second_journal', v)} changed={draft.last_changed_fields.includes('second_journal')} />
+        <MaintenanceVisitFileUpload
+          label="Фото журнала"
+          category="Журналы и закрытие"
+          field="journal_photo"
+          files={draft.files ?? []}
+          importedNames={Array.isArray(draft.data.journal_photo) ? draft.data.journal_photo : []}
+          uploading={uploadingCategory === 'Журналы и закрытие'}
+          onUpload={upload}
+        />
+        <MaintenanceVisitFileUpload
+          label="Заполнить 2 журнала"
+          category="Журналы и закрытие"
+          field="second_journal"
+          files={draft.files ?? []}
+          importedNames={Array.isArray(draft.data.second_journal) ? draft.data.second_journal : []}
+          uploading={uploadingCategory === 'Журналы и закрытие'}
+          onUpload={upload}
+        />
         <Field label="Представитель заказчика ФИО" value={valueAsText(draft.data.customer_representative)} onChange={v => updateData('customer_representative', v)} changed={draft.last_changed_fields.includes('customer_representative')} />
         <Field label="Кто принял закрывающие" value={valueAsText(draft.data.closing_documents_accepted_by)} onChange={v => updateData('closing_documents_accepted_by', v)} changed={draft.last_changed_fields.includes('closing_documents_accepted_by')} />
       </div>
-      <Label className="typo-descriptor">Файлы закрытия</Label>
-      <Input className="mt-1.5" type="file" multiple onChange={e => void upload('Журналы и закрытие', 'closing_files', Array.from(e.target.files ?? []))} />
+      <MaintenanceVisitFileUpload
+        label="Файлы закрытия"
+        category="Журналы и закрытие"
+        field="closing_files"
+        files={draft.files ?? []}
+        importedNames={draft.data.closing_files ?? []}
+        uploading={uploadingCategory === 'Журналы и закрытие'}
+        onUpload={upload}
+      />
     </Section>
     <Section title="Комментарии"><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{NOTES.map(n => <Field key={String(n.key)} label={n.label} value={valueAsText(draft.data[n.key])} onChange={v => updateData(n.key, v)} changed={draft.last_changed_fields.includes(String(n.key))} multiline />)}</div></Section>
     <div className="flex items-center gap-2 text-xs text-muted-foreground"><Check size={14} /> Поля, заполненные в последних результатах, подсвечиваются до следующего обновления.</div>

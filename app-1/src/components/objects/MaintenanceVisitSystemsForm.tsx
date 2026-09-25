@@ -17,8 +17,14 @@ import {
 } from '@/services/maintenance-visit-form';
 
 export type MaintenanceVisitUploadCategory = 'ТО АПУ' | 'ТО РСПИ' | 'Журналы и закрытие';
+export type MaintenanceVisitUploadField =
+  | 'to_apu_photos'
+  | 'to_rspi_files'
+  | 'journal_photo'
+  | 'second_journal'
+  | 'closing_files';
 type UploadCategory = MaintenanceVisitUploadCategory;
-type UploadField = 'to_apu_photos' | 'to_rspi_files';
+type UploadField = MaintenanceVisitUploadField;
 type OnUpdate = (key: keyof MaintenanceVisitData, value: string | boolean | string[]) => void;
 
 interface Props {
@@ -120,12 +126,13 @@ function ChannelDetails({ title, ip, owner, legacyValue, ipKey, changedFields, o
   );
 }
 
-function UploadedFiles({ category, files, importedNames = [] }: {
+function UploadedFiles({ category, field, files, importedNames = [] }: {
   category: UploadCategory;
+  field: UploadField;
   files: MaintenanceVisitFile[];
   importedNames?: string[];
 }) {
-  const categoryFiles = files.filter(file => file.category === category);
+  const categoryFiles = files.filter(file => file.category === category || file.category === field);
   const storedNames = new Set(categoryFiles.map(file => file.original_name).filter(Boolean));
   const namesWithoutFileRecord = importedNames.filter(name => !storedNames.has(name));
   if (!categoryFiles.length && !namesWithoutFileRecord.length) return null;
@@ -152,7 +159,7 @@ function UploadedFiles({ category, files, importedNames = [] }: {
   );
 }
 
-function FileUpload({ label, category, field, files, importedNames, uploading, onUpload }: {
+export function MaintenanceVisitFileUpload({ label, category, field, files, importedNames, uploading, onUpload }: {
   label: string;
   category: UploadCategory;
   field: UploadField;
@@ -182,7 +189,7 @@ function FileUpload({ label, category, field, files, importedNames, uploading, o
           onChange={handleChange}
         />
       </label>
-      <UploadedFiles category={category} files={files} importedNames={importedNames} />
+      <UploadedFiles category={category} field={field} files={files} importedNames={importedNames} />
     </div>
   );
 }
@@ -277,7 +284,7 @@ export function MaintenanceVisitSystemsForm({
             </div>
           )}
 
-          <FileUpload
+          <MaintenanceVisitFileUpload
             label="Фото работ"
             category="ТО АПУ"
             field="to_apu_photos"
@@ -313,7 +320,7 @@ export function MaintenanceVisitSystemsForm({
             <CheckRow label="Сработка" checked={isMaintenanceVisitChecked(data.to_rspi_activation)} onCheckedChange={checked => onUpdate('to_rspi_activation', checked)} />
             {isMaintenanceVisitChecked(data.to_rspi_activation) && (
               <div className="rounded-lg border border-border bg-muted/20 p-3">
-                <FileUpload
+                <MaintenanceVisitFileUpload
                   label="Файл сработки"
                   category="ТО РСПИ"
                   field="to_rspi_files"

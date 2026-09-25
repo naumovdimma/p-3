@@ -32,7 +32,8 @@ export interface MaintenanceVisitData {
   to_rspi_files?: string[];
   journal_copies?: string;
   journal_photo?: string[];
-  second_journal?: string;
+  /** Legacy text values may exist; new submissions attach files under this field ID. */
+  second_journal?: string | string[];
   customer_representative?: string;
   closing_documents_accepted_by?: string;
   closing_files?: string[];
