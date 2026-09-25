@@ -74,6 +74,7 @@ return [
                 'GET api/integrations/v1/maintenance/objects' => 'maintenance-integration/objects',
                 'GET api/integrations/v1/maintenance/objects/<objectId:\d+>' => 'maintenance-integration/object',
                 'POST api/integrations/v1/maintenance/objects/<objectId:\d+>/updates' => 'maintenance-integration/sync-object',
+                'PATCH api/integrations/v1/maintenance/objects/<objectId:\d+>/contacts' => 'maintenance-integration/update-contacts',
 
                 // ── Custom actions ──
                 'POST api/project-stage-data/upsert' => 'project-stage-data/upsert',

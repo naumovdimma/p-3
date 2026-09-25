@@ -7,7 +7,8 @@ base=${base%/}
 check_status() {
   path=$1
   expected=$2
-  actual=$(curl -sS -o /dev/null -w '%{http_code}' "$base$path")
+  method=${3:-GET}
+  actual=$(curl -sS -X "$method" -o /dev/null -w '%{http_code}' "$base$path")
   if [ "$actual" != "$expected" ]; then
     echo "FAIL $path: expected $expected, got $actual" >&2
     exit 1
@@ -30,4 +31,6 @@ check_status /api/document-template 401
 check_status /api/integrations/v1/maintenance/employees 401
 check_status '/api/integrations/v1/maintenance/objects?q=ab' 401
 check_status '/api/integrations/v1/maintenance/objects?responsible_employee_id=42&limit=30&offset=0' 401
+check_status '/api/integrations/v1/maintenance/objects/335/updates' 401 POST
+check_status '/api/integrations/v1/maintenance/objects/335/contacts' 401 PATCH
 echo 'PASS unauthenticated API baseline'

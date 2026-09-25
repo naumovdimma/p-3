@@ -3,6 +3,7 @@
 namespace backend\controllers;
 
 use backend\services\MaintenanceIntegrationService;
+use backend\services\MaintenanceContactIntegrationService;
 use Yii;
 use yii\web\BadRequestHttpException;
 use yii\web\Controller;
@@ -88,6 +89,22 @@ class MaintenanceIntegrationController extends Controller
     {
         [$payload, $files] = $this->readSubmission();
         return MaintenanceIntegrationService::syncObject($objectId, $payload, $files);
+    }
+
+    /** PATCH /api/integrations/v1/maintenance/objects/{id}/contacts */
+    public function actionUpdateContacts(int $objectId): array
+    {
+        $contentType = strtolower((string) Yii::$app->request->headers->get('Content-Type', ''));
+        if (!str_contains($contentType, 'application/json')) {
+            throw new BadRequestHttpException('Для обновления контактов требуется application/json');
+        }
+
+        $payload = Yii::$app->request->getBodyParams();
+        if (!is_array($payload) || ($payload !== [] && array_is_list($payload))) {
+            throw new BadRequestHttpException('Тело запроса должно быть JSON-объектом');
+        }
+
+        return MaintenanceContactIntegrationService::update($objectId, $payload);
     }
 
     /** @return array{0: array<string, mixed>, 1: UploadedFile[]} */

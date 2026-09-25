@@ -147,7 +147,13 @@ final class MaintenanceIntegrationService
                 return is_array($response) ? $response : ['ok' => true, 'submission_id' => $normalized['submission_id']];
             }
 
-            $object = ObjectPassport::find()->where(['id' => $objectId])->forUpdate()->one();
+            $lockedObjectId = $db->createCommand(
+                'SELECT id FROM {{%object_passport}} WHERE id = :object_id FOR UPDATE',
+                [':object_id' => $objectId]
+            )->queryScalar();
+            $object = $lockedObjectId === false
+                ? null
+                : ObjectPassport::findOne((int) $lockedObjectId);
             if (!$object) {
                 throw new NotFoundHttpException('Объект CRM не найден');
             }
@@ -160,7 +166,13 @@ final class MaintenanceIntegrationService
                 throw new BadRequestHttpException('employee_id не найден среди инженеров CRM');
             }
 
-            $visit = MaintenanceVisit::find()->where(['object_id' => $objectId])->forUpdate()->one();
+            $lockedVisitId = $db->createCommand(
+                'SELECT id FROM {{%maintenance_visit}} WHERE object_id = :object_id FOR UPDATE',
+                [':object_id' => $objectId]
+            )->queryScalar();
+            $visit = ($lockedVisitId === false || $lockedVisitId === null)
+                ? null
+                : MaintenanceVisit::findOne((int) $lockedVisitId);
             if (!$visit) {
                 $visit = new MaintenanceVisit();
                 $visit->object_id = $objectId;
