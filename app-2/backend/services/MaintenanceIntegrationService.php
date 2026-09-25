@@ -473,6 +473,11 @@ final class MaintenanceIntegrationService
     /** @return array<string, mixed> */
     private static function fileSummary(File $file): array
     {
+        // Storage links are short-lived. Mint one per object GET so the
+        // questionnaire can load already-uploaded files when the object is
+        // reopened, without exposing the project-storage credential.
+        $downloadUrl = ProjectStorageService::resolveDownloadPath($file->path);
+
         return [
             'file_id' => (int) $file->id,
             'field_id' => $file->category,
@@ -480,6 +485,7 @@ final class MaintenanceIntegrationService
             'mime_type' => $file->mime_type,
             'size' => (int) $file->size,
             'uploaded_at' => $file->created_at,
+            'download_url' => $downloadUrl !== '' ? $downloadUrl : null,
         ];
     }
 
