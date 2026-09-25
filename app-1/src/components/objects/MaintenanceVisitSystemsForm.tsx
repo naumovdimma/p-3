@@ -246,6 +246,7 @@ export function MaintenanceVisitSystemsForm({
                 ipKey="to_apu_main_channel_ip"
                 legacyKey="to_apu_main_channel"
                 changedFields={changedFields}
+                stacked
                 onIpChange={value => onUpdate('to_apu_main_channel_ip', value)}
                 onOwnerChange={value => onUpdate('to_apu_main_channel_owner', value)}
                 onLegacyChange={value => onUpdate('to_apu_main_channel', value)}

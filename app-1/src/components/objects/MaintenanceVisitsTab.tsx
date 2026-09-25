@@ -245,15 +245,7 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
     <Section title="Журналы и закрытие">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Экземпляры журнала" value={valueAsText(draft.data.journal_copies)} onChange={v => updateData('journal_copies', v)} changed={draft.last_changed_fields.includes('journal_copies')} />
-        <MaintenanceVisitFileUpload
-          label="Фото журнала"
-          category="Журналы и закрытие"
-          field="journal_photo"
-          files={draft.files ?? []}
-          importedNames={Array.isArray(draft.data.journal_photo) ? draft.data.journal_photo : []}
-          uploading={uploadingCategory === 'Журналы и закрытие'}
-          onUpload={upload}
-        />
+        <Field label="Представитель заказчика ФИО" value={valueAsText(draft.data.customer_representative)} onChange={v => updateData('customer_representative', v)} changed={draft.last_changed_fields.includes('customer_representative')} />
         <MaintenanceVisitFileUpload
           label="Заполнить 2 журнала"
           category="Журналы и закрытие"
@@ -263,7 +255,15 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
           uploading={uploadingCategory === 'Журналы и закрытие'}
           onUpload={upload}
         />
-        <Field label="Представитель заказчика ФИО" value={valueAsText(draft.data.customer_representative)} onChange={v => updateData('customer_representative', v)} changed={draft.last_changed_fields.includes('customer_representative')} />
+        <MaintenanceVisitFileUpload
+          label="Фото журнала"
+          category="Журналы и закрытие"
+          field="journal_photo"
+          files={draft.files ?? []}
+          importedNames={Array.isArray(draft.data.journal_photo) ? draft.data.journal_photo : []}
+          uploading={uploadingCategory === 'Журналы и закрытие'}
+          onUpload={upload}
+        />
         <Field label="Кто принял закрывающие" value={valueAsText(draft.data.closing_documents_accepted_by)} onChange={v => updateData('closing_documents_accepted_by', v)} changed={draft.last_changed_fields.includes('closing_documents_accepted_by')} />
       </div>
       <MaintenanceVisitFileUpload
