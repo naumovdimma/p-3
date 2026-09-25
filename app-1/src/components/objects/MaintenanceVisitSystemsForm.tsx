@@ -109,10 +109,9 @@ function ChannelDetails({ title, ip, owner, legacyValue, ipKey, changedFields, o
       </div>
       <div className="space-y-1.5">
         <Label className="typo-descriptor">Чей канал</Label>
-        <Select value={owner || 'none'} onValueChange={value => onOwnerChange(value === 'none' ? '' : value)}>
+        <Select value={owner && owner !== 'none' ? owner : undefined} onValueChange={onOwnerChange}>
           <SelectTrigger><SelectValue placeholder="Выберите владельца канала" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="none">Выберите владельца канала</SelectItem>
             {ownerOptions.map(option => <SelectItem key={option} value={option}>{option}</SelectItem>)}
           </SelectContent>
         </Select>

@@ -27,6 +27,17 @@ describe('MaintenanceVisitSystemsForm conditional fields', () => {
     expect(screen.getByText('Чей канал')).toBeInTheDocument();
   });
 
+  it('uses the channel-owner prompt only as a placeholder, not as a selectable option', () => {
+    render(<FormHarness />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Основной канал' }));
+    fireEvent.click(screen.getByText('Выберите владельца канала'));
+
+    expect(screen.queryByRole('option', { name: 'Выберите владельца канала' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Дисайдер' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Телесмарт' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Другое' })).toBeInTheDocument();
+  });
+
   it('hides the signal comment when the signal checkbox is selected', () => {
     render(<FormHarness />);
     expect(screen.getByText('Комментарий к прохождению сигнала')).toBeInTheDocument();
