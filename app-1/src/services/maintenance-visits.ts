@@ -1,5 +1,6 @@
 import { http } from '@/services/http-client';
 import { resolveBackendAssetUrl } from '@/services/asset-url';
+import { normalizeLegacyApuChannelData } from '@/services/maintenance-visit-form';
 import type { MaintenanceVisit, MaintenanceVisitData, MaintenanceVisitFile, MaintenanceVisitStatus } from '@/types/maintenance-visit';
 
 function parseJson<T>(value: unknown, fallback: T): T {
@@ -38,7 +39,7 @@ function mapVisit(raw: unknown): MaintenanceVisit {
     engineer_employee_id: record.engineer_employee_id == null ? null : String(record.engineer_employee_id),
     visit_date: typeof record.visit_date === 'string' ? record.visit_date : null,
     status: (record.status || 'draft') as MaintenanceVisitStatus,
-    data: parseJson<MaintenanceVisitData>(record.data, {}),
+    data: normalizeLegacyApuChannelData(parseJson<MaintenanceVisitData>(record.data, {})),
     last_changed_fields: parseJson<string[]>(record.last_changed_fields, []),
     last_saved_by_employee_id: record.last_saved_by_employee_id == null ? null : String(record.last_saved_by_employee_id),
     last_saved_by_name: typeof record.last_saved_by_name === 'string' ? record.last_saved_by_name : null,

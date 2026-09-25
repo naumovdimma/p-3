@@ -29,6 +29,45 @@ export function isApuChannelEnabled(
   return isMaintenanceVisitChecked(legacyValue);
 }
 
+/** Split historical combined channel values into the fields used by the form. */
+export function normalizeLegacyApuChannelData(data: MaintenanceVisitData): MaintenanceVisitData {
+  const next = { ...data };
+  const channels = [
+    ['to_apu_main_channel', 'to_apu_main_channel_enabled', 'to_apu_main_channel_ip', 'to_apu_main_channel_owner'],
+    ['to_apu_backup_channel', 'to_apu_backup_channel_enabled', 'to_apu_backup_channel_ip', 'to_apu_backup_channel_owner'],
+  ] as const;
+
+  for (const [legacyKey, enabledKey, ipKey, ownerKey] of channels) {
+    const legacyValue = typeof next[legacyKey] === 'string' ? next[legacyKey].trim() : '';
+    const currentIp = typeof next[ipKey] === 'string' ? next[ipKey].trim() : '';
+    const currentOwner = typeof next[ownerKey] === 'string' ? next[ownerKey].trim() : '';
+    const ipMatch = legacyValue.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/);
+    const ip = ipMatch?.[0] || (currentIp && legacyValue.includes(currentIp) ? currentIp : '');
+    const remainder = legacyValue
+      .replace(ipMatch?.[0] || (currentIp && legacyValue.includes(currentIp) ? currentIp : '\u0000'), '')
+      .replace(/^[\s,;:–-]+|[\s,;:–-]+$/g, '')
+      .trim();
+    const normalizedLegacy = legacyValue.toLocaleLowerCase('ru-RU');
+    const isCheckboxValue = ['да', 'нет', 'true', 'false', '1', '0', 'yes', 'no'].includes(normalizedLegacy);
+    const looksLikeOwner = Boolean(remainder && !/\d/.test(remainder) && !isCheckboxValue);
+    const owner = currentOwner || (looksLikeOwner ? remainder : '');
+    const wasEnabled = isApuChannelEnabled(next[enabledKey], legacyValue);
+
+    if (!currentIp && ip) next[ipKey] = ip;
+    if (!currentOwner && owner) next[ownerKey] = owner;
+    if (next[enabledKey] === undefined || next[enabledKey] === null || next[enabledKey] === '') {
+      if (isCheckboxValue) next[enabledKey] = wasEnabled;
+      else if (wasEnabled || ip || owner) next[enabledKey] = true;
+    }
+
+    // Keep odd historical text unless it has been separated or is just the
+    // old channel checkbox marker.
+    if (!legacyValue || ip || owner || isCheckboxValue) delete next[legacyKey];
+  }
+
+  return next;
+}
+
 export function isRspiPersonalAccountUnavailable(data: MaintenanceVisitData): boolean {
   return isMaintenanceVisitChecked(data.to_rspi_lk_not_working)
     || data.to_rspi_logs === 'Не работает ЛК'

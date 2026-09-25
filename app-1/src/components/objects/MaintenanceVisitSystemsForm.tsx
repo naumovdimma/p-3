@@ -87,35 +87,21 @@ function EquipmentSelect({ label = 'Список оборудования', valu
   );
 }
 
-function ChannelDetails({ title, ip, owner, legacyValue, ipKey, legacyKey, changedFields, stacked = false, onIpChange, onOwnerChange, onLegacyChange }: {
+function ChannelDetails({ title, ip, owner, ipKey, changedFields, stacked = false, onIpChange, onOwnerChange }: {
   title: string;
   ip?: string;
   owner?: string;
-  legacyValue?: string;
   ipKey: string;
-  legacyKey: string;
   changedFields: string[];
   stacked?: boolean;
   onIpChange: (value: string) => void;
   onOwnerChange: (value: string) => void;
-  onLegacyChange: (value: string) => void;
 }) {
   const ownerOptions = owner && !APU_CHANNEL_OWNER_OPTIONS.includes(owner as typeof APU_CHANNEL_OWNER_OPTIONS[number])
     ? [...APU_CHANNEL_OWNER_OPTIONS, owner]
     : APU_CHANNEL_OWNER_OPTIONS;
-  const showLegacyValue = legacyValue && !['да', 'true', '1'].includes(legacyValue.trim().toLocaleLowerCase('ru-RU'));
   return (
     <div className={`grid gap-3 rounded-lg border border-border bg-muted/30 p-3 ${stacked ? 'sm:grid-cols-1' : 'sm:grid-cols-2'}`}>
-      {showLegacyValue && !ip && !owner && (
-        <div className="space-y-1.5 sm:col-span-2">
-          <Label className="typo-descriptor">Ранее сохранённые сведения</Label>
-          <Input
-            value={legacyValue}
-            className={changedFields.includes(legacyKey) ? 'border-amber-400 bg-amber-50/60 dark:bg-amber-950/20' : ''}
-            onChange={event => onLegacyChange(event.target.value)}
-          />
-        </div>
-      )}
       <div className="space-y-1.5">
         <Label className="typo-descriptor">{title}: IP</Label>
         <Input
@@ -242,14 +228,11 @@ export function MaintenanceVisitSystemsForm({
                 title="Основной канал"
                 ip={data.to_apu_main_channel_ip}
                 owner={data.to_apu_main_channel_owner}
-                legacyValue={data.to_apu_main_channel}
                 ipKey="to_apu_main_channel_ip"
-                legacyKey="to_apu_main_channel"
                 changedFields={changedFields}
                 stacked
                 onIpChange={value => onUpdate('to_apu_main_channel_ip', value)}
                 onOwnerChange={value => onUpdate('to_apu_main_channel_owner', value)}
-                onLegacyChange={value => onUpdate('to_apu_main_channel', value)}
               />
             )}
             <CheckRow
@@ -262,14 +245,11 @@ export function MaintenanceVisitSystemsForm({
                 title="Резервный канал"
                 ip={data.to_apu_backup_channel_ip}
                 owner={data.to_apu_backup_channel_owner}
-                legacyValue={data.to_apu_backup_channel}
                 ipKey="to_apu_backup_channel_ip"
-                legacyKey="to_apu_backup_channel"
                 changedFields={changedFields}
                 stacked
                 onIpChange={value => onUpdate('to_apu_backup_channel_ip', value)}
                 onOwnerChange={value => onUpdate('to_apu_backup_channel_owner', value)}
-                onLegacyChange={value => onUpdate('to_apu_backup_channel', value)}
               />
             )}
             <CheckRow
