@@ -86,7 +86,7 @@ export async function createUser(data: {
   email?: string;
   name: string;
   role: string;
-  phone?: string;
+  phone?: string | null;
 }): Promise<SystemUser> {
   return http.post<SystemUser>('/user', data);
 }
@@ -97,7 +97,7 @@ export async function updateUser(id: number, data: Partial<{
   email: string;
   name: string;
   role: string;
-  phone: string;
+  phone: string | null;
 }>): Promise<SystemUser> {
   return http.put<SystemUser>(`/user/${id}`, data);
 }

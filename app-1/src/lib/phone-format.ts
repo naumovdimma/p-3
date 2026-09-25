@@ -20,6 +20,21 @@ export function formatRussianPhone(value: string): string {
   return formatted;
 }
 
+/** Returns an unambiguous international number for API/storage, or null if incomplete. */
+export function normalizePhoneForApi(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  const digits = trimmed.replace(/\D/g, '');
+  if (trimmed.startsWith('+')) {
+    return digits.length >= 8 && digits.length <= 15 ? `+${digits}` : null;
+  }
+
+  if (digits.length === 10) return `+7${digits}`;
+  if (digits.length === 11 && /^[78]/.test(digits)) return `+7${digits.slice(1)}`;
+  return null;
+}
+
 /** Keep the caret attached to the same national digit while a masked value is edited. */
 export function formatRussianPhoneEdit(
   value: string,

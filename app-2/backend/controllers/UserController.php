@@ -38,7 +38,7 @@ class UserController extends BaseApiController
                 'name' => $emp ? $emp->name : $u->username,
                 'role' => $emp ? $emp->primary_role : null,
                 'employee_id' => $emp ? $emp->id : null,
-                'phone' => $emp ? $emp->phone : null,
+                'phone' => $emp ? $this->normalizeStoredPhone($emp->phone) : null,
                 'created_at' => $u->created_at,
             ];
         }, $users);
@@ -72,7 +72,7 @@ class UserController extends BaseApiController
             $employee->name = $body['name'] ?? $user->username;
             $employee->primary_role = $body['role'] ?? 'head_manager';
             $employee->email = $user->email;
-            $employee->phone = $body['phone'] ?? null;
+            $employee->phone = $this->normalizeOptionalPhone($body['phone'] ?? null);
             $employee->user_id = $user->id;
 
             if (!$employee->save()) {
@@ -113,6 +113,10 @@ class UserController extends BaseApiController
         $email = $emailProvided
             ? $this->normalizeOptionalEmail($body['email'])
             : $user->email;
+        $phoneProvided = array_key_exists('phone', $body);
+        $phone = $phoneProvided
+            ? $this->normalizeOptionalPhone($body['phone'])
+            : null;
 
         if (isset($body['username'])) $user->username = $body['username'];
         if ($emailProvided) $user->email = $email;
@@ -126,7 +130,7 @@ class UserController extends BaseApiController
         if ($employee) {
             if (isset($body['name'])) $employee->name = $body['name'];
             if (isset($body['role'])) $employee->primary_role = $body['role'];
-            if (isset($body['phone'])) $employee->phone = $body['phone'];
+            if ($phoneProvided) $employee->phone = $phone;
             if ($emailProvided) $employee->email = $email;
             $employee->save();
         }
@@ -138,6 +142,7 @@ class UserController extends BaseApiController
             'name' => $employee ? $employee->name : $user->username,
             'role' => $employee ? $employee->primary_role : null,
             'employee_id' => $employee ? $employee->id : null,
+            'phone' => $employee ? $this->normalizeStoredPhone($employee->phone) : null,
         ];
     }
 
@@ -169,5 +174,53 @@ class UserController extends BaseApiController
 
         $email = trim((string) $email);
         return $email === '' ? null : $email;
+    }
+
+    private function normalizeOptionalPhone($phone): ?string
+    {
+        if ($phone === null || trim((string) $phone) === '') {
+            return null;
+        }
+
+        $phone = trim((string) $phone);
+        $digits = preg_replace('/\D+/', '', $phone);
+
+        if (str_starts_with($phone, '+')) {
+            if (strlen($digits) < 8 || strlen($digits) > 15) {
+                throw new BadRequestHttpException('Укажите полный номер телефона в международном формате');
+            }
+            return '+' . $digits;
+        }
+
+        if (strlen($digits) === 10) {
+            return '+7' . $digits;
+        }
+        if (strlen($digits) === 11 && ($digits[0] === '7' || $digits[0] === '8')) {
+            return '+7' . substr($digits, 1);
+        }
+
+        throw new BadRequestHttpException('Укажите полный номер телефона в международном формате');
+    }
+
+    /** Normalize legacy phone values for API reads without blocking the user list. */
+    private function normalizeStoredPhone(?string $phone): ?string
+    {
+        if ($phone === null || trim($phone) === '') {
+            return null;
+        }
+
+        $phone = trim($phone);
+        $digits = preg_replace('/\D+/', '', $phone);
+        if (str_starts_with($phone, '+') && strlen($digits) >= 8 && strlen($digits) <= 15) {
+            return '+' . $digits;
+        }
+        if (strlen($digits) === 10) {
+            return '+7' . $digits;
+        }
+        if (strlen($digits) === 11 && ($digits[0] === '7' || $digits[0] === '8')) {
+            return '+7' . substr($digits, 1);
+        }
+
+        return $phone;
     }
 }

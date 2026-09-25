@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatRussianPhone, formatRussianPhoneEdit } from './phone-format';
+import { formatRussianPhone, formatRussianPhoneEdit, normalizePhoneForApi } from './phone-format';
 
 describe('formatRussianPhone', () => {
   it('formats ten digits as a Russian number', () => {
@@ -32,5 +32,20 @@ describe('formatRussianPhoneEdit', () => {
       value: '+7 (991) 234-56-7',
       caret: 6,
     });
+  });
+});
+
+describe('normalizePhoneForApi', () => {
+  it('sends complete Russian numbers as digits with the +7 country code', () => {
+    expect(normalizePhoneForApi('+7 (903) 777-45-17')).toBe('+79037774517');
+    expect(normalizePhoneForApi('8 (903) 777-45-17')).toBe('+79037774517');
+    expect(normalizePhoneForApi('9037774517')).toBe('+79037774517');
+  });
+
+  it('preserves valid international numbers and rejects empty or incomplete input', () => {
+    expect(normalizePhoneForApi('+44 20 7946 0958')).toBe('+442079460958');
+    expect(normalizePhoneForApi('')).toBeNull();
+    expect(normalizePhoneForApi('+7 (903) 77')).toBeNull();
+    expect(normalizePhoneForApi('90377')).toBeNull();
   });
 });

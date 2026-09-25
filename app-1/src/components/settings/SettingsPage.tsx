@@ -14,6 +14,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import type { UserRole } from '@/contexts/RoleContext';
 import { getUsers, createUser, updateUser, deleteUser, changePassword, type SystemUser } from '@/services/auth';
+import { formatRussianPhone, normalizePhoneForApi } from '@/lib/phone-format';
+import { RussianPhoneInput } from '@/components/leads/RussianPhoneInput';
 import { toast } from 'sonner';
 
 export function SettingsPage() {
@@ -82,6 +84,11 @@ export function SettingsPage() {
       toast.error('Заполните обязательные поля');
       return;
     }
+    const phone = normalizePhoneForApi(newUser.phone);
+    if (newUser.phone.trim() && !phone) {
+      toast.error('Введите полный номер телефона, например +7 (903) 777-45-17');
+      return;
+    }
     setCreating(true);
     try {
       const created = await createUser({
@@ -90,9 +97,9 @@ export function SettingsPage() {
         email: newUser.email || undefined,
         name: newUser.name,
         role: newUser.role,
-        phone: newUser.phone || undefined,
+        phone,
       });
-      setUsers(prev => [...prev, created]);
+      setUsers(prev => [...prev, { ...created, phone: created.phone ? formatRussianPhone(created.phone) : null }]);
       setNewUser({ name: '', username: '', password: '', email: '', role: 'head_manager', phone: '' });
       setAddOpen(false);
       toast.success('Пользователь создан');
@@ -109,7 +116,7 @@ export function SettingsPage() {
       name: u.name,
       username: u.username,
       email: u.email || '',
-      phone: u.phone || '',
+      phone: u.phone ? formatRussianPhone(u.phone) : '',
       role: u.role || 'head_manager',
       password: '',
     });
@@ -122,20 +129,27 @@ export function SettingsPage() {
       toast.error('ФИО и логин обязательны');
       return;
     }
+    const phone = normalizePhoneForApi(editForm.phone);
+    if (editForm.phone.trim() && !phone) {
+      toast.error('Введите полный номер телефона, например +7 (903) 777-45-17');
+      return;
+    }
     setSaving(true);
     try {
       const payload: Record<string, string> = {
         name: editForm.name.trim(),
         username: editForm.username.trim(),
         email: editForm.email.trim(),
-        phone: editForm.phone.trim(),
+        phone,
         role: editForm.role,
       };
       if (editForm.password.trim()) {
         payload.password = editForm.password.trim();
       }
       const updated = await updateUser(editUser.id, payload);
-      setUsers(prev => prev.map(u => u.id === editUser.id ? { ...u, ...updated, phone: editForm.phone.trim() || u.phone } : u));
+      setUsers(prev => prev.map(u => u.id === editUser.id
+        ? { ...u, ...updated, phone: updated.phone ? formatRussianPhone(updated.phone) : null }
+        : u));
       setEditOpen(false);
       toast.success('Пользователь обновлён');
     } catch (err: any) {
@@ -263,7 +277,7 @@ export function SettingsPage() {
                           <TableCell>
                             <Badge variant="secondary">{ROLE_LABELS[u.role as UserRole] || u.role || '—'}</Badge>
                           </TableCell>
-                          <TableCell className="text-muted-foreground">{u.phone || '—'}</TableCell>
+                          <TableCell className="text-muted-foreground">{u.phone ? formatRussianPhone(u.phone) : '—'}</TableCell>
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1">
                               <Button
@@ -352,7 +366,11 @@ export function SettingsPage() {
             </div>
             <div className="space-y-1.5">
               <Label>Телефон</Label>
-              <Input value={newUser.phone} onChange={e => setNewUser(p => ({ ...p, phone: e.target.value }))} />
+              <RussianPhoneInput
+                value={newUser.phone}
+                onValueChange={phone => setNewUser(p => ({ ...p, phone }))}
+                placeholder="+7 (___) ___-__-__"
+              />
             </div>
             <div className="space-y-1.5">
               <Label>Роль</Label>
@@ -406,7 +424,11 @@ export function SettingsPage() {
             </div>
             <div className="space-y-1.5">
               <Label>Телефон</Label>
-              <Input value={editForm.phone} onChange={e => setEditForm(p => ({ ...p, phone: e.target.value }))} />
+              <RussianPhoneInput
+                value={editForm.phone}
+                onValueChange={phone => setEditForm(p => ({ ...p, phone }))}
+                placeholder="+7 (___) ___-__-__"
+              />
             </div>
             <div className="space-y-1.5">
               <Label>Роль</Label>
