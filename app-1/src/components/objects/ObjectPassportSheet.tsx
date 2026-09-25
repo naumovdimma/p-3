@@ -688,7 +688,7 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
               </Section>
             </TabsContent>
 
-            <TabsContent value="maintenance" forceMount className="m-0 space-y-4">
+            <TabsContent value="maintenance" className="m-0 space-y-4">
               <MaintenanceVisitsTab object={draft} monthly={linkedMonthly} engineers={engineers} />
             </TabsContent>
 
