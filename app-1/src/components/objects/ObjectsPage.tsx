@@ -11,9 +11,9 @@ import {
   objectsApi, subscribeObjects, refreshObjects,
 } from '@/services/object-passports';
 import {
-  OBJECT_STATUS_LABELS, daysUntil, TU_WARNING_DAYS,
+  daysUntil, TU_WARNING_DAYS,
 } from '@/types/object-passport';
-import type { ObjectPassport, ObjectPassportStatus } from '@/types/object-passport';
+import type { ObjectPassport } from '@/types/object-passport';
 import { projectsApi } from '@/services/api';
 import { getLeads } from '@/services/leads-data';
 import { monthlyApi, subscribeMonthly } from '@/services/monthly-projects';
@@ -31,6 +31,25 @@ import { useSearchParams } from '@/lib/router-compat';
 
 const CONTRACT_WARNING_DAYS = 45;
 
+type ContractTermFilter = 'all' | 'expired' | 'up_to_45' | '46_to_90' | 'over_90' | 'unset';
+
+function matchesContractTerm(daysLeft: number | undefined, filter: ContractTermFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'unset') return daysLeft === undefined;
+  if (daysLeft === undefined) return false;
+  if (filter === 'expired') return daysLeft < 0;
+  if (filter === 'up_to_45') return daysLeft >= 0 && daysLeft <= CONTRACT_WARNING_DAYS;
+  if (filter === '46_to_90') return daysLeft > CONTRACT_WARNING_DAYS && daysLeft <= 90;
+  return daysLeft > 90;
+}
+
+function engineerFilterValue(object: ObjectPassport): string {
+  const id = object.responsible_engineer_id ?? object.responsible_engineer?.id;
+  if (id) return `id:${id}`;
+  const name = object.responsible_engineer?.name?.trim();
+  return name ? `name:${name.toLocaleLowerCase('ru-RU')}` : 'unassigned';
+}
+
 export function ObjectsPage() {
   const [objects, setObjects] = useState<ObjectPassport[]>(objectsApi.list());
   const [objectsLoading, setObjectsLoading] = useState(true);
@@ -40,7 +59,10 @@ export function ObjectsPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [monthly, setMonthly] = useState<MonthlyProject[]>(monthlyApi.list());
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState<'all' | ObjectPassportStatus>('all');
+  const [systemFilter, setSystemFilter] = useState('all');
+  const [contractTermFilter, setContractTermFilter] = useState<ContractTermFilter>('all');
+  const [customerFilter, setCustomerFilter] = useState('all');
+  const [engineerFilter, setEngineerFilter] = useState('all');
   const [selected, setSelected] = useState<ObjectPassport | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -118,22 +140,57 @@ export function ObjectsPage() {
     };
   }), [objects, projects, monthly, leads, activity]);
 
+  const filterOptions = useMemo(() => {
+    const systems = new Set<string>();
+    const customers = new Map<string, string>();
+    const engineers = new Map<string, string>();
+
+    rows.forEach(({ object, systems: objectSystems }) => {
+      objectSystems.forEach(system => systems.add(system));
+
+      const customer = object.client_name?.trim();
+      if (customer) customers.set(`customer:${customer.toLocaleLowerCase('ru-RU')}`, customer);
+
+      const engineerValue = engineerFilterValue(object);
+      const engineerName = object.responsible_engineer?.name?.trim()
+        || (object.responsible_engineer_id ? `Инженер #${object.responsible_engineer_id}` : 'Не назначен');
+      engineers.set(engineerValue, engineerName);
+    });
+
+    return {
+      systems: [...systems].sort((a, b) => a.localeCompare(b, 'ru')),
+      customers: [...customers.entries()].sort((a, b) => a[1].localeCompare(b[1], 'ru')),
+      engineers: [...engineers.entries()].sort((a, b) => a[1].localeCompare(b[1], 'ru')),
+    };
+  }, [rows]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return rows.filter(({ object: o, systems }) => {
-      if (status !== 'all' && o.status !== status) return false;
+    return rows.filter(({ object: o, systems, contractEnd }) => {
+      if (systemFilter !== 'all' && !systems.includes(systemFilter)) return false;
+
+      const customerName = o.client_name?.trim();
+      if (customerFilter === 'unassigned' && customerName) return false;
+      if (customerFilter !== 'all' && customerFilter !== 'unassigned'
+        && `customer:${customerName?.toLocaleLowerCase('ru-RU')}` !== customerFilter) return false;
+
+      if (engineerFilter !== 'all' && engineerFilterValue(o) !== engineerFilter) return false;
+      if (!matchesContractTerm(daysUntil(contractEnd), contractTermFilter)) {
+        return false;
+      }
+
       if (!q) return true;
       return [o.address, o.client_name, o.client_inn, o.tu_number, systems.join(' ')]
         .some(v => v?.toLowerCase().includes(q));
     });
-  }, [rows, query, status]);
+  }, [rows, query, systemFilter, contractTermFilter, customerFilter, engineerFilter]);
 
   const openObject = (o: ObjectPassport) => { setSelected(o); setSheetOpen(true); };
 
   return (
     <div className="h-full flex flex-col min-h-0">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2 px-5 py-3 border-b border-border shrink-0">
+      <div className="flex flex-wrap items-end gap-2 px-5 py-3 border-b border-border shrink-0">
         <div className="relative flex-1 min-w-[220px]">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -143,15 +200,65 @@ export function ObjectsPage() {
             className="pl-9"
           />
         </div>
-        <Select value={status} onValueChange={v => setStatus(v as typeof status)}>
-          <SelectTrigger className="w-[200px]"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Все статусы</SelectItem>
-            {Object.entries(OBJECT_STATUS_LABELS).map(([k, v]) => (
-              <SelectItem key={k} value={k}>{v}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="flex flex-col gap-1">
+          <span className="typo-descriptor text-muted-foreground">Вид работ</span>
+          <Select value={systemFilter} onValueChange={setSystemFilter}>
+            <SelectTrigger className="w-[170px]" aria-label="Фильтр по виду работ">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все виды работ</SelectItem>
+              {filterOptions.systems.map(system => (
+                <SelectItem key={system} value={system}>{system}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="typo-descriptor text-muted-foreground">Срок контракта</span>
+          <Select value={contractTermFilter} onValueChange={v => setContractTermFilter(v as ContractTermFilter)}>
+            <SelectTrigger className="w-[170px]" aria-label="Фильтр по сроку контракта">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Любой срок</SelectItem>
+              <SelectItem value="expired">Истёк</SelectItem>
+              <SelectItem value="up_to_45">До 45 дней</SelectItem>
+              <SelectItem value="46_to_90">46–90 дней</SelectItem>
+              <SelectItem value="over_90">Более 90 дней</SelectItem>
+              <SelectItem value="unset">Не указан</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="typo-descriptor text-muted-foreground">Заказчик</span>
+          <Select value={customerFilter} onValueChange={setCustomerFilter}>
+            <SelectTrigger className="w-[190px]" aria-label="Фильтр по заказчику">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все заказчики</SelectItem>
+              <SelectItem value="unassigned">Не указан</SelectItem>
+              {filterOptions.customers.map(([value, label]) => (
+                <SelectItem key={value} value={value}>{label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="typo-descriptor text-muted-foreground">Ответственный инженер</span>
+          <Select value={engineerFilter} onValueChange={setEngineerFilter}>
+            <SelectTrigger className="w-[190px]" aria-label="Фильтр по ответственному инженеру">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все инженеры</SelectItem>
+              {filterOptions.engineers.map(([value, label]) => (
+                <SelectItem key={value} value={value}>{label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <Button onClick={() => setCreateOpen(true)}>
           <Plus size={15} className="mr-1.5" /> Новый объект
         </Button>
@@ -181,7 +288,7 @@ export function ObjectsPage() {
           <div className="h-full flex flex-col items-center justify-center gap-2 text-center px-6">
             <Building2 size={28} className="text-muted-foreground" />
             <p className="typo-text text-muted-foreground">
-              Паспортов объектов пока нет
+              {objects.length === 0 ? 'Паспортов объектов пока нет' : 'По выбранным фильтрам объекты не найдены'}
             </p>
           </div>
         ) : (
