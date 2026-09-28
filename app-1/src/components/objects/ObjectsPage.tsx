@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
-import { Building2, Loader2, Plus, RefreshCw, Search } from 'lucide-react';
+import { Building2, ChevronDown, Loader2, Plus, RefreshCw, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   objectsApi, subscribeObjects, refreshObjects,
@@ -62,7 +64,7 @@ export function ObjectsPage() {
   const [systemFilter, setSystemFilter] = useState('all');
   const [contractTermFilter, setContractTermFilter] = useState<ContractTermFilter>('all');
   const [customerFilter, setCustomerFilter] = useState('all');
-  const [engineerFilter, setEngineerFilter] = useState('all');
+  const [engineerFilters, setEngineerFilters] = useState<string[]>([]);
   const [selected, setSelected] = useState<ObjectPassport | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -174,7 +176,7 @@ export function ObjectsPage() {
       if (customerFilter !== 'all' && customerFilter !== 'unassigned'
         && `customer:${customerName?.toLocaleLowerCase('ru-RU')}` !== customerFilter) return false;
 
-      if (engineerFilter !== 'all' && engineerFilterValue(o) !== engineerFilter) return false;
+      if (engineerFilters.length > 0 && !engineerFilters.includes(engineerFilterValue(o))) return false;
       if (!matchesContractTerm(daysUntil(contractEnd), contractTermFilter)) {
         return false;
       }
@@ -183,7 +185,7 @@ export function ObjectsPage() {
       return [o.address, o.client_name, o.client_inn, o.tu_number, systems.join(' ')]
         .some(v => v?.toLowerCase().includes(q));
     });
-  }, [rows, query, systemFilter, contractTermFilter, customerFilter, engineerFilter]);
+  }, [rows, query, systemFilter, contractTermFilter, customerFilter, engineerFilters]);
 
   const openObject = (o: ObjectPassport) => { setSelected(o); setSheetOpen(true); };
 
@@ -247,17 +249,57 @@ export function ObjectsPage() {
         </div>
         <div className="flex flex-col gap-1">
           <span className="typo-descriptor text-muted-foreground">Ответственный инженер</span>
-          <Select value={engineerFilter} onValueChange={setEngineerFilter}>
-            <SelectTrigger className="w-[190px]" aria-label="Фильтр по ответственному инженеру">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Все инженеры</SelectItem>
-              {filterOptions.engineers.map(([value, label]) => (
-                <SelectItem key={value} value={value}>{label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                className="w-[190px] justify-between font-normal"
+                aria-label="Фильтр по ответственным инженерам"
+              >
+                <span className="truncate">
+                  {engineerFilters.length === 0
+                    ? 'Все инженеры'
+                    : engineerFilters.length === 1
+                      ? filterOptions.engineers.find(([value]) => value === engineerFilters[0])?.[1] ?? '1 инженер'
+                      : `Выбрано: ${engineerFilters.length}`}
+                </span>
+                <ChevronDown size={16} className="ml-2 shrink-0 opacity-50" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-[220px] p-2">
+              <div className="mb-1 flex items-center justify-between px-2 py-1">
+                <span className="typo-descriptor font-medium">Инженеры</span>
+                {engineerFilters.length > 0 && (
+                  <button
+                    type="button"
+                    className="typo-descriptor text-primary hover:underline"
+                    onClick={() => setEngineerFilters([])}
+                  >
+                    Сбросить
+                  </button>
+                )}
+              </div>
+              <div className="max-h-64 space-y-1 overflow-y-auto">
+                {filterOptions.engineers.map(([value, label]) => (
+                  <label
+                    key={value}
+                    className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 typo-text hover:bg-accent"
+                  >
+                    <Checkbox
+                      checked={engineerFilters.includes(value)}
+                      onCheckedChange={checked => {
+                        setEngineerFilters(current => checked
+                          ? [...current, value]
+                          : current.filter(item => item !== value))
+                      }}
+                      aria-label={label}
+                    />
+                    <span className="truncate">{label}</span>
+                  </label>
+                ))}
+              </div>
+            </PopoverContent>
+          </Popover>
         </div>
         <Button onClick={() => setCreateOpen(true)}>
           <Plus size={15} className="mr-1.5" /> Новый объект
