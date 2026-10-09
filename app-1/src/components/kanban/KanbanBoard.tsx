@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from '@/lib/router-compat';
-import { Project, KanbanColumn, Employee } from '@/types/project';
+import { Project, KanbanColumn, Employee, ProjectClosure } from '@/types/project';
 import { projectsApi, employeesApi, timelineApi } from '@/services/api';
 import { commentsApi, leadsApi } from '@/services/api-extended';
 import { COLUMN_LABELS } from '@/types/kanban-guards';
@@ -14,7 +14,7 @@ import { canCreateProject, canEditProject, getProjectAccessMode } from '@/lib/pe
 import { Eye, MessageSquare } from 'lucide-react';
 import { toast } from 'sonner';
 
-const ALL_COLUMNS: KanbanColumn[] = ['incoming', 'sales_quiz', 'cp_approval', 'supply', 'installation', 'mounting', 'commissioning', 'handover_112', 'documents', 'maintenance', 'completed', 'cancelled'];
+const ALL_COLUMNS: KanbanColumn[] = ['incoming', 'sales_quiz', 'cp_approval', 'supply', 'installation', 'mounting', 'commissioning', 'handover_112', 'documents', 'maintenance', 'completed', 'cancelled', 'archived'];
 const AGENT_COLUMNS: KanbanColumn[] = ['incoming', 'sales_quiz', 'cp_approval', 'supply'];
 
 const normalizeText = (value: unknown) => String(value ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -297,18 +297,30 @@ export function KanbanBoard() {
             user_name: 'Система',
           }).catch(() => {});
         }}
-        onCloseProject={(projectId, reason) => {
-          setProjects(prev => prev.map(p =>
-            p.id === projectId ? { ...p, column: 'cancelled' as KanbanColumn, notes: reason } : p
-          ));
-          projectsApi.update(projectId, { column: 'cancelled' as KanbanColumn, notes: reason }).catch(() => {});
-          timelineApi.create({
-            project_id: Number(projectId),
-            action: `Проект закрыт: ${reason}`,
-            to_column: 'cancelled',
-            user_name: 'Система',
-          }).catch(() => {});
+        onCloseProject={async (projectId, closure) => {
+          const current = projects.find(p => p.id === projectId);
+          if (!current) throw new Error('Проект не найден');
+
+          // Projects without future contact go to the dedicated archive. Other
+          // closed projects retain their business outcome lane.
+          const column: KanbanColumn = closure.future_cooperation === 'no'
+            ? 'archived'
+            : closure.disposition === 'work_completed' ? 'completed' : 'cancelled';
+          const updated = await projectsApi.update(projectId, {
+            column,
+            aftercare: { ...current.aftercare, closure },
+          });
+          setProjects(prev => prev.map(p => p.id === projectId ? updated : p));
           setSelectedProject(null);
+          setSheetOpen(false);
+
+          await timelineApi.create({
+            project_id: Number(projectId),
+            action: `Проект завершён (${closure.disposition === 'work_completed' ? 'работы/договор завершены' : 'сделка не состоялась'}; ${closure.future_cooperation === 'possible' ? 'возможно дальнейшее сотрудничество' : 'архив без дальнейшего контакта'}): ${closure.reason}`,
+            from_column: current.column,
+            to_column: column,
+            user_name: user?.name || 'Пользователь',
+          }).catch(() => {});
         }}
       />
     </div>

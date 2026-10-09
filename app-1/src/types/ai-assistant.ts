@@ -120,4 +120,9 @@ export const STAGE_AI_CONFIG: Record<KanbanColumn, AIStageConfig> = {
     roleDescription: 'Проект закрыт',
     quickActions: [],
   },
+  archived: {
+    roleName: 'Архив',
+    roleDescription: 'Дальнейшее сотрудничество не планируется',
+    quickActions: [],
+  },
 };

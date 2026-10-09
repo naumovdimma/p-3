@@ -1,6 +1,6 @@
 import type { Project, KanbanColumn, GuardResult } from '@/types/project';
 
-const columnOrder: KanbanColumn[] = ['incoming', 'sales_quiz', 'cp_approval', 'supply', 'installation', 'mounting', 'commissioning', 'handover_112', 'documents', 'maintenance', 'completed', 'cancelled'];
+const columnOrder: KanbanColumn[] = ['incoming', 'sales_quiz', 'cp_approval', 'supply', 'installation', 'mounting', 'commissioning', 'handover_112', 'documents', 'maintenance', 'completed', 'cancelled', 'archived'];
 
 export const COLUMN_LABELS: Record<KanbanColumn, string> = {
   incoming: 'Заявка',
@@ -15,6 +15,7 @@ export const COLUMN_LABELS: Record<KanbanColumn, string> = {
   maintenance: 'Закрывающие документы',
   completed: 'Завершённые',
   cancelled: 'Отменённые',
+  archived: 'Архив',
 };
 
 export function checkMoveGuard(project: Project, target: KanbanColumn): GuardResult {

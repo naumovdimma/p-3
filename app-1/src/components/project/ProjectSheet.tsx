@@ -1,6 +1,6 @@
 // ProjectSheet component
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { Project, ProjectPriority, KanbanColumn } from '@/types/project';
+import { Project, ProjectPriority, KanbanColumn, ProjectClosure } from '@/types/project';
 import { generateStageTasks, ProjectTask } from '@/types/project-tasks';
 import { tasksApi } from '@/services/api-extended';
 import { getTaskStatusOverrides } from '@/services/task-status-overrides';
@@ -10,8 +10,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { Textarea } from '@/components/ui/textarea';
-import { Briefcase, FolderOpen, Clock, Users, XCircle, Eye, MessageSquare } from 'lucide-react';
+import { Briefcase, FolderOpen, Clock, Users, Eye, MessageSquare } from 'lucide-react';
 import { DeadlineEditor } from './DeadlineEditor';
 import type { ProjectAccessMode } from '@/lib/permissions';
 
@@ -29,10 +28,12 @@ import { TeamTab } from './TeamTab';
 import { ProjectComments, ProjectCommentsHandle } from './ProjectComments';
 import { ProjectRequestClientInfo } from './ProjectRequestClientInfo';
 import { QuestionnairePanel } from './QuestionnairePanel';
+import { ProjectClosureAction } from './ProjectClosureAction';
 
 import { toast } from 'sonner';
 import type { QuestionnaireData } from '@/types/project';
 import { useRole } from '@/contexts/RoleContext';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface ProjectSheetProps {
   project: Project | null;
@@ -40,7 +41,7 @@ interface ProjectSheetProps {
   onOpenChange: (open: boolean) => void;
   onProjectUpdate?: (updates: Partial<Project>) => void | Promise<Project | void>;
   onMoveToColumn?: (projectId: string, column: KanbanColumn) => void;
-  onCloseProject?: (projectId: string, reason: string) => void;
+  onCloseProject?: (projectId: string, closure: ProjectClosure) => Promise<void>;
   scrollToComments?: boolean;
   onScrollToCommentsDone?: () => void;
   /** @deprecated используйте accessMode. Остаётся для обратной совместимости: readOnly === !== 'full'. */
@@ -99,6 +100,7 @@ export function ProjectSheet({ project, open, onOpenChange, onProjectUpdate, onM
   const canEdit = mode === 'full';
   const canContribute = mode !== 'view';
   const { role } = useRole();
+  const { user } = useAuth();
   // Tech directors remain contribute-mode for the project card, but their
   // installer assignment control is an intentional write capability.
   const safeUpdate = canEdit || role === 'tech_director' ? onProjectUpdate : undefined;
@@ -113,8 +115,6 @@ export function ProjectSheet({ project, open, onOpenChange, onProjectUpdate, onM
     }
   }, [open, project?.column]);
 
-  const [showCloseForm, setShowCloseForm] = useState(false);
-  const [closeReason, setCloseReason] = useState('');
   const [manualTasks, setManualTasks] = useState<ProjectTask[]>([]);
   const [overrideTick, setOverrideTick] = useState(0);
 
@@ -232,6 +232,9 @@ export function ProjectSheet({ project, open, onOpenChange, onProjectUpdate, onM
               </h2>
               <p className="typo-descriptor mt-0.5 truncate">{project.address}</p>
             </div>
+            {canEdit && project.column !== 'completed' && project.column !== 'cancelled' && project.column !== 'archived' && onCloseProject && (
+              <ProjectClosureAction project={project} userName={user?.name} onClose={onCloseProject} />
+            )}
           </div>
 
           <div className="flex items-center gap-2 mb-3">
@@ -337,54 +340,6 @@ export function ProjectSheet({ project, open, onOpenChange, onProjectUpdate, onM
           </div>
         </Tabs>
 
-        {/* Close project */}
-        {canEdit && (
-          <div className="px-5 py-4 border-t border-border shrink-0">
-            {!showCloseForm ? (
-              <Button
-                variant="ghost"
-                className="w-full gap-2 text-destructive hover:text-destructive hover:bg-destructive/10"
-                onClick={() => setShowCloseForm(true)}
-              >
-                <XCircle size={16} /> Закрыть проект
-              </Button>
-            ) : (
-              <div className="space-y-3">
-                <p className="typo-section-label">Причина закрытия</p>
-                <Textarea
-                  placeholder="Опишите причину закрытия проекта..."
-                  value={closeReason}
-                  onChange={(e) => setCloseReason(e.target.value)}
-                  className="min-h-[80px] resize-none"
-                />
-                <div className="flex gap-2">
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    className="flex-1"
-                    disabled={!closeReason.trim()}
-                    onClick={() => {
-                      onCloseProject?.(project.id, closeReason.trim());
-                      setShowCloseForm(false);
-                      setCloseReason('');
-                      onOpenChange(false);
-                      toast.success('Проект закрыт');
-                    }}
-                  >
-                    Подтвердить закрытие
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => { setShowCloseForm(false); setCloseReason(''); }}
-                  >
-                    Отмена
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
       </SheetContent>
     </Sheet>
   );

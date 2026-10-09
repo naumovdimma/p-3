@@ -1862,7 +1862,7 @@ export default function EngineerBoard() {
       // Closed ordinary projects must not resurrect browser-only manual tasks.
       const closedProjectIds = new Set(
         loadedProjects
-          .filter((project) => project.column === 'completed' || project.column === 'cancelled')
+          .filter((project) => project.column === 'completed' || project.column === 'cancelled' || project.column === 'archived')
           .map((project) => String(project.id)),
       );
       const activeLocalManual = localManual.filter((task) => !closedProjectIds.has(String(task.project_id)));

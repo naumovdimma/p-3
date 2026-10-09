@@ -39,7 +39,7 @@ function buildStageTasks(project: Project, manualTasks: ProjectTask[]): ProjectT
 }
 
 function getProgress(project: Project, stageTasks: ProjectTask[]): number {
-  if (project.column === 'cancelled') return 0;
+  if (project.column === 'cancelled' || project.column === 'archived') return 0;
   if (project.column === 'completed') return 100;
   const idx = PROGRESS_STAGES.indexOf(project.column);
   if (idx < 0) return 0;
@@ -98,7 +98,7 @@ export function KanbanCard({ project, commentCount = 0, onOpen, onDragStart, onC
     };
   }, [project.id, project.column, project.title]);
 
-  const isTerminal = project.column === 'completed' || project.column === 'cancelled';
+  const isTerminal = project.column === 'completed' || project.column === 'cancelled' || project.column === 'archived';
   const stageTasks = buildStageTasks(project, manualTasks);
   const progress = getProgress(project, stageTasks);
   const activeTask = isTerminal ? null : getActiveTask(stageTasks);
@@ -142,6 +142,27 @@ export function KanbanCard({ project, commentCount = 0, onOpen, onDragStart, onC
           <MapPin size={13} className="shrink-0" />
           <span className="truncate">{project.address}</span>
         </div>
+
+        {project.aftercare.closure && (
+          <div
+            className={cn(
+              'inline-flex max-w-full items-center gap-1.5 rounded-full px-2 py-1 mb-3 text-xs font-medium',
+              project.aftercare.closure.future_cooperation === 'possible'
+                ? 'bg-status-info-bg text-status-info'
+                : 'bg-muted text-muted-foreground',
+            )}
+            title={project.aftercare.closure.reason}
+          >
+            {project.aftercare.closure.future_cooperation === 'possible' ? (
+              <>
+                <span>Связаться позже</span>
+                {project.aftercare.closure.follow_up_date && <span>· {project.aftercare.closure.follow_up_date}</span>}
+              </>
+            ) : (
+              <span>Архив · не связываться</span>
+            )}
+          </div>
+        )}
 
         {/* Active task indicator */}
         {activeTask && (

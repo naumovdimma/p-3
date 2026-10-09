@@ -81,7 +81,7 @@ const STAGE_ACCESS_OVERRIDES: Partial<Record<KanbanColumn, AccessOverrides>> = {
   },
 };
 
-const CLOSED_COLUMN: KanbanColumn = 'cancelled';
+const CLOSED_COLUMNS: KanbanColumn[] = ['cancelled', 'archived'];
 
 export function canCreateProject(role: UserRole | null | undefined): boolean {
   if (!role) return false;
@@ -106,7 +106,7 @@ export function getProjectAccessMode(
   if (!role) return 'view';
 
   // Закрытый/отменённый проект — view для всех, кроме director/admin.
-  const isClosed = project.is_closed === true || project.column === CLOSED_COLUMN;
+  const isClosed = project.is_closed === true || CLOSED_COLUMNS.includes(project.column);
   if (isClosed && role !== 'director' && role !== 'admin') {
     return 'view';
   }

@@ -25,6 +25,7 @@ export interface KanbanFilters {
   leadSources: LeadSource[];
   paymentStatus: ('paid' | 'unpaid' | 'any')[];
   systems: ('fire' | 'soue' | 'video' | 'access' | 'alarm')[];
+  closureStatus: ('follow_up' | 'archive')[];
 }
 
 export type SortKey =
@@ -43,6 +44,7 @@ export const emptyFilters: KanbanFilters = {
   leadSources: [],
   paymentStatus: [],
   systems: [],
+  closureStatus: [],
 };
 
 // ── Label maps ──
@@ -132,6 +134,13 @@ export function applyFilters(projects: Project[], filters: KanbanFilters): Proje
       if (!filters.systems.some(s => has[s])) return false;
     }
 
+    if (filters.closureStatus.length > 0) {
+      const closure = p.aftercare.closure;
+      if (!closure) return false;
+      const status = closure.future_cooperation === 'possible' ? 'follow_up' : 'archive';
+      if (!filters.closureStatus.includes(status)) return false;
+    }
+
     return true;
   });
 }
@@ -175,6 +184,7 @@ function countActiveFilters(filters: KanbanFilters): number {
   if (filters.leadSources.length) count++;
   if (filters.paymentStatus.length) count++;
   if (filters.systems.length) count++;
+  if (filters.closureStatus.length) count++;
   return count;
 }
 
@@ -325,6 +335,19 @@ export function KanbanToolbar({
                 selected={filters.systems}
                 onChange={v => update({ systems: v as any })}
                 labels={systemLabels as any}
+              />
+            </div>
+
+            <Separator />
+
+            {/* Closed project outcomes */}
+            <div>
+              <Label className="typo-section-label text-xs mb-2 block">Закрытие проекта</Label>
+              <CheckboxGroup
+                items={['follow_up', 'archive'] as ('follow_up' | 'archive')[]}
+                selected={filters.closureStatus}
+                onChange={v => update({ closureStatus: v })}
+                labels={{ follow_up: 'Связаться позже', archive: 'Архив: не связываться' }}
               />
             </div>
 

@@ -16,7 +16,7 @@ export const FUNNEL_ORDER: KanbanColumn[] = [
   'mounting', 'commissioning', 'handover_112', 'documents', 'maintenance',
 ];
 
-const CLOSED: KanbanColumn[] = ['completed', 'cancelled'];
+const CLOSED: KanbanColumn[] = ['completed', 'cancelled', 'archived'];
 
 export function daysBetween(a: Date | string, b: Date | string): number {
   return Math.round((new Date(b).getTime() - new Date(a).getTime()) / DAY);
@@ -358,7 +358,7 @@ export function buildKPI(
   const active = projects.filter(isActive);
   const contractIndex = FUNNEL_ORDER.indexOf('supply');
   const reachedContract = projects.filter(
-    (p) => p.column !== 'cancelled' && (p.column === 'completed' || FUNNEL_ORDER.indexOf(p.column) >= contractIndex),
+    (p) => p.column !== 'cancelled' && p.column !== 'archived' && (p.column === 'completed' || FUNNEL_ORDER.indexOf(p.column) >= contractIndex),
   );
 
   const cycles = projects

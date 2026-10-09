@@ -95,7 +95,7 @@ export interface CPOutcomeHistoryEntry {
 }
 
 
-export type KanbanColumn = 'incoming' | 'sales_quiz' | 'cp_approval' | 'supply' | 'installation' | 'mounting' | 'commissioning' | 'handover_112' | 'documents' | 'maintenance' | 'completed' | 'cancelled';
+export type KanbanColumn = 'incoming' | 'sales_quiz' | 'cp_approval' | 'supply' | 'installation' | 'mounting' | 'commissioning' | 'handover_112' | 'documents' | 'maintenance' | 'completed' | 'cancelled' | 'archived';
 
 export type EmployeeRole = 'head_manager' | 'object_manager' | 'engineer' | 'designer' | 'supply' | 'accountant' | 'tender_specialist' | 'commissioning_engineer' | 'service_engineer' | 'installation_team';
 
@@ -696,7 +696,21 @@ export interface AftercareStage {
   upsell_contacted_at?: string;
   /** Созданный из проекта договор ТО (/monthly) */
   monthly_project_id?: string;
+  /** Итог завершения проекта и договорённости о повторном контакте. */
+  closure?: ProjectClosure;
   claims: WarrantyClaim[];
+}
+
+export type ProjectClosureDisposition = 'work_completed' | 'deal_not_concluded';
+export type ProjectFutureCooperation = 'possible' | 'no';
+
+export interface ProjectClosure {
+  disposition: ProjectClosureDisposition;
+  future_cooperation: ProjectFutureCooperation;
+  reason: string;
+  follow_up_date?: string;
+  closed_at: string;
+  closed_by?: string;
 }
 
 

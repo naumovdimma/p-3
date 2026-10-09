@@ -526,7 +526,7 @@ export function generateAllProjectTasks(projects: Project[]): ProjectTask[] {
 export function filterCancelledProjectTasks(tasks: ProjectTask[], projects: Project[]): ProjectTask[] {
   const closedProjectIds = new Set(
     projects
-      .filter((project) => project.column === 'completed' || project.column === 'cancelled')
+      .filter((project) => project.column === 'completed' || project.column === 'cancelled' || project.column === 'archived')
       .map((project) => String(project.id)),
   );
   return tasks.filter((task) => !closedProjectIds.has(String(task.project_id)));
