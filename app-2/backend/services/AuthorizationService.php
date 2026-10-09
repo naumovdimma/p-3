@@ -73,7 +73,7 @@ final class AuthorizationService
         if (in_array($action, ['index', 'view', 'counts'], true)) {
             return 'read';
         }
-        if (in_array($action, ['create', 'upsert', 'bulk-upsert'], true)) {
+        if (in_array($action, ['create', 'upsert', 'bulk-upsert', 'create-contract-pair'], true)) {
             return 'create';
         }
         if (in_array($action, ['assign-installer', 'request-installer', 'assign-designer', 'request-designer', 'unassign-designer', 'assign-survey', 'request-survey', 'unassign-survey'], true)) return $action;

@@ -4,12 +4,14 @@ namespace backend\controllers;
 
 use backend\models\File;
 use backend\models\MaintenanceVisit;
+use backend\models\Employee;
+use backend\services\AuthenticationService;
+use backend\services\AuthorizationService;
+use backend\services\ContractFilePairService;
 use backend\models\Task;
 use backend\services\ProjectStorageService;
 use Yii;
 use yii\web\UploadedFile;
-use backend\models\Employee;
-use backend\services\AuthenticationService;
 
 class FileController extends BaseApiController
 {
@@ -123,6 +125,54 @@ class FileController extends BaseApiController
 
         Yii::$app->response->statusCode = 201;
         return $model;
+    }
+
+    /** Save a contract PDF and DOCX as one idempotent server-side operation. */
+    public function actionCreateContractPair(): array
+    {
+        $requestId = (string) Yii::$app->request->post('request_id', '');
+        if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $requestId)) {
+            throw new \yii\web\BadRequestHttpException('A valid request_id is required');
+        }
+        $requestFingerprint = Yii::$app->request->post('request_fingerprint');
+        if (!is_string($requestFingerprint) || $requestFingerprint === '' || strlen($requestFingerprint) > 120000) {
+            throw new \yii\web\BadRequestHttpException('A valid request_fingerprint is required');
+        }
+
+        $entityType = (string) Yii::$app->request->post('entity_type', '');
+        $entityIdValue = Yii::$app->request->post('entity_id');
+        if (!is_scalar($entityIdValue) || !ctype_digit((string) $entityIdValue) || (int) $entityIdValue < 1) {
+            throw new \yii\web\BadRequestHttpException('A positive entity_id is required');
+        }
+        $entityId = (int) $entityIdValue;
+        $projectIdValue = Yii::$app->request->post('project_id');
+        if ($projectIdValue === null || $projectIdValue === '') {
+            $projectId = null;
+        } elseif (is_scalar($projectIdValue) && ctype_digit((string) $projectIdValue) && (int) $projectIdValue > 0) {
+            $projectId = (int) $projectIdValue;
+        } else {
+            throw new \yii\web\BadRequestHttpException('project_id must be a positive integer');
+        }
+
+        // Match the access policy of the existing file-upload endpoint.
+        $user = AuthorizationService::require('file', 'create-contract-pair');
+        $pdf = UploadedFile::getInstanceByName('pdf');
+        $docx = UploadedFile::getInstanceByName('docx');
+        if (!$pdf || !$docx) {
+            throw new \yii\web\BadRequestHttpException('Both pdf and docx files are required');
+        }
+
+        $employee = Employee::findOne(['user_id' => $user->id]);
+        return ContractFilePairService::save(
+            $requestId,
+            $entityType,
+            $entityId,
+            $projectId,
+            $requestFingerprint,
+            $pdf,
+            $docx,
+            $employee ? (int) $employee->id : null,
+        );
     }
 
     public function actionDelete(int $id): array

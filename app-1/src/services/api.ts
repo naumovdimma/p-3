@@ -491,6 +491,32 @@ export const filesApi = {
     }
   },
 
+  async uploadContractPair(
+    target: { entityType: 'project' | 'monthly_project'; entityId: string | number; projectId?: string | number },
+    files: Array<{ blob: Blob; fileName: string; mimeType: string }>,
+    requestId: string,
+    requestFingerprint: string,
+  ): Promise<void> {
+    if (files.length !== 2
+      || files.filter((file) => file.mimeType === 'application/pdf').length !== 1
+      || files.filter((file) => file.mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document').length !== 1) {
+      throw new Error('Для договора нужны PDF и Word');
+    }
+    if (!(await isBackendAvailable())) throw new Error('Бэкенд недоступен — договор не сохранён');
+
+    const fd = new FormData();
+    fd.append('request_id', requestId);
+    fd.append('request_fingerprint', requestFingerprint);
+    fd.append('entity_type', target.entityType);
+    fd.append('entity_id', String(target.entityId));
+    if (target.projectId !== undefined) fd.append('project_id', String(target.projectId));
+    for (const file of files) {
+      const field = file.mimeType === 'application/pdf' ? 'pdf' : 'docx';
+      fd.append(field, new File([file.blob], file.fileName, { type: file.mimeType }));
+    }
+    await http.upload('/file/contract-pair', fd);
+  },
+
   async uploadForTask(taskId: number, projectId: string, file: File, type: string): Promise<UploadedFile> {
     if (!(await isBackendAvailable())) throw new Error('Бэкенд недоступен — файл не загружен');
     const fd = new FormData();
@@ -519,12 +545,6 @@ export const filesApi = {
         console.warn('[filesApi.delete] Backend error', e);
       }
     }
-  },
-
-  /** Strict deletion for rollback paths that must know whether cleanup succeeded. */
-  async deleteStrict(fileId: string): Promise<void> {
-    if (!(await isBackendAvailable())) throw new Error('Backend unavailable');
-    await http.delete(`/file/${fileId}`);
   },
 
 };

@@ -36,7 +36,6 @@ import { toast } from 'sonner';
 import { getTaskStatusOverrides, saveTaskStatusOverride } from '@/services/task-status-overrides';
 import { cn } from '@/lib/utils';
 import { monthlyApi, monthlyFilesApi } from '@/services/monthly-projects';
-import { saveContractFilePair } from '@/services/contract-file-persistence';
 import { filesApi, employeesApi } from '@/services/api';
 import { getExtFromName } from '@/hooks/useProjectFiles';
 import type { Employee } from '@/types/project';
@@ -1230,6 +1229,7 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
         open={contractOpen}
         onOpenChange={setContractOpen}
         titleText="Договор на ежемесячные услуги — ООО «Р-3 ГРУП»"
+        generationScope={`monthly-project:${project.id}`}
         prefill={{
           number: String(project.request_number || ''),
           object_name: project.title || '',
@@ -1258,17 +1258,8 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
             },
           ],
         }}
-        onGenerated={async (files) => {
-          await saveContractFilePair(
-            files,
-            (file) => monthlyFilesApi.upload(
-              project.id,
-              null,
-              'contract',
-              new File([file.blob], file.fileName, { type: file.mimeType }),
-            ),
-            (fileId) => monthlyFilesApi.removeStrict(project.id, fileId),
-          );
+        onGenerated={async (files, requestId, requestFingerprint) => {
+          await monthlyFilesApi.uploadContractPair(project.id, files, requestId, requestFingerprint);
         }}
       />
 

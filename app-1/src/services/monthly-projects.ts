@@ -4,6 +4,7 @@
 // server response. UI keeps working via subscribeMonthly() notifications.
 
 import { http, isBackendAvailable } from '@/services/http-client';
+import { filesApi } from '@/services/api';
 import type {
   MonthlyProject,
   MonthlyServiceCycle,
@@ -933,6 +934,21 @@ export const monthlyFilesApi = {
     return String(result.id);
   },
 
+  async uploadContractPair(
+    monthlyProjectId: string,
+    files: Array<{ blob: Blob; fileName: string; mimeType: string }>,
+    requestId: string,
+    requestFingerprint: string,
+  ): Promise<void> {
+    await filesApi.uploadContractPair(
+      { entityType: 'monthly_project', entityId: monthlyProjectId },
+      files,
+      requestId,
+      requestFingerprint,
+    );
+    await refreshOne(monthlyProjectId);
+  },
+
   async remove(monthlyProjectId: string, fileId: string): Promise<void> {
     if (!(await isBackendAvailable())) return;
     try {
@@ -943,12 +959,6 @@ export const monthlyFilesApi = {
     await refreshOne(monthlyProjectId);
   },
 
-  /** Strict deletion for contract-pair rollback; unlike remove, propagates errors. */
-  async removeStrict(monthlyProjectId: string, fileId: string): Promise<void> {
-    if (!(await isBackendAvailable())) throw new Error('Бэкенд недоступен — не удалось отменить частичное сохранение');
-    await http.delete(`/file/${fileId}`);
-    await refreshOne(monthlyProjectId);
-  },
 };
 
 // Kick off the initial load in the background so the first render has data

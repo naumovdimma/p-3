@@ -22,6 +22,7 @@ check_status /api/project 401
 check_status /api/monthly-project 401
 check_status /api/monthly-service-cycle 401
 check_status /api/comment 401
+check_status /api/file/contract-pair 401 POST
 check_status /api/chat/conversations 401
 check_status /api/notifications 401
 check_status /api/legal-entity 401

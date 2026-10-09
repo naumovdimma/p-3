@@ -96,6 +96,7 @@ return [
                 'DELETE api/task-status-override/<id>' => 'task-status-override/delete',
                 'POST api/task/sync-auto' => 'task/sync-auto',
                 'GET api/file/project-pnr' => 'file/project-pnr',
+                'POST api/file/contract-pair' => 'file/create-contract-pair',
                 'POST api/file/<id:\d+>/move' => 'file/move',
 
                 // ── Notifications ──

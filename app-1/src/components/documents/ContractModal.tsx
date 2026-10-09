@@ -27,7 +27,7 @@ import { ContractRequisitesSection } from './ContractRequisitesSection';
 import { ContractObjectsFields } from './ContractObjectsFields';
 import { editorTextFor, highlightedEditorHtml, sectionsFromEditorText, updateDynamicValues } from './contract-editor-content';
 import { generateContractDocx } from '@/services/docx-generators';
-import { ContractFileSaveError, saveProjectContractFilePair, type GeneratedContractFile } from '@/services/contract-file-persistence';
+import { saveContractFilePair, type GeneratedContractFile } from '@/services/contract-file-persistence';
 const BANK_STORAGE_KEY = 'r3-invoice-bank-details';
 function loadBank(): BankDetails {
   try {
@@ -61,11 +61,13 @@ interface Props {
   /** Если указан — обе версии договора сохраняются в документы проекта. */
   projectId?: string | number;
   /** Кастомное сохранение обеих версий договора (например, в ежемесячный проект). */
-  onGenerated?: (files: GeneratedContractFile[]) => Promise<void> | void;
+  onGenerated?: (files: GeneratedContractFile[], requestId: string, requestFingerprint: string) => Promise<void> | void;
+  /** Отличает операции одного конструктора для разных карточек. */
+  generationScope?: string;
   /** Заголовок модалки */
   titleText?: string;
 }
-export function ContractModal({ open, onOpenChange, prefill, projectId, onGenerated, titleText }: Props) {
+export function ContractModal({ open, onOpenChange, prefill, projectId, onGenerated, generationScope, titleText }: Props) {
   const [number, setNumber] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [city, setCity] = useState('Москва');
@@ -92,6 +94,7 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
   const [editing, setEditing] = useState(true);
   const [busy, setBusy] = useState(false);
   const dynamicDataRef = useRef<ContractData | null>(null);
+  const pendingSaveRef = useRef<{ fingerprint: string; requestId: string } | null>(null);
   // Parents build the prefill object from live CRM/project state. Keep a
   // stable value-based key so an async questionnaire response is applied
   // while the modal is open, without resetting it on every parent render.
@@ -256,32 +259,29 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
         { blob: pdfBlob, fileName: pdfName, mimeType: 'application/pdf' },
         { blob: docxBlob, fileName: pdfName.replace(/\.pdf$/i, '.docx'), mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
       ];
+      const fingerprint = JSON.stringify({ projectId: projectId ?? null, generationScope: generationScope ?? null, contract: pdfData });
+      if (pendingSaveRef.current?.fingerprint !== fingerprint) {
+        pendingSaveRef.current = { fingerprint, requestId: crypto.randomUUID() };
+      }
+      const requestId = pendingSaveRef.current.requestId;
 
-      // Generation is a single operation: both formats are persisted together.
-      // Downloads intentionally live in the project card, not in this editor.
+      // The server commits both formats in one database transaction. Retain
+      // requestId on errors so an unchanged retry returns the already-saved pair.
       if (onGenerated) {
-        await onGenerated(files);
+        await onGenerated(files, requestId, fingerprint);
       } else if (projectId) {
-        await saveProjectContractFilePair(String(projectId), files);
+        await saveContractFilePair({ entityType: 'project', entityId: projectId, projectId }, files, requestId, fingerprint);
         window.dispatchEvent(new CustomEvent('project-files-changed', { detail: { projectId: String(projectId) } }));
       } else {
         toast.error('Договор не сохранён: откройте конструктор из карточки проекта.');
         return;
       }
+      pendingSaveRef.current = null;
       toast.success('Договор сформирован в PDF и Word');
       onOpenChange(false);
     } catch (e) {
       console.error('[ContractModal] generate failed', e);
-      if (e instanceof ContractFileSaveError) {
-        if (e.cleanupFailed) {
-          if (projectId) window.dispatchEvent(new CustomEvent('project-files-changed', { detail: { projectId: String(projectId) } }));
-          toast.error('Не удалось сохранить обе версии. Проверьте документы: частично загруженный файл мог остаться.');
-        } else {
-          toast.error('Не удалось сохранить договор. Частично загруженные версии удалены; можно безопасно повторить попытку.');
-        }
-        return;
-      }
-      toast.error('Не удалось сформировать договор');
+      toast.error('Не удалось подтвердить сохранение договора. Повторите попытку — сервер проверит предыдущую отправку и не создаст дубликат.');
     } finally {
       setBusy(false);
     }
