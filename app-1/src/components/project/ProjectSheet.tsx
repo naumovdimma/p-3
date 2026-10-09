@@ -225,8 +225,8 @@ export function ProjectSheet({ project, open, onOpenChange, onProjectUpdate, onM
 
 
         <div className="px-5 pt-5 pb-3 border-b border-border shrink-0">
-          <div className="flex items-start justify-between gap-3 mb-2">
-            <div className="flex-1 min-w-0 pr-10">
+          <div className="flex items-start justify-between gap-3 mb-2 pr-20">
+            <div className="flex-1 min-w-0">
               <h2 className="typo-h3 truncate">
                 {project.title}
               </h2>
@@ -235,7 +235,7 @@ export function ProjectSheet({ project, open, onOpenChange, onProjectUpdate, onM
           </div>
 
           {canEdit && project.column !== 'completed' && project.column !== 'cancelled' && project.column !== 'archived' && onCloseProject && (
-            <div className="flex justify-end mb-3">
+            <div className="absolute right-12 top-3 z-10">
               <ProjectClosureAction project={project} userName={user?.name} onClose={onCloseProject} />
             </div>
           )}
