@@ -6,8 +6,7 @@ import { ProjectClosureAction } from './ProjectClosureAction';
 const project = { id: '17' } as Project;
 
 async function openCloseDialog() {
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Действия проекта' }), { key: 'Enter', code: 'Enter' });
-  fireEvent.click(await screen.findByRole('menuitem', { name: /Завершить проект/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Завершить проект' }));
 }
 
 describe('ProjectClosureAction', () => {

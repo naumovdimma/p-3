@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Archive, CheckCircle2, MoreHorizontal, XCircle } from 'lucide-react';
+import { Archive, CheckCircle2, XCircle } from 'lucide-react';
 import type { Project, ProjectClosure, ProjectClosureDisposition, ProjectFutureCooperation } from '@/types/project';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,7 +7,6 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
 
 interface ProjectClosureActionProps {
@@ -62,24 +61,17 @@ export function ProjectClosureAction({ project, userName, onClose }: ProjectClos
 
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon" aria-label="Действия проекта" title="Действия проекта">
-            <MoreHorizontal size={17} />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            className="text-destructive focus:text-destructive"
-            onSelect={() => {
-              reset();
-              setOpen(true);
-            }}
-          >
-            <XCircle size={15} className="mr-2" /> Завершить проект…
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <Button
+        type="button"
+        variant="outline"
+        className="gap-2 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+        onClick={() => {
+          reset();
+          setOpen(true);
+        }}
+      >
+        <XCircle size={15} /> Завершить проект
+      </Button>
 
       <Dialog open={open} onOpenChange={(next) => { if (!saving) setOpen(next); }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">

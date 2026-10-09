@@ -226,16 +226,19 @@ export function ProjectSheet({ project, open, onOpenChange, onProjectUpdate, onM
 
         <div className="px-5 pt-5 pb-3 border-b border-border shrink-0">
           <div className="flex items-start justify-between gap-3 mb-2">
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0 pr-10">
               <h2 className="typo-h3 truncate">
                 {project.title}
               </h2>
               <p className="typo-descriptor mt-0.5 truncate">{project.address}</p>
             </div>
-            {canEdit && project.column !== 'completed' && project.column !== 'cancelled' && project.column !== 'archived' && onCloseProject && (
-              <ProjectClosureAction project={project} userName={user?.name} onClose={onCloseProject} />
-            )}
           </div>
+
+          {canEdit && project.column !== 'completed' && project.column !== 'cancelled' && project.column !== 'archived' && onCloseProject && (
+            <div className="flex justify-end mb-3">
+              <ProjectClosureAction project={project} userName={user?.name} onClose={onCloseProject} />
+            </div>
+          )}
 
           <div className="flex items-center gap-2 mb-3">
             <span className="status-chip bg-secondary text-secondary-foreground">{COLUMN_LABELS[project.column]}</span>
