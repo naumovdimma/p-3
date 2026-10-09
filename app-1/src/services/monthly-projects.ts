@@ -911,7 +911,7 @@ export const monthlyFilesApi = {
     cycleId: string | null,
     category: string,
     file: File,
-  ): Promise<void> {
+  ): Promise<string> {
     if (!(await isBackendAvailable())) {
       throw new Error('Бэкенд недоступен — файл не загружен');
     }
@@ -925,8 +925,12 @@ export const monthlyFilesApi = {
       fd.append('entity_id', monthlyProjectId);
     }
     fd.append('category', category);
-    await http.upload('/file', fd);
+    const result = await http.upload<{ id?: string | number }>('/file', fd);
+    if (result?.id === undefined || result?.id === null) {
+      throw new Error('Сервер не вернул идентификатор сохранённого файла');
+    }
     await refreshOne(monthlyProjectId);
+    return String(result.id);
   },
 
   async remove(monthlyProjectId: string, fileId: string): Promise<void> {
@@ -936,6 +940,13 @@ export const monthlyFilesApi = {
     } catch (e) {
       console.warn('[monthly] file delete failed', e);
     }
+    await refreshOne(monthlyProjectId);
+  },
+
+  /** Strict deletion for contract-pair rollback; unlike remove, propagates errors. */
+  async removeStrict(monthlyProjectId: string, fileId: string): Promise<void> {
+    if (!(await isBackendAvailable())) throw new Error('Бэкенд недоступен — не удалось отменить частичное сохранение');
+    await http.delete(`/file/${fileId}`);
     await refreshOne(monthlyProjectId);
   },
 };

@@ -7,7 +7,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { FileText, Plus, Trash2, User, Loader2, ListChecks, Pencil, RotateCcw, Database } from 'lucide-react';
 import { toast } from 'sonner';
-import { filesApi } from '@/services/api';
 import { R3_BANK_DEFAULTS, type BankDetails } from '@/services/invoice-pdf-generator';
 import {
   buildContractSections,
@@ -28,6 +27,7 @@ import { ContractRequisitesSection } from './ContractRequisitesSection';
 import { ContractObjectsFields } from './ContractObjectsFields';
 import { editorTextFor, highlightedEditorHtml, sectionsFromEditorText, updateDynamicValues } from './contract-editor-content';
 import { generateContractDocx } from '@/services/docx-generators';
+import { ContractFileSaveError, saveProjectContractFilePair, type GeneratedContractFile } from '@/services/contract-file-persistence';
 const BANK_STORAGE_KEY = 'r3-invoice-bank-details';
 function loadBank(): BankDetails {
   try {
@@ -58,10 +58,10 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   prefill?: ContractPrefill;
-  /** Если указан — PDF дополнительно сохраняется в документы проекта */
+  /** Если указан — обе версии договора сохраняются в документы проекта. */
   projectId?: string | number;
-  /** Кастомное сохранение PDF (например, в документы ежемесячного проекта) */
-  onGenerated?: (blob: Blob, fileName: string) => Promise<void> | void;
+  /** Кастомное сохранение обеих версий договора (например, в ежемесячный проект). */
+  onGenerated?: (files: GeneratedContractFile[]) => Promise<void> | void;
   /** Заголовок модалки */
   titleText?: string;
 }
@@ -260,21 +260,27 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
       // Generation is a single operation: both formats are persisted together.
       // Downloads intentionally live in the project card, not in this editor.
       if (onGenerated) {
-        for (const file of files) await onGenerated(file.blob, file.fileName);
+        await onGenerated(files);
       } else if (projectId) {
-        for (const file of files) {
-          await filesApi.upload(
-            String(projectId),
-            new File([file.blob], file.fileName, { type: file.mimeType }),
-            'contract_draft',
-          );
-        }
+        await saveProjectContractFilePair(String(projectId), files);
         window.dispatchEvent(new CustomEvent('project-files-changed', { detail: { projectId: String(projectId) } }));
+      } else {
+        toast.error('Договор не сохранён: откройте конструктор из карточки проекта.');
+        return;
       }
       toast.success('Договор сформирован в PDF и Word');
       onOpenChange(false);
     } catch (e) {
       console.error('[ContractModal] generate failed', e);
+      if (e instanceof ContractFileSaveError) {
+        if (e.cleanupFailed) {
+          if (projectId) window.dispatchEvent(new CustomEvent('project-files-changed', { detail: { projectId: String(projectId) } }));
+          toast.error('Не удалось сохранить обе версии. Проверьте документы: частично загруженный файл мог остаться.');
+        } else {
+          toast.error('Не удалось сохранить договор. Частично загруженные версии удалены; можно безопасно повторить попытку.');
+        }
+        return;
+      }
       toast.error('Не удалось сформировать договор');
     } finally {
       setBusy(false);

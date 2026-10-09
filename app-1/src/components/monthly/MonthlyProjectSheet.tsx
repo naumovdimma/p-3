@@ -36,6 +36,7 @@ import { toast } from 'sonner';
 import { getTaskStatusOverrides, saveTaskStatusOverride } from '@/services/task-status-overrides';
 import { cn } from '@/lib/utils';
 import { monthlyApi, monthlyFilesApi } from '@/services/monthly-projects';
+import { saveContractFilePair } from '@/services/contract-file-persistence';
 import { filesApi, employeesApi } from '@/services/api';
 import { getExtFromName } from '@/hooks/useProjectFiles';
 import type { Employee } from '@/types/project';
@@ -1257,18 +1258,16 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
             },
           ],
         }}
-        onGenerated={async (blob, fileName) => {
-          await monthlyFilesApi.upload(
-            project.id,
-            null,
-            'contract',
-            new File([blob], fileName, {
-              type: fileName.toLowerCase().endsWith('.xlsx')
-                ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-                : fileName.toLowerCase().endsWith('.docx')
-                ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-                : 'application/pdf',
-            }),
+        onGenerated={async (files) => {
+          await saveContractFilePair(
+            files,
+            (file) => monthlyFilesApi.upload(
+              project.id,
+              null,
+              'contract',
+              new File([file.blob], file.fileName, { type: file.mimeType }),
+            ),
+            (fileId) => monthlyFilesApi.removeStrict(project.id, fileId),
           );
         }}
       />

@@ -521,6 +521,12 @@ export const filesApi = {
     }
   },
 
+  /** Strict deletion for rollback paths that must know whether cleanup succeeded. */
+  async deleteStrict(fileId: string): Promise<void> {
+    if (!(await isBackendAvailable())) throw new Error('Backend unavailable');
+    await http.delete(`/file/${fileId}`);
+  },
+
 };
 
 export const timelineApi = {
