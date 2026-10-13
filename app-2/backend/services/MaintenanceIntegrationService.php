@@ -451,7 +451,7 @@ final class MaintenanceIntegrationService
                     'employee_id' => (int) $responsible->id,
                     'name' => (string) $responsible->name,
                 ] : null,
-                'contact' => $object->contacts_on_site ?? [],
+                'contact' => self::contactSummaries($object->contacts_on_site ?? []),
                 'maintenance' => [
                     'maintenance_id' => $visit ? (int) $visit->id : null,
                     'status' => $visit?->status,
@@ -468,6 +468,24 @@ final class MaintenanceIntegrationService
             ];
         }
         return $items;
+    }
+
+    /** @param mixed $contacts @return array<int, array<string, mixed>> */
+    private static function contactSummaries($contacts): array
+    {
+        if (!is_array($contacts)) {
+            return [];
+        }
+
+        $publicFields = array_fill_keys(['id', 'name', 'role', 'phone', 'email'], true);
+        $summaries = [];
+        foreach ($contacts as $contact) {
+            if (is_array($contact)) {
+                $summaries[] = array_intersect_key($contact, $publicFields);
+            }
+        }
+
+        return $summaries;
     }
 
     /** @return array<string, mixed> */
