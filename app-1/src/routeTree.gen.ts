@@ -14,6 +14,7 @@ import { Route as SplatRouteImport } from './routes/$'
 import { Route as ChatRouteImport } from './routes/chat'
 import { Route as DocumentsRouteImport } from './routes/documents'
 import { Route as FinanceRouteImport } from './routes/finance'
+import { Route as FinanceWorkspaceRouteImport } from './routes/finance-workspace'
 import { Route as LeadsRouteImport } from './routes/leads'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MonthlyRouteImport } from './routes/monthly'
@@ -48,6 +49,11 @@ const DocumentsRoute = DocumentsRouteImport.update({
 const FinanceRoute = FinanceRouteImport.update({
   id: '/finance',
   path: '/finance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FinanceWorkspaceRoute = FinanceWorkspaceRouteImport.update({
+  id: '/finance-workspace',
+  path: '/finance-workspace',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LeadsRoute = LeadsRouteImport.update({
@@ -107,6 +113,7 @@ export interface FileRoutesByFullPath {
   '/chat': typeof ChatRoute
   '/documents': typeof DocumentsRoute
   '/finance': typeof FinanceRoute
+  '/finance-workspace': typeof FinanceWorkspaceRoute
   '/leads': typeof LeadsRoute
   '/login': typeof LoginRoute
   '/monthly': typeof MonthlyRoute
@@ -124,6 +131,7 @@ export interface FileRoutesByTo {
   '/chat': typeof ChatRoute
   '/documents': typeof DocumentsRoute
   '/finance': typeof FinanceRoute
+  '/finance-workspace': typeof FinanceWorkspaceRoute
   '/leads': typeof LeadsRoute
   '/login': typeof LoginRoute
   '/monthly': typeof MonthlyRoute
@@ -142,6 +150,7 @@ export interface FileRoutesById {
   '/chat': typeof ChatRoute
   '/documents': typeof DocumentsRoute
   '/finance': typeof FinanceRoute
+  '/finance-workspace': typeof FinanceWorkspaceRoute
   '/leads': typeof LeadsRoute
   '/login': typeof LoginRoute
   '/monthly': typeof MonthlyRoute
@@ -161,6 +170,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/documents'
     | '/finance'
+    | '/finance-workspace'
     | '/leads'
     | '/login'
     | '/monthly'
@@ -178,6 +188,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/documents'
     | '/finance'
+    | '/finance-workspace'
     | '/leads'
     | '/login'
     | '/monthly'
@@ -195,6 +206,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/documents'
     | '/finance'
+    | '/finance-workspace'
     | '/leads'
     | '/login'
     | '/monthly'
@@ -213,6 +225,7 @@ export interface RootRouteChildren {
   ChatRoute: typeof ChatRoute
   DocumentsRoute: typeof DocumentsRoute
   FinanceRoute: typeof FinanceRoute
+  FinanceWorkspaceRoute: typeof FinanceWorkspaceRoute
   LeadsRoute: typeof LeadsRoute
   LoginRoute: typeof LoginRoute
   MonthlyRoute: typeof MonthlyRoute
@@ -260,6 +273,13 @@ declare module '@tanstack/react-router' {
       path: '/finance'
       fullPath: '/finance'
       preLoaderRoute: typeof FinanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/finance-workspace': {
+      id: '/finance-workspace'
+      path: '/finance-workspace'
+      fullPath: '/finance-workspace'
+      preLoaderRoute: typeof FinanceWorkspaceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/leads': {
@@ -341,6 +361,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRoute,
   DocumentsRoute: DocumentsRoute,
   FinanceRoute: FinanceRoute,
+  FinanceWorkspaceRoute: FinanceWorkspaceRoute,
   LeadsRoute: LeadsRoute,
   LoginRoute: LoginRoute,
   MonthlyRoute: MonthlyRoute,

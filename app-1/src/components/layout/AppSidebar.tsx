@@ -3,7 +3,7 @@ import { useLocation } from '@/lib/router-compat';
 import { Link } from '@tanstack/react-router';
 import {
   LayoutDashboard, Users, Settings, ChevronLeft, ChevronRight,
-  ShieldCheck, Warehouse, TrendingUp, BookOpen, LogOut, Wrench, MessageSquare, X, Repeat, Building2,
+  ShieldCheck, Warehouse, TrendingUp, BookOpen, LogOut, Wrench, MessageSquare, X, Repeat, Building2, Wallet,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useRole, UserRole, ROLE_LABELS } from '@/contexts/RoleContext';
@@ -20,6 +20,7 @@ const navItems: NavItem[] = [
   { title: 'Дашборд', path: '/finance', icon: TrendingUp, roles: ['director', 'deputy_director', 'chief_accountant', 'accountant', 'admin'] },
   { title: 'Проекты', path: '/', icon: LayoutDashboard, roles: ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'agent', 'tender_specialist'] },
   { title: 'Ежемесячные услуги', path: '/monthly', icon: Repeat, roles: ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'chief_accountant', 'accountant', 'admin', 'service_engineer'] },
+  { title: 'Финансы', path: '/finance-workspace', icon: Wallet, roles: ['director', 'deputy_director', 'chief_accountant', 'accountant', 'admin'] },
   { title: 'Лиды', path: '/leads', icon: Users, roles: ['director', 'deputy_director', 'head_manager', 'agent'] },
   { title: 'Задачи', path: '/tasks', icon: Wrench, roles: ['director', 'deputy_director', 'tech_director', 'engineer', 'designer', 'chief_accountant', 'accountant', 'supply', 'commissioning_engineer', 'service_engineer', 'installation_team', 'tender_specialist'] },
   { title: 'Чат', path: '/chat', icon: MessageSquare, roles: ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'designer', 'chief_accountant', 'accountant', 'supply', 'tender_specialist', 'commissioning_engineer', 'service_engineer', 'installation_team'] },
