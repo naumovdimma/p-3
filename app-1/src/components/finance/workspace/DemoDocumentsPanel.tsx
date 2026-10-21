@@ -4,8 +4,8 @@ import { StatusPill } from './WorkspacePrimitives';
 
 export function DemoDocumentsPanel() {
   return (
-    <details className="rounded-lg border bg-card p-3">
-      <summary className="cursor-pointer text-sm font-medium">Учебные примеры документов</summary>
+    <details open className="rounded-lg border bg-card p-3">
+      <summary className="cursor-pointer text-sm font-medium">Демо-данные · пример документов</summary>
       <p className="mt-2 text-xs text-muted-foreground">Синтетические записи для знакомства с интерфейсом. Они не являются документами 1С; приложенные к примерам имена файлов не соответствуют реальным файлам.</p>
       <div className="mt-3 space-y-2">
         {demoDocuments.map((document) => (

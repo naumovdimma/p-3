@@ -11,8 +11,8 @@ const exampleStatus: Record<string, string> = {
 
 export function DemoClosingsPanel() {
   return (
-    <details className="rounded-lg border bg-card p-3">
-      <summary className="cursor-pointer text-sm font-medium">Учебные примеры ежемесячных закрытий</summary>
+    <details open className="rounded-lg border bg-card p-3">
+      <summary className="cursor-pointer text-sm font-medium">Демо-данные · пример ежемесячных закрытий</summary>
       <p className="mt-2 text-xs text-muted-foreground">Все договоры, суммы и статусы ниже синтетические. Это не данные CRM или 1С; они не влияют на рабочую таблицу, задачи, заметки или сводку.</p>
       <div className="mt-3 space-y-2">
         {demoContracts.map((contract) => <article key={contract.id} className="rounded-md border border-dashed p-3">

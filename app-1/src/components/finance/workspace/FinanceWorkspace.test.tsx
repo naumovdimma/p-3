@@ -68,7 +68,7 @@ describe('FinanceWorkspace', () => {
     expect(screen.getByText('1С не подключена')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Сводка финансового контроля' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Платежи/ })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText('Учебные примеры платежей')).toBeInTheDocument();
+    expect(screen.getByText('Демо-данные · пример платежей')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Договоры и закрытия/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Документы/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Финансы проектов/ })).toBeInTheDocument();
@@ -78,7 +78,7 @@ describe('FinanceWorkspace', () => {
   it('keeps synthetic payment examples outside the accounting register', () => {
     render(<FinanceWorkspace />);
     expect(screen.getByText('Фактические операции пока не получены')).toBeInTheDocument();
-    expect(screen.getByText('Учебные примеры платежей')).toBeInTheDocument();
+    expect(screen.getByText('Демо-данные · пример платежей')).toBeInTheDocument();
     const accountingTable = screen.getAllByRole('table')[0];
     expect(accountingTable).not.toHaveTextContent('ООО «Альфа-Строй»');
     expect(accountingTable).not.toHaveTextContent('АО «Финком»');
@@ -138,25 +138,26 @@ describe('FinanceWorkspace', () => {
 
     await activateTab(/Договоры и закрытия/);
     expect(screen.getByRole('heading', { name: /Контроль ежемесячных закрытий/ })).toBeInTheDocument();
-    expect(screen.queryByText(/ООО «Альфа-Строй»/)).not.toBeInTheDocument();
+    expect(screen.getByText(/ООО «Альфа-Строй»/)).toBeInTheDocument();
 
     await activateTab(/Документы/);
-    expect(screen.getByRole('columnheader', { name: 'Документ' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Бухгалтерские документы · 1С/ })).toBeInTheDocument();
 
     await activateTab(/Финансы проектов/);
     expect(screen.getByRole('columnheader', { name: 'Проект' })).toBeInTheDocument();
-    expect(screen.getByText('Существующий проект CRM')).toBeInTheDocument();
+    expect(screen.getAllByText('Существующий проект CRM').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Нет данных из 1С').length).toBeGreaterThan(0);
   });
 
-  it('does not show synthetic documents in the accounting document register', async () => {
+  it('shows synthetic documents separately from the accounting document register', async () => {
     render(<FinanceWorkspace />);
     const documentsTab = screen.getByRole('tab', { name: /Документы/ });
     fireEvent.mouseDown(documentsTab, { button: 0 });
     await waitFor(() => expect(documentsTab).toHaveAttribute('aria-selected', 'true'));
     expect(screen.getByRole('heading', { name: /Бухгалтерские документы · 1С/ })).toBeInTheDocument();
     expect(screen.getByText('Документы из 1С ещё не получены')).toBeInTheDocument();
-    expect(screen.queryByText('ДЕМО-1042')).not.toBeInTheDocument();
+    expect(screen.getByText(/ДЕМО-1042/)).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('does not offer accounting-close actions and marks 1C data as unavailable', async () => {
@@ -205,6 +206,6 @@ describe('FinanceWorkspace', () => {
 
     expect(await screen.findByText('Плановый клиент CRM')).toBeInTheDocument();
     expect(screen.getByText('Данные о фактических поступлениях и выплатах из 1С не получены.')).toBeInTheDocument();
-    expect(screen.getByText(/Учебный сценарий · не участвует в календаре и расчётах/)).toBeInTheDocument();
+    expect(screen.getByText(/Демо-данные · пример операций для планирования/)).toBeInTheDocument();
   });
 });

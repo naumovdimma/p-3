@@ -4,8 +4,8 @@ import { StatusPill } from './WorkspacePrimitives';
 
 export function DemoProjectFinancePanel() {
   return (
-    <details className="rounded-lg border bg-card p-3">
-      <summary className="cursor-pointer text-sm font-medium">Учебный сценарий финансов проекта</summary>
+    <details open className="rounded-lg border bg-card p-3">
+      <summary className="cursor-pointer text-sm font-medium">Демо-данные · пример финансов проекта</summary>
       <p className="mt-2 text-xs text-muted-foreground">Все данные ниже синтетические и не связаны с карточками CRM или учётными данными 1С. Они не участвуют в рабочих итогах.</p>
       <div className="mt-3 grid gap-2 md:grid-cols-2">
         {demoFinanceProjects.map((project) => <article key={project.id} className="rounded-md border border-dashed p-3">

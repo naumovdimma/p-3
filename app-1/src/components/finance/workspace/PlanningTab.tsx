@@ -200,8 +200,8 @@ export function PlanningTab() {
         </div> : <div className="mt-2 rounded-lg border bg-muted/20 p-3 text-xs text-muted-foreground">{plansLoading ? 'Загружаем данные для оценки плановых потоков…' : crmPlans.length ? 'Среди будущих CRM-планов нет периода с накопленным чистым оттоком; без начального остатка кассовый разрыв всё равно не оценивается.' : 'Нет данных CRM-планов для прогноза. Фактические операции из 1С не получены.'}</div>}
       </Card>
 
-      <details className="rounded-lg border bg-card p-3">
-        <summary className="cursor-pointer text-sm font-medium">Учебный сценарий · не участвует в календаре и расчётах</summary>
+      <details open className="rounded-lg border bg-card p-3">
+        <summary className="cursor-pointer text-sm font-medium">Демо-данные · пример операций для планирования</summary>
         <p className="mt-2 text-xs text-muted-foreground">Ниже — только синтетические примеры. Они не смешиваются с сохранёнными планами CRM и фактом из 1С.</p>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">{demoPlanningEvents.map((event) => <DemoPlanningEventCard key={event.id} event={event} />)}</div>
       </details>

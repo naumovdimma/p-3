@@ -4,8 +4,8 @@ import { StatusPill } from './WorkspacePrimitives';
 
 export function DemoPaymentsPanel() {
   return (
-    <details className="rounded-lg border bg-card p-3">
-      <summary className="cursor-pointer text-sm font-medium">Учебные примеры платежей</summary>
+    <details open className="rounded-lg border bg-card p-3">
+      <summary className="cursor-pointer text-sm font-medium">Демо-данные · пример платежей</summary>
       <p className="mt-2 text-xs text-muted-foreground">
         Синтетические сценарии для знакомства с интерфейсом. Они не являются данными 1С и не участвуют в фильтрах, сводках или прогнозе.
       </p>
