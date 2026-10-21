@@ -1,4 +1,5 @@
 import type { PeriodRange } from '@/types/finance-workspace';
+import type { MonthlyProject } from '@/types/monthly-project';
 
 export const money = (value: number) => new Intl.NumberFormat('ru-RU', {
   style: 'currency', currency: 'RUB', maximumFractionDigits: 0,
@@ -14,6 +15,16 @@ export const shortDate = (value: string) => new Date(`${value}T12:00:00`).toLoca
 
 export function inPeriod(date: string, period: PeriodRange) {
   return date >= period.start && date <= period.end;
+}
+
+export function monthlyProjectsForClosingMonth(projects: MonthlyProject[], month: string) {
+  const [year, monthNumber] = month.split('-').map(Number);
+  if (!year || !monthNumber) return [];
+  const monthStart = `${month}-01`;
+  const monthEnd = `${month}-${String(new Date(year, monthNumber, 0).getDate()).padStart(2, '0')}`;
+  return projects.filter((project) => project.lifecycle_state !== 'terminated'
+    && !['cp', 'contract_draft', 'draft', 'completed', 'archived'].includes(project.status)
+    && project.contract_start_date <= monthEnd && project.contract_end_date >= monthStart);
 }
 
 export function currentPeriod(mode: PeriodRange['mode'] = 'month'): PeriodRange {
@@ -36,12 +47,12 @@ export const paymentStatusLabels = {
 
 export const closingStatusLabels = {
   waiting: 'Ожидает формирования', ready: 'Готов к закрытию', processing: 'В обработке',
-  documents: 'Документы сформированы · демо', closed: 'Закрыт · демо', error: 'Ошибка',
+  documents: 'Документы сформированы', closed: 'Закрыт', error: 'Ошибка',
 } as const;
 
 export const documentStatusLabels = {
-  not_created: 'Не сформирован', created: 'Сформирован · демо', sent: 'Отправлен · демо',
-  signed: 'Подписан · демо', attention: 'Требует внимания', error: 'Ошибка',
+  not_created: 'Не сформирован', created: 'Сформирован', sent: 'Отправлен',
+  signed: 'Подписан', attention: 'Требует внимания', error: 'Ошибка',
 } as const;
 
 export const pillTone = (status: string) => {
