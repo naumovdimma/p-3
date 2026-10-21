@@ -64,6 +64,11 @@ export function PlanningTab() {
     return result;
   }, {}), [crmPlans]);
   const selectedPlans = plansByDate[selectedDate] ?? [];
+  const selectedDemoEvents = demoPlanningEvents.filter((event) => event.date === selectedDate);
+  const demoEventsByDate = useMemo(() => demoPlanningEvents.reduce<Record<string, PlanningEvent[]>>((result, event) => {
+    (result[event.date] ??= []).push(event);
+    return result;
+  }, {}), []);
   const futurePlans = useMemo(() => crmPlans.filter((plan) => plan.plannedDate >= todayKey), [crmPlans, todayKey]);
   const chartData = useMemo(() => buildKnownPlanFlows(futurePlans, todayKey).map((point) => ({
     ...point,
@@ -153,29 +158,36 @@ export function PlanningTab() {
               {visibleDays.map((key, index) => {
                 if (key === null) return <div key={`empty-${index}`} className="min-h-14 rounded-md bg-muted/20" />;
                 const plans = plansByDate[key] ?? [];
+                const demoEvents = demoEventsByDate[key] ?? [];
                 const income = sumPlans(plans, 'income');
                 const expense = sumPlans(plans, 'expense');
                 const hasPressure = expense > income;
                 const isSelected = key === selectedDate;
-                return <button key={key} type="button" aria-pressed={isSelected} aria-label={`${dayLabel(key)}: плановые поступления ${money(income)}, выплаты ${money(expense)}${hasPressure ? ', выплаты выше поступлений, остаток неизвестен' : ''}`} onClick={() => setSelectedDate(key)} className={`relative min-h-14 rounded-md border p-1 text-left transition-colors sm:min-h-[66px] ${isSelected ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'hover:bg-muted/40'} ${plans.length ? 'bg-card' : 'border-transparent bg-muted/20'}`}>
+                return <button key={key} type="button" aria-pressed={isSelected} aria-label={`${dayLabel(key)}: плановые поступления ${money(income)}, выплат ${money(expense)}, демонстрационных операций 1С ${demoEvents.length}${hasPressure ? ', выплаты выше поступлений, остаток неизвестен' : ''}`} onClick={() => setSelectedDate(key)} className={`relative min-h-14 rounded-md border p-1 text-left transition-colors sm:min-h-[66px] ${isSelected ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'hover:bg-muted/40'} ${plans.length || demoEvents.length ? 'bg-card' : 'border-transparent bg-muted/20'}`}>
                   <span className="text-xs font-medium">{Number(key.slice(-2))}{calendarScale === 'week' && <span className="ml-1 text-xs text-muted-foreground">{new Date(`${key}T12:00:00`).toLocaleDateString('ru-RU', { month: 'short' })}</span>}</span>
                   {hasPressure && <span title="Плановый отток за день больше притока; остаток неизвестен" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-600" />}
                   {income > 0 && <span className="mt-1 block truncate text-xs font-medium text-violet-700">CRM +{shortMoney(income)}</span>}
                   {expense > 0 && <span className="block truncate text-xs font-medium text-violet-700">CRM −{shortMoney(expense)}</span>}
+                  {demoEvents.length > 0 && <span className="block truncate text-xs font-medium text-sky-700">1С · демо {demoEvents.length}</span>}
                 </button>;
               })}
             </div>
-            <div className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground"><span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-violet-600" />Планы CRM</span><span>Метки не показывают факт оплаты</span></div>
+            <div className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground"><span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-violet-600" />Планы CRM</span><span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-sky-600" />Операции 1С · демо</span></div>
           </div>
           <div className="rounded-lg border bg-background p-3">
-            <h3 className="text-sm font-semibold">Планы · {dayLabel(selectedDate)}</h3>
-            <p className="mt-1 text-xs text-muted-foreground">Данные о фактических поступлениях и выплатах из 1С не получены.</p>
+            <h3 className="text-sm font-semibold">Движение средств · {dayLabel(selectedDate)}</h3>
+            <p className="mt-1 text-xs text-muted-foreground">Примеры 1С вымышлены и служат для просмотра интерфейса.</p>
             <div className="mt-3 space-y-2">{plansLoading ? <p className="text-xs text-muted-foreground">Загружаем планы CRM…</p> : crmPlansUnavailable ? <p className="text-xs text-muted-foreground">Планы CRM сейчас недоступны.</p> : selectedPlans.length ? selectedPlans.map((plan) => <FinancePlanEventCard key={plan.id} plan={plan} onClick={() => selectPlanDate(plan.plannedDate)} />) : <p className="text-xs text-muted-foreground">Планов CRM на эту дату нет.</p>}</div>
+            <div className="mt-3 space-y-2">{selectedDemoEvents.length ? selectedDemoEvents.map((event) => <DemoPlanningEventCard key={event.id} event={event} />) : <p className="text-xs text-muted-foreground">Демо-операций 1С на эту дату нет.</p>}</div>
           </div>
         </div> : <div className="mt-3 space-y-3">
           <Select value={tableFilter} onValueChange={(value) => setTableFilter(value as PlanDirectionFilter)}><SelectTrigger aria-label="Направление плановой операции" className="h-8 w-[190px] text-xs"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Все планы CRM</SelectItem><SelectItem value="income">Поступления</SelectItem><SelectItem value="expense">Выплаты</SelectItem></SelectContent></Select>
-          {crmPlansUnavailable ? <EmptyState title="Планы CRM недоступны">Фактические операции 1С не подменяются демонстрационными данными.</EmptyState> : filteredPlans.length ? <div className="hidden overflow-hidden rounded-lg border md:block"><table className="w-full table-fixed text-left text-sm"><thead className="bg-muted/60"><tr><th className="w-[110px] px-3 py-2.5 font-medium text-muted-foreground">Дата</th><th className="w-[120px] px-3 py-2.5 font-medium text-muted-foreground">Направление</th><th className="w-[23%] px-3 py-2.5 font-medium text-muted-foreground">Контрагент</th><th className="px-3 py-2.5 font-medium text-muted-foreground">Проект / договор</th><th className="w-[150px] px-3 py-2.5 text-right font-medium text-muted-foreground">Сумма</th></tr></thead><tbody>{filteredPlans.map((plan) => <tr key={plan.id} className="h-12 border-t hover:bg-muted/30"><td className="whitespace-nowrap px-3 py-2.5">{shortDate(plan.plannedDate)}</td><td className="px-3 py-2.5"><StatusPill tone="border-violet-200 bg-violet-50 text-violet-700">{plan.direction === 'income' ? 'Поступление · план' : 'Выплата · план'}</StatusPill></td><td className="truncate px-3 py-2.5">{plan.counterparty}</td><td className="truncate px-3 py-2.5">{plan.projectName}<span className="block truncate text-xs text-muted-foreground">{plan.contractNo || 'Договор не указан'}</span></td><td className={`whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums ${plan.direction === 'income' ? 'text-emerald-700' : 'text-red-700'}`}>{plan.direction === 'income' ? '+' : '−'}{money(plan.amount)}</td></tr>)}</tbody></table></div> : <EmptyState title="Планов CRM за этот месяц нет">Создайте или измените план в реестре платежей. Это не изменит бухгалтерские записи в 1С.</EmptyState>}
-          <div className="space-y-2 md:hidden">{filteredPlans.map((plan) => <FinancePlanEventCard key={plan.id} plan={plan} onClick={() => selectPlanDate(plan.plannedDate)} />)}</div>
+          {(filteredPlans.length || demoPlanningEvents.length) ? <div className="hidden overflow-hidden rounded-lg border md:block"><table className="w-full table-fixed text-left text-sm"><thead className="bg-muted/60"><tr><th className="w-[110px] px-3 py-2.5 font-medium text-muted-foreground">Дата</th><th className="w-[150px] px-3 py-2.5 font-medium text-muted-foreground">Тип операции</th><th className="w-[23%] px-3 py-2.5 font-medium text-muted-foreground">Контрагент</th><th className="px-3 py-2.5 font-medium text-muted-foreground">Проект / договор</th><th className="w-[150px] px-3 py-2.5 text-right font-medium text-muted-foreground">Сумма</th></tr></thead><tbody>
+            {filteredPlans.map((plan) => <tr key={plan.id} className="h-12 border-t hover:bg-muted/30"><td className="whitespace-nowrap px-3 py-2.5">{shortDate(plan.plannedDate)}</td><td className="px-3 py-2.5"><StatusPill tone="border-violet-200 bg-violet-50 text-violet-700">{plan.direction === 'income' ? 'Поступление · план' : 'Выплата · план'}</StatusPill></td><td className="truncate px-3 py-2.5">{plan.counterparty}</td><td className="truncate px-3 py-2.5">{plan.projectName}<span className="block truncate text-xs text-muted-foreground">{plan.contractNo || 'Договор не указан'}</span></td><td className={`whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums ${plan.direction === 'income' ? 'text-emerald-700' : 'text-red-700'}`}>{plan.direction === 'income' ? '+' : '−'}{money(plan.amount)}</td></tr>)}
+            {demoPlanningEvents.filter((event) => event.date >= monthRange.start && event.date <= monthRange.end).map((event) => <tr key={event.id} className="h-12 border-t bg-sky-50/30 hover:bg-sky-50/60"><td className="whitespace-nowrap px-3 py-2.5">{shortDate(event.date)}</td><td className="px-3 py-2.5"><StatusPill tone="border-sky-200 bg-sky-50 text-sky-800">{event.kind} · Демо 1С</StatusPill></td><td className="truncate px-3 py-2.5">{event.counterparty}</td><td className="truncate px-3 py-2.5">{event.projectName}<span className="block truncate text-xs text-muted-foreground">{event.contractNo}</span></td><td className={`whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums ${event.direction === 'in' ? 'text-emerald-700' : 'text-red-700'}`}>{event.direction === 'in' ? '+' : '−'}{money(event.amount)}</td></tr>)}
+          </tbody></table></div> : <EmptyState title="Операций за этот месяц нет">Создайте план CRM или выберите другой месяц.</EmptyState>}
+          {crmPlansUnavailable && <p className="text-xs text-muted-foreground">Планы CRM недоступны; строки с пометкой «Демо» — условная выгрузка 1С.</p>}
+          <div className="space-y-2 md:hidden">{filteredPlans.map((plan) => <FinancePlanEventCard key={plan.id} plan={plan} onClick={() => selectPlanDate(plan.plannedDate)} />)}{demoPlanningEvents.map((event) => <DemoPlanningEventCard key={event.id} event={event} />)}</div>
         </div>}
       </Card>
 
@@ -200,11 +212,6 @@ export function PlanningTab() {
         </div> : <div className="mt-2 rounded-lg border bg-muted/20 p-3 text-xs text-muted-foreground">{plansLoading ? 'Загружаем данные для оценки плановых потоков…' : crmPlans.length ? 'Среди будущих CRM-планов нет периода с накопленным чистым оттоком; без начального остатка кассовый разрыв всё равно не оценивается.' : 'Нет данных CRM-планов для прогноза. Фактические операции из 1С не получены.'}</div>}
       </Card>
 
-      <details open className="rounded-lg border bg-card p-3">
-        <summary className="cursor-pointer text-sm font-medium">Демо-данные · пример операций для планирования</summary>
-        <p className="mt-2 text-xs text-muted-foreground">Ниже — только синтетические примеры. Они не смешиваются с сохранёнными планами CRM и фактом из 1С.</p>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">{demoPlanningEvents.map((event) => <DemoPlanningEventCard key={event.id} event={event} />)}</div>
-      </details>
     </div>
   );
 }
@@ -221,5 +228,5 @@ function PlanRiskList({ title, rows, onSelect }: { title: string; rows: FinanceP
 }
 
 function DemoPlanningEventCard({ event }: { event: PlanningEvent }) {
-  return <div className="rounded-md border border-dashed p-2.5"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-xs font-medium">{event.title}</p><p className="mt-0.5 truncate text-xs text-muted-foreground">{event.counterparty} · {event.projectName}</p><p className="truncate text-xs text-muted-foreground">{event.contractNo}</p></div><div className="shrink-0 text-right"><StatusPill tone="border-slate-200 bg-slate-50 text-slate-700">{event.kind} · пример</StatusPill><p className={`mt-1 text-xs font-semibold ${event.direction === 'in' ? 'text-emerald-700' : 'text-red-700'}`}>{event.direction === 'in' ? '+' : '−'}{money(event.amount)}</p><p className="text-xs text-muted-foreground">{shortDate(event.date)}</p></div></div></div>;
+  return <div className="rounded-md border border-sky-200 bg-sky-50/30 p-2.5"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-xs font-medium">{event.title}</p><p className="mt-0.5 truncate text-xs text-muted-foreground">{event.counterparty} · {event.projectName}</p><p className="truncate text-xs text-muted-foreground">{event.contractNo}</p></div><div className="shrink-0 text-right"><StatusPill tone="border-sky-200 bg-sky-50 text-sky-800">{event.kind} · Демо 1С</StatusPill><p className={`mt-1 text-xs font-semibold ${event.direction === 'in' ? 'text-emerald-700' : 'text-red-700'}`}>{event.direction === 'in' ? '+' : '−'}{money(event.amount)}</p><p className="text-xs text-muted-foreground">{shortDate(event.date)}</p></div></div></div>;
 }

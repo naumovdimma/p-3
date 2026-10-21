@@ -6,7 +6,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { inPeriod, money, shortDate } from '@/lib/finance-workspace';
 import type { PeriodRange } from '@/types/finance-workspace';
 import { EmptyState, SectionTitle, StatusPill, WorkspaceDetailSheet } from './WorkspacePrimitives';
-import { DemoDocumentsPanel } from './DemoDocumentsPanel';
+import { demoDocuments } from '@/services/finance-workspace-demo';
+import { documentStatusLabels } from '@/lib/finance-workspace';
 
 export interface AccountingDocument {
   id: string;
@@ -22,6 +23,7 @@ export interface AccountingDocument {
   fileUrl?: string | null;
   projectName?: string | null;
   projectId?: string | null;
+  isDemo?: boolean;
 }
 
 interface Props {
@@ -29,27 +31,33 @@ interface Props {
   documents?: AccountingDocument[];
 }
 
-export function DocumentsTab({ period, documents = [] }: Props) {
+export function DocumentsTab({ period, documents }: Props) {
   const [query, setQuery] = useState('');
   const [type, setType] = useState('all');
   const [fileFilter, setFileFilter] = useState('all');
   const [selected, setSelected] = useState<AccountingDocument | null>(null);
 
-  const rows = useMemo(() => documents.filter((document) => {
+  const sourceDocuments: AccountingDocument[] = documents ?? demoDocuments.map((document) => ({
+    id: document.id, type: document.type, number: document.number, date: document.date,
+    counterparty: document.counterparty, contractNo: document.contractNo, amount: document.amount,
+    status: documentStatusLabels[document.status], lastUpdatedAt: `${document.date}T18:00:00`,
+    fileName: document.fileName, projectName: document.projectName, isDemo: true,
+  }));
+  const rows = useMemo(() => sourceDocuments.filter((document) => {
     const text = `${document.number} ${document.type} ${document.counterparty} ${document.contractNo ?? ''} ${document.projectName ?? ''}`.toLowerCase();
     return inPeriod(document.date, period)
       && (!query || text.includes(query.toLowerCase()))
       && (type === 'all' || document.type === type)
       && (fileFilter === 'all' || (fileFilter === 'available' ? Boolean(document.fileUrl) : !document.fileUrl));
-  }), [documents, period, query, type, fileFilter]);
+  }), [sourceDocuments, period, query, type, fileFilter]);
 
-  const types = [...new Set(documents.map((document) => document.type))];
+  const types = [...new Set(sourceDocuments.map((document) => document.type))];
 
   return (
     <div className="space-y-3">
       <Card className="overflow-hidden">
         <div className="space-y-3 border-b p-3">
-          <SectionTitle title="Бухгалтерские документы · 1С" count={rows.length} />
+          <SectionTitle title="Бухгалтерские документы · демо-выгрузка 1С" count={rows.length} />
           <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/20 p-2">
             <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
               <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -89,18 +97,17 @@ export function DocumentsTab({ period, documents = [] }: Props) {
 
       <WorkspaceDetailSheet open={!!selected} onOpenChange={(open) => { if (!open) setSelected(null); }}
         title={selected ? `${selected.type} № ${selected.number}` : 'Бухгалтерский документ'}
-        description={selected ? 'Документ получен из 1С · только просмотр' : undefined}
+        description={selected ? selected.isDemo ? 'Имитация выгрузки 1С · только просмотр' : 'Документ получен из 1С · только просмотр' : undefined}
         status={selected ? { label: selected.status || 'Нет данных' } : undefined}
         amount={selected && <><p className="text-xs text-muted-foreground">Сумма</p><p className="mt-1 text-2xl font-semibold tabular-nums">{selected.amount == null ? 'Нет данных' : money(selected.amount)}</p></>}>
         {selected && <>
           <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Реквизиты документа</h3><dl className="space-y-2 text-sm">
-            {[["Тип и номер", `${selected.type} № ${selected.number}`], ["Дата", shortDate(selected.date)], ["Контрагент", selected.counterparty], ["Договор", selected.contractNo || 'Нет данных'], ["Статус", selected.status || 'Нет данных'], ["Источник", '1С'], ["Обновлено", selected.lastUpdatedAt ? new Date(selected.lastUpdatedAt).toLocaleString('ru-RU') : 'Нет данных']].map(([label, value]) => <div key={label} className="flex justify-between gap-4"><dt className="shrink-0 text-muted-foreground">{label}</dt><dd className="text-right font-medium">{value}</dd></div>)}
+            {[["Тип и номер", `${selected.type} № ${selected.number}`], ["Дата", shortDate(selected.date)], ["Контрагент", selected.counterparty], ["Договор", selected.contractNo || 'Нет данных'], ["Статус", selected.status || 'Нет данных'], ["Источник", selected.isDemo ? '1С · демо' : '1С'], ["Обновлено", selected.lastUpdatedAt ? new Date(selected.lastUpdatedAt).toLocaleString('ru-RU') : 'Нет данных']].map(([label, value]) => <div key={label} className="flex justify-between gap-4"><dt className="shrink-0 text-muted-foreground">{label}</dt><dd className="text-right font-medium">{value}</dd></div>)}
           </dl></section>
           {selected.projectName && <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Связанный проект</h3>{selected.projectId ? <a href={`/?project=${encodeURIComponent(selected.projectId)}`} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">{selected.projectName}<ExternalLink size={14} /></a> : <p className="text-sm">{selected.projectName}</p>}</section>}
           <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Файл документа</h3>{selected.fileUrl ? <a href={selected.fileUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-md border p-3 text-sm font-medium text-primary hover:bg-muted/30"><FileText size={16} />{selected.fileName || 'Открыть файл'}<ExternalLink size={14} /></a> : <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">Файл недоступен.</p>}</section>
         </>}
       </WorkspaceDetailSheet>
-      <DemoDocumentsPanel />
     </div>
   );
 }

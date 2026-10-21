@@ -78,7 +78,7 @@ export function FinanceWorkspace() {
       <div className="mx-auto flex max-w-[1600px] flex-col gap-3">
         <header className="flex flex-col justify-end gap-3 border-b pb-3 xl:flex-row xl:items-center">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span role="note" tabIndex={0} aria-label="Демо: в разделе есть отдельно обозначенные учебные сценарии" title="Учебные сценарии показаны отдельно и не участвуют в реестрах, сводках или финансовых расчётах." className="cursor-help rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Демо</span>
+            <span role="note" tabIndex={0} aria-label="Демо: в реестрах показана имитация данных 1С" title="Демо-строки показывают пример будущей выгрузки 1С. Интеграция не подключена; это не реальные бухгалтерские данные." className="cursor-help rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Демо</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div role="status" tabIndex={0} aria-label="Статус синхронизации: 1С не подключена" className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-card px-2.5 text-sm text-muted-foreground" title="Синхронизация не настроена; отображаемые операции — демонстрационные">
