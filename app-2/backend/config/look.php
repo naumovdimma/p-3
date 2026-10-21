@@ -99,6 +99,12 @@ return [
                 'POST api/file/contract-pair' => 'file/create-contract-pair',
                 'POST api/file/<id:\d+>/move' => 'file/move',
 
+                // ── CRM-owned financial plans (no accounting writes) ──
+                'GET api/finance-plan' => 'finance-plan/index',
+                'POST api/finance-plan' => 'finance-plan/create',
+                'PATCH api/finance-plan/update' => 'finance-plan/update',
+                'POST api/finance-plan/cancel' => 'finance-plan/cancel',
+
                 // ── Notifications ──
                 'GET    api/notifications'                  => 'notification/index',
                 'POST   api/notifications/<id:\d+>/read'    => 'notification/read',

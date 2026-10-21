@@ -1,13 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CalendarDays, Database, FileText, Wallet } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
-import { currentPeriod, money, monthlyProjectsForClosingMonth } from '@/lib/finance-workspace';
-import { demoContracts, demoDocuments, demoPayments } from '@/services/finance-workspace-demo';
-import { monthlyApi, subscribeMonthly } from '@/services/monthly-projects';
+import { currentPeriod, money } from '@/lib/finance-workspace';
+import { demoDocuments, demoPayments } from '@/services/finance-workspace-demo';
 import type { PeriodMode, PeriodRange } from '@/types/finance-workspace';
-import type { MonthlyProject } from '@/types/monthly-project';
 import { PaymentsTab } from './PaymentsTab';
 import { ClosingsTab } from './ClosingsTab';
 import { DocumentsTab } from './DocumentsTab';
@@ -41,30 +39,14 @@ export function FinanceWorkspace() {
   const [tab, setTab] = useState('payments');
   const [summaryFocus, setSummaryFocus] = useState<SummaryFocus>(null);
   const [focusRequestId, setFocusRequestId] = useState(0);
-  const [monthlyProjects, setMonthlyProjects] = useState<MonthlyProject[]>(() => monthlyApi.list());
   const dates = useMemo(() => period, [period]);
   const calculationMonth = currentPeriod().start.slice(0, 7);
   const monthPayments = demoPayments.filter((payment) => payment.date.startsWith(calculationMonth));
   const monthDocuments = demoDocuments.filter((document) => document.date.startsWith(calculationMonth));
-  const [year, monthNumber] = calculationMonth.split('-').map(Number);
-  const activeMonthlyProjects = monthlyProjectsForClosingMonth(monthlyProjects, calculationMonth);
-  const crmWaitingClosings = activeMonthlyProjects.filter((project) => {
-    const cycle = project.cycles.find((item) => item.period_year === year && item.period_month === monthNumber);
-    return !cycle?.docs_generated;
-  }).length;
-  const waitingClosings = demoContracts.filter((contract) => contract.calculationMonth === calculationMonth && ['ready', 'waiting', 'error'].includes(contract.status)).length + crmWaitingClosings;
   const overdueReceipts = monthPayments.filter((payment) => payment.type === 'income' && payment.status === 'overdue');
   const documentsWithErrors = monthDocuments.filter((document) => ['error', 'attention'].includes(document.status)).length;
   const upcomingPayouts = monthPayments.filter((payment) => payment.type === 'expense' && ['scheduled', 'expected'].includes(payment.status));
   const upcomingTotal = upcomingPayouts.reduce((total, payment) => total + payment.amount, 0);
-
-  useEffect(() => {
-    let active = true;
-    const sync = () => { if (active) setMonthlyProjects(monthlyApi.list()); };
-    const unsubscribe = subscribeMonthly(sync);
-    void monthlyApi.refresh().then(sync).catch(() => undefined);
-    return () => { active = false; unsubscribe(); };
-  }, []);
 
   const changeMode = (mode: PeriodMode) => mode === 'custom' ? setPeriod({ ...period, mode }) : setPeriod(currentPeriod(mode));
   const changeDate = (key: 'start' | 'end', value: string) => setPeriod((current) => ({ ...current, mode: 'custom', [key]: value }));
@@ -79,7 +61,7 @@ export function FinanceWorkspace() {
       <div className="mx-auto flex max-w-[1600px] flex-col gap-3">
         <header className="flex flex-col justify-end gap-3 border-b pb-3 xl:flex-row xl:items-center">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span role="note" tabIndex={0} aria-label="Демо: в финансовых регистрах показаны тестовые записи" title="В разделе показаны тестовые записи. Финансовые операции не сохраняются и не передаются в 1С." className="cursor-help rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Демо</span>
+            <span role="note" tabIndex={0} aria-label="Демо: финансовые операции — примеры; ежемесячные записи ТО читаются из CRM" title="Операции, документы, финансы проектов и планирование — демонстрационные. Ежемесячные записи ТО только читаются из CRM; демонстрационные операции не сохраняются и не передаются в 1С." className="cursor-help rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Демо</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div role="status" tabIndex={0} aria-label="Статус синхронизации: 1С не подключена" className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-card px-2.5 text-sm text-muted-foreground" title="Синхронизация не настроена; отображаемые операции — демонстрационные">
@@ -100,7 +82,7 @@ export function FinanceWorkspace() {
         </header>
 
         <section aria-label="Сводка за текущий расчётный месяц" className="grid grid-cols-2 gap-2 xl:grid-cols-4">
-          <SummaryLink label="Ожидают закрытия" value={String(waitingClosings)} hint="Открыть договоры, требующие закрытия" onClick={() => openSummary('closings', 'closing')} tone={waitingClosings ? 'text-amber-700' : ''} />
+          <SummaryLink label="Данные о закрытиях из 1С" value="Нет данных" hint="Открыть контроль закрытий; подключение к 1С не настроено" onClick={() => openSummary('closings', 'closing')} tone="text-muted-foreground" />
           <SummaryLink label="Просроченные поступления" value={overdueReceipts.length ? `${overdueReceipts.length} · ${money(overdueReceipts.reduce((sum, payment) => sum + payment.amount, 0))}` : '0'} hint="Открыть просроченные поступления" onClick={() => openSummary('payments', 'overdue')} tone={overdueReceipts.length ? 'text-red-700' : ''} />
           <SummaryLink label="Документы с ошибками" value={String(documentsWithErrors)} hint="Открыть документы, требующие внимания" onClick={() => openSummary('documents', 'documents')} tone={documentsWithErrors ? 'text-red-700' : ''} />
           <SummaryLink label="Ближайшие выплаты" value={upcomingTotal ? money(upcomingTotal) : '0 ₽'} hint="Открыть ближайшие плановые выплаты" onClick={() => openSummary('payments', 'payouts')} tone={upcomingTotal ? 'text-amber-700' : ''} />

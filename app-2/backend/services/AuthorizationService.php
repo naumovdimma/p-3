@@ -26,6 +26,7 @@ final class AuthorizationService
     public const MAINTENANCE = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'service_engineer', 'installation_team', 'commissioning_engineer', 'admin'];
     public const LEADS = ['director', 'deputy_director', 'head_manager', 'agent'];
     public const EMPLOYEE_READ = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin', 'tech_director', 'agent'];
+    public const FINANCE = ['director', 'deputy_director', 'chief_accountant', 'accountant', 'admin'];
 
     private const ALL = ['director', 'deputy_director', 'chief_accountant', 'accountant', 'tech_director', 'engineer', 'head_manager', 'object_manager', 'designer', 'supply', 'tender_specialist', 'commissioning_engineer', 'service_engineer', 'installation_team', 'admin', 'agent'];
 
@@ -98,6 +99,7 @@ final class AuthorizationService
             'maintenance-visit' => ['read' => self::MAINTENANCE, 'create' => self::MAINTENANCE, 'update' => self::MAINTENANCE, 'delete' => self::FULL],
             'monthly-project' => ['read' => self::MONTHLY, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'monthly-service-cycle' => ['read' => self::MONTHLY, 'update' => self::FULL],
+            'finance-plan' => ['read' => self::FINANCE, 'create' => self::FINANCE, 'update' => self::FINANCE],
             'project-assignee' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'project-timeline' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'project-stage-data' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL],

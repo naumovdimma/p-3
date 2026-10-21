@@ -10,6 +10,7 @@ import { demoPayments } from '@/services/finance-workspace-demo';
 import { inPeriod, money, paymentStatusLabels, pillTone, shortDate } from '@/lib/finance-workspace';
 import type { DemoPayment, PaymentType, PeriodRange } from '@/types/finance-workspace';
 import { EmptyState, QuickFilters, SectionTitle, StatStrip, StatusPill, WorkspaceDetailSheet } from './WorkspacePrimitives';
+import { FinancePlansSection } from './FinancePlansSection';
 
 type QuickFilter = 'all' | 'awaiting' | 'overdue' | 'paid';
 type Focus = 'overdue' | 'payouts' | null;
@@ -83,6 +84,8 @@ export function PaymentsTab({ period, focus = null, focusRequestId = 0 }: { peri
 
   return (
     <div className="space-y-3">
+      <FinancePlansSection period={period} focus={focus} focusRequestId={focusRequestId} />
+
       <StatStrip items={[
         { label: 'Ожидают поступления', value: money(totals.expected), tone: 'green' },
         { label: 'Поступило', value: money(totals.paid), tone: 'green' },
@@ -93,7 +96,7 @@ export function PaymentsTab({ period, focus = null, focusRequestId = 0 }: { peri
       <Card className="overflow-hidden">
         <div className="space-y-3 border-b p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <SectionTitle title="Реестр платежей" count={rows.length} action={<Button size="sm" className="h-8 gap-1.5" onClick={() => setCreateOpen(true)}><Plus size={15} />Плановый платёж</Button>} />
+            <SectionTitle title="Демо-сценарии платежей" count={rows.length} action={<Button size="sm" className="h-8 gap-1.5" onClick={() => setCreateOpen(true)}><Plus size={15} />Добавить демо</Button>} />
           </div>
           <QuickFilters options={quickOptions} value={quickFilter} onChange={setQuick} />
           <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/20 p-2">
@@ -131,7 +134,7 @@ export function PaymentsTab({ period, focus = null, focusRequestId = 0 }: { peri
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader><DialogTitle>Плановый платёж · демо</DialogTitle><DialogDescription>Запись останется только в этом демонстрационном экране и исчезнет после перезагрузки.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Демо-платёж</DialogTitle><DialogDescription>Запись останется только в этом демонстрационном экране и исчезнет после перезагрузки. Чтобы сохранить CRM-план, используйте отдельный список выше.</DialogDescription></DialogHeader>
           <form onSubmit={submitPayment} className="space-y-3">
             <label className="block text-xs font-medium">Контрагент<Input required className="mt-1" value={form.counterparty} onChange={(e) => setForm({ ...form, counterparty: e.target.value })} placeholder="Название организации" /></label>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -143,7 +146,7 @@ export function PaymentsTab({ period, focus = null, focusRequestId = 0 }: { peri
               <label className="block text-xs font-medium">Проект<Input required className="mt-1" value={form.projectName} onChange={(e) => setForm({ ...form, projectName: e.target.value })} placeholder="Связанный проект" /></label>
             </div>
             <label className="block text-xs font-medium">Назначение<Input required className="mt-1" value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })} placeholder="За что платёж" /></label>
-            <DialogFooter><Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Отмена</Button><Button type="submit">Добавить демо-запись</Button></DialogFooter>
+            <DialogFooter><Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Отмена</Button><Button type="submit">Добавить демо-пример</Button></DialogFooter>
           </form>
         </DialogContent>
       </Dialog>

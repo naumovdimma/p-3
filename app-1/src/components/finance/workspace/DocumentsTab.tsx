@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FileText, Search } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -24,10 +23,8 @@ export function DocumentsTab({ period, focus = false, focusRequestId = 0 }: { pe
   const [type, setType] = useState('all');
   const [category, setCategory] = useState<Category>('all');
   const [selected, setSelected] = useState<DemoDocument | null>(null);
-  const [previewOpen, setPreviewOpen] = useState(false);
 
   useEffect(() => { if (focus) setCategory('attention'); }, [focus, focusRequestId]);
-  useEffect(() => { setPreviewOpen(false); }, [selected]);
 
   const rows = useMemo(() => demoDocuments.filter((doc) => {
     const search = `${doc.number} ${doc.type} ${doc.counterparty} ${doc.contractNo} ${doc.projectName}`.toLowerCase();
@@ -71,9 +68,7 @@ export function DocumentsTab({ period, focus = false, focusRequestId = 0 }: { pe
           <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Основные сведения</h3><dl className="space-y-2 text-xs">{[["Контрагент", selected.counterparty], ["Договор", selected.contractNo], ["Проект", selected.projectName], ["Дата", shortDate(selected.date)], ["Источник", selected.source]].map(([key, value]) => <div key={key} className="flex justify-between gap-4"><dt className="shrink-0 text-muted-foreground">{key}</dt><dd className="text-right font-medium">{value}</dd></div>)}</dl></section>
           <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Закрытие и файл</h3><div className="rounded-md border p-3">
             <p className="text-xs">{selected.contractNo.startsWith('ТО-') ? `Связанное ежемесячное закрытие · ${selected.contractNo}` : `Договор · ${selected.contractNo}`}</p>
-            {selected.fileName ? <div className="mt-3 flex items-center gap-2 text-xs"><FileText size={16} className="shrink-0 text-primary" /><span className="min-w-0 flex-1 truncate">{selected.fileName}</span></div> : <p className="mt-2 text-xs text-muted-foreground">Файл к этой демонстрационной записи не приложен.</p>}
-            {selected.fileName && <Button variant="outline" size="sm" className="mt-3 h-8 w-full" onClick={() => setPreviewOpen((open) => !open)}>{previewOpen ? 'Скрыть макет' : 'Показать макет'}</Button>}
-            {previewOpen && selected.fileName && <div className="mt-3 rounded-md border bg-white p-4 text-slate-900"><div className="border-b pb-3 text-center"><p className="text-xs uppercase tracking-[0.15em] text-slate-500">Демонстрационный образец</p><h4 className="mt-1 text-sm font-semibold">{selected.type} № {selected.number}</h4><p className="mt-1 text-xs text-slate-500">от {shortDate(selected.date)}</p></div><div className="mt-3 space-y-2 text-xs"><p>{selected.counterparty}</p><p>Договор: {selected.contractNo}</p><p>Проект: {selected.projectName}</p><p className="font-semibold">{money(selected.amount)}</p></div><p className="mt-3 rounded bg-amber-50 p-2 text-center text-xs text-amber-800">Макет · не сформирован в 1С · не использовать для расчётов</p></div>}
+            {selected.fileName ? <div className="mt-3 flex items-center gap-2 rounded-md border border-dashed p-2 text-xs text-muted-foreground"><FileText size={16} className="shrink-0" /><span className="min-w-0 flex-1 truncate">Файл недоступен · {selected.fileName}</span></div> : <p className="mt-2 text-xs text-muted-foreground">Файл недоступен.</p>}
           </div></section>
           <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">История формирования и подписания</h3><div className="rounded-md bg-muted/40 p-3 text-xs text-muted-foreground">Демонстрационная запись. Реальные документы не создавались и не отправлялись.</div></section>
         </>}

@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, List, PanelsTopLeft } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { demoOpeningBalance, demoPlanningEvents } from '@/services/finance-workspace-demo';
+import { financePlansApi, type FinancePlanRecord } from '@/services/finance-plans';
 import { money, shortMoney, shortDate } from '@/lib/finance-workspace';
 import type { PlanningEvent } from '@/types/finance-workspace';
 import { EmptyState, SectionTitle, StatusPill } from './WorkspacePrimitives';
@@ -28,6 +29,23 @@ export function PlanningTab() {
   const [calendarScale, setCalendarScale] = useState<CalendarScale>('week');
   const [tableFilter, setTableFilter] = useState('all');
   const [riskExpanded, setRiskExpanded] = useState(false);
+  const [crmPlans, setCrmPlans] = useState<FinancePlanRecord[]>([]);
+  const [crmPlansUnavailable, setCrmPlansUnavailable] = useState(false);
+  const monthRange = useMemo(() => ({
+    start: dateKey(displayedMonth.getFullYear(), displayedMonth.getMonth(), 1),
+    end: dateKey(displayedMonth.getFullYear(), displayedMonth.getMonth(), new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() + 1, 0).getDate()),
+  }), [displayedMonth]);
+
+  useEffect(() => {
+    let active = true;
+    setCrmPlansUnavailable(false);
+    financePlansApi.list(monthRange.start, monthRange.end).then((plans) => {
+      if (active) setCrmPlans(plans.filter((plan) => plan.status === 'planned'));
+    }).catch(() => {
+      if (active) setCrmPlansUnavailable(true);
+    });
+    return () => { active = false; };
+  }, [monthRange]);
 
   const eventsByDate = useMemo(() => demoPlanningEvents.reduce<Record<string, PlanningEvent[]>>((result, event) => {
     (result[event.date] ??= []).push(event);
@@ -55,6 +73,11 @@ export function PlanningTab() {
   }, []);
 
   const selectedEvents = eventsByDate[selectedDate] ?? [];
+  const selectedCrmPlans = crmPlans.filter((plan) => plan.plannedDate === selectedDate);
+  const crmPlansByDate = useMemo(() => crmPlans.reduce<Record<string, FinancePlanRecord[]>>((result, plan) => {
+    (result[plan.plannedDate] ??= []).push(plan);
+    return result;
+  }, {}), [crmPlans]);
   const forecastByDate = new Map(forecast.map((point) => [point.date, point]));
   const negativePoint = forecast.find((point) => point.balance < 0);
   const maximumDeficit = Math.max(0, ...forecast.map((point) => -point.balance));
@@ -120,33 +143,40 @@ export function PlanningTab() {
                 if (key === null) return <div key={`empty-${index}`} className="min-h-14 rounded-md bg-muted/20" />;
                 const day = Number(key.slice(-2));
                 const events = eventsByDate[key] ?? [];
+                const plans = crmPlansByDate[key] ?? [];
                 const income = events.filter((event) => event.direction === 'in').reduce((sum, event) => sum + event.amount, 0);
                 const expense = events.filter((event) => event.direction === 'out').reduce((sum, event) => sum + event.amount, 0);
+                const plannedIncome = plans.filter((plan) => plan.direction === 'income').reduce((sum, plan) => sum + plan.amount, 0);
+                const plannedExpense = plans.filter((plan) => plan.direction === 'expense').reduce((sum, plan) => sum + plan.amount, 0);
                 const point = forecastByDate.get(key);
                 const isSelected = key === selectedDate;
                 return <button key={key} type="button" aria-pressed={isSelected} aria-label={`${dayLabel(key)}: поступления ${money(income)}, выплаты ${money(expense)}${point?.balance !== undefined && point.balance < 0 ? ', риск отрицательного остатка' : ''}`} onClick={() => setSelectedDate(key)} className={`relative min-h-14 rounded-md border p-1 text-left transition-colors sm:min-h-[66px] ${isSelected ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'hover:bg-muted/40'} ${events.length ? 'bg-card' : 'border-transparent bg-muted/20'}`}>
                   <span className="text-xs font-medium">{day}{calendarScale === 'week' && <span className="ml-1 text-xs text-muted-foreground">{new Date(`${key}T12:00:00`).toLocaleDateString('ru-RU', { month: 'short' })}</span>}</span>
                   {point?.balance !== undefined && point.balance < 0 && <span title="Прогнозируется дефицит" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-red-600" />}
-                  {income > 0 && <span className="mt-1 block truncate text-xs font-medium text-emerald-700">+{shortMoney(income)}</span>}
-                  {expense > 0 && <span className="block truncate text-xs font-medium text-red-700">−{shortMoney(expense)}</span>}
+                  {income > 0 && <span className="mt-1 block truncate text-xs font-medium text-emerald-700">Демо +{shortMoney(income)}</span>}
+                  {expense > 0 && <span className="block truncate text-xs font-medium text-red-700">Демо −{shortMoney(expense)}</span>}
+                  {plannedIncome > 0 && <span className="block truncate text-xs font-medium text-violet-700">CRM +{shortMoney(plannedIncome)}</span>}
+                  {plannedExpense > 0 && <span className="block truncate text-xs font-medium text-violet-700">CRM −{shortMoney(plannedExpense)}</span>}
                 </button>;
               })}
             </div>
             <div className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground"><span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-emerald-600" />Поступления</span><span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-red-600" />Выплаты / дефицит</span></div>
           </div>
           <div className="rounded-lg border bg-background p-3">
-            <h3 className="text-sm font-semibold">Операции · {dayLabel(selectedDate)}</h3><p className="mt-1 text-xs text-muted-foreground">Записи не синхронизируются с CRM или 1С.</p>
-            <div className="mt-3 space-y-2">{selectedEvents.length ? selectedEvents.map((event) => <PlanningEventCard key={event.id} event={event} />) : <EmptyState title="На эту дату нет операций в примере" />}</div>
+            <h3 className="text-sm font-semibold">Операции · {dayLabel(selectedDate)}</h3><p className="mt-1 text-xs text-muted-foreground">Планы CRM и демонстрационные примеры показаны отдельно; фактических данных 1С нет.</p>
+            <div className="mt-3 space-y-2"><p className="text-xs font-semibold text-muted-foreground">Планы CRM · не фактическая оплата</p>{selectedCrmPlans.length ? selectedCrmPlans.map((plan) => <FinancePlanEventCard key={plan.id} plan={plan} />) : crmPlansUnavailable ? <p className="text-xs text-muted-foreground">Планы CRM сейчас недоступны.</p> : <p className="text-xs text-muted-foreground">Сохранённых планов на эту дату нет.</p>}</div>
+            <div className="mt-4 space-y-2 border-t pt-3"><p className="text-xs font-semibold text-muted-foreground">Демонстрационный сценарий</p>{selectedEvents.length ? selectedEvents.map((event) => <PlanningEventCard key={event.id} event={event} />) : <p className="text-xs text-muted-foreground">Примерных операций на эту дату нет.</p>}</div>
           </div>
         </div> : <div className="space-y-3">
           <Select value={tableFilter} onValueChange={setTableFilter}><SelectTrigger aria-label="Тип операции" className="h-8 w-[190px] text-xs"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Все операции</SelectItem>{['Поступление', 'Выплата', 'Налог', 'Закупка', 'Просрочка'].map((kind) => <SelectItem key={kind} value={kind}>{kind}</SelectItem>)}</SelectContent></Select>
           <div className="hidden overflow-hidden rounded-lg border md:block"><table className="w-full table-fixed text-left text-sm"><thead className="bg-muted/60"><tr><th className="w-[110px] px-3 py-2.5 font-medium text-muted-foreground">Дата</th><th className="w-[120px] px-3 py-2.5 font-medium text-muted-foreground">Тип</th><th className="w-[23%] px-3 py-2.5 font-medium text-muted-foreground">Контрагент</th><th className="px-3 py-2.5 font-medium text-muted-foreground">Проект / договор</th><th className="w-[150px] px-3 py-2.5 text-right font-medium text-muted-foreground">Сумма</th></tr></thead><tbody>{allRows.map((event) => <tr key={event.id} className="h-12 border-t hover:bg-muted/30"><td className="whitespace-nowrap px-3 py-2.5">{shortDate(event.date)}</td><td className="px-3 py-2.5"><StatusPill tone={event.direction === 'in' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800'}>{event.kind}</StatusPill></td><td className="truncate px-3 py-2.5">{event.counterparty}</td><td className="truncate px-3 py-2.5">{event.projectName}<span className="block truncate text-xs text-muted-foreground">{event.contractNo}</span></td><td className={`whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums ${event.direction === 'in' ? 'text-emerald-700' : 'text-red-700'}`}>{event.direction === 'in' ? '+' : '−'}{money(event.amount)}</td></tr>)}</tbody></table></div>
           <div className="space-y-2 md:hidden">{allRows.length ? allRows.map((event) => <PlanningEventCard key={event.id} event={event} />) : <EmptyState title="Нет операций этого типа" />}</div>
+          <div className="rounded-lg border p-3"><h3 className="text-sm font-semibold">Планы CRM · {monthName}</h3><p className="mt-1 text-xs text-muted-foreground">Сохранённые плановые операции отдельно от демо-примеров и фактических данных.</p>{crmPlansUnavailable ? <p className="mt-3 text-xs text-muted-foreground">Планы CRM сейчас недоступны.</p> : crmPlans.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2">{crmPlans.map((plan) => <FinancePlanEventCard key={plan.id} plan={plan} />)}</div> : <p className="mt-3 text-xs text-muted-foreground">Планов CRM за этот месяц нет.</p>}</div>
         </div>}
       </Card>
 
       <Card className="p-3 sm:p-4">
-        <div className="mb-2"><SectionTitle title="Прогноз остатка денежных средств" /><p className="mt-1 text-xs text-muted-foreground">Условный начальный остаток {money(demoOpeningBalance)} · только демонстрационный сценарий</p></div>
+        <div className="mb-2"><SectionTitle title="Прогноз остатка денежных средств" /><p className="mt-1 text-xs text-muted-foreground">Демо-сценарий с условным остатком {money(demoOpeningBalance)}. Он не использует планы CRM и не является актуальным прогнозом или остатком.</p></div>
         <div className="h-[205px] w-full">
           <ResponsiveContainer width="100%" height="100%"><LineChart data={forecast} margin={{ top: 8, right: 12, left: 8, bottom: 2 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="day" tick={{ fontSize: 10 }} /><YAxis width={66} tickFormatter={(value) => shortMoney(Number(value))} tick={{ fontSize: 10 }} />
@@ -171,6 +201,11 @@ export function PlanningTab() {
 
 function PlanningEventCard({ event }: { event: PlanningEvent }) {
   return <div className="rounded-md border p-2.5"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-xs font-medium">{event.title}</p><p className="mt-0.5 truncate text-xs text-muted-foreground">{event.counterparty} · {event.projectName}</p><p className="truncate text-xs text-muted-foreground">{event.contractNo}</p></div><div className="shrink-0 text-right"><StatusPill tone={event.direction === 'in' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800'}>{event.kind}</StatusPill><p className={`mt-1 text-xs font-semibold ${event.direction === 'in' ? 'text-emerald-700' : 'text-red-700'}`}>{event.direction === 'in' ? '+' : '−'}{money(event.amount)}</p></div></div></div>;
+}
+
+function FinancePlanEventCard({ plan }: { plan: FinancePlanRecord }) {
+  const income = plan.direction === 'income';
+  return <div className="rounded-md border border-violet-200 bg-violet-50/40 p-2.5"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-xs font-medium">{plan.counterparty}</p><p className="mt-0.5 truncate text-xs text-muted-foreground">{plan.purpose} · {plan.projectName}</p><p className="truncate text-xs text-muted-foreground">{plan.contractNo || 'Договор не указан'}</p></div><div className="shrink-0 text-right"><StatusPill tone="border-violet-200 bg-violet-50 text-violet-700">План CRM</StatusPill><p className={`mt-1 text-xs font-semibold ${income ? 'text-emerald-700' : 'text-red-700'}`}>{income ? '+' : '−'}{money(plan.amount)}</p><p className="text-xs text-muted-foreground">{shortDate(plan.plannedDate)}</p></div></div></div>;
 }
 
 function RiskList({ title, rows }: { title: string; rows: PlanningEvent[] }) {

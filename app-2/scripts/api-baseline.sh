@@ -18,6 +18,7 @@ check_status() {
 
 check_status /api/health 200
 check_status /api/auth/me 401
+check_status /api/finance-plan 401
 check_status /api/project 401
 check_status /api/monthly-project 401
 check_status /api/monthly-service-cycle 401
