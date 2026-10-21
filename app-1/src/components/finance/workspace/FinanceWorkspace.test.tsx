@@ -32,7 +32,8 @@ describe('FinanceWorkspace', () => {
   it('shows the compact finance workspace and defaults to payments', () => {
     render(<FinanceWorkspace />);
 
-    expect(screen.getByRole('heading', { name: 'Финансы' })).toBeInTheDocument();
+    // Section titles are rendered by the shared top app header, not repeated in page content.
+    expect(screen.queryByRole('heading', { name: 'Финансы' })).not.toBeInTheDocument();
     expect(screen.getByText('Демо')).toBeInTheDocument();
     expect(screen.getByText('1С не подключена')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Сводка за текущий расчётный месяц' })).toBeInTheDocument();

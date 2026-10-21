@@ -144,7 +144,7 @@ export function ClosingsTab({ month: initialMonth, focus = false, focusRequestId
     toast.info('Проверка завершена. Реальные документы и бухгалтерские операции не выполнялись.');
   };
 
-  const selectedAmount = selectedRow ? <><p className="text-[11px] text-muted-foreground">Ежемесячная сумма · {selectedRow.source === 'demo' ? 'демо' : 'из CRM'}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{money(selectedRow.amount)}</p></> : undefined;
+  const selectedAmount = selectedRow ? <><p className="text-xs text-muted-foreground">Ежемесячная сумма · {selectedRow.source === 'demo' ? 'демо' : 'из CRM'}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{money(selectedRow.amount)}</p></> : undefined;
   const selectedStatus = selectedRow ? { label: statusLabel(selectedRow.status, selectedRow.source), tone: pillTone(selectedRow.status) } : undefined;
   const selectedHistory = selectedRow?.monthlyProject?.cycles ?? [];
 
@@ -152,7 +152,7 @@ export function ClosingsTab({ month: initialMonth, focus = false, focusRequestId
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2"><label htmlFor="closing-month" className="text-xs font-medium">Расчётный месяц</label><Input id="closing-month" type="month" value={month} onChange={(event) => setMonth(event.target.value)} className="h-8 w-[155px] bg-card text-xs" /></div>
-        <span className="text-[11px] text-muted-foreground">CRM-записи не изменяются; демонстрационные суммы не являются фактическими.</span>
+        <span className="text-xs text-muted-foreground">CRM-записи не изменяются; демонстрационные суммы не являются фактическими.</span>
       </div>
       <StatStrip items={[
         { label: 'Договоров', value: String(metrics.total) },
@@ -169,16 +169,16 @@ export function ClosingsTab({ month: initialMonth, focus = false, focusRequestId
           <QuickFilters options={filterOptions} value={filter} onChange={(value) => setFilter(value as Filter)} />
         </div>
         {filteredRows.length ? <>
-          <div className="hidden md:block"><table className="w-full table-fixed text-left text-xs">
+          <div className="hidden md:block"><table className="w-full table-fixed text-left text-sm">
             <thead className="bg-muted/60 text-muted-foreground"><tr>
               <th className="w-10 px-3 py-2.5"><input type="checkbox" aria-label="Выбрать все доступные договоры" checked={allSelected} onChange={toggleAll} /></th>
               <th className="w-[30%] px-3 py-2.5 font-medium">Договор и контрагент</th><th className="w-[130px] px-3 py-2.5 text-right font-medium">Сумма / месяц</th><th className="w-[175px] px-3 py-2.5 font-medium">Период</th><th className="w-[145px] px-3 py-2.5 font-medium">Статус закрытия</th><th className="px-3 py-2.5 font-medium">Документы</th><th className="w-[90px] px-3 py-2.5 font-medium">Действия</th>
             </tr></thead>
             <tbody>{filteredRows.map((row) => <tr key={row.id} className="h-12 border-t hover:bg-muted/30">
               <td className="px-3 py-2.5"><input type="checkbox" aria-label={`Выбрать ${row.number}`} disabled={row.status === 'closed'} checked={selectedIds.includes(row.id)} onChange={() => toggleRow(row.id)} /></td>
-              <td className="truncate px-3 py-2.5"><span className="block truncate font-medium">{row.number} · {row.counterparty}</span><span className="block truncate text-[10px] text-muted-foreground">{row.project} · {row.source === 'demo' ? 'Демо' : 'CRM'}</span></td>
-              <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums">{money(row.amount)}</td><td className="truncate whitespace-nowrap px-3 py-2.5 text-[11px]">{row.period}</td>
-              <td className="px-3 py-2.5"><StatusPill tone={pillTone(row.status)}>{statusLabel(row.status, row.source)}</StatusPill></td><td className="truncate px-3 py-2.5 text-[11px]" title={row.documents}>{row.documents}</td>
+              <td className="truncate px-3 py-2.5"><span className="block truncate font-medium">{row.number} · {row.counterparty}</span><span className="block truncate text-xs text-muted-foreground">{row.project} · {row.source === 'demo' ? 'Демо' : 'CRM'}</span></td>
+              <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums">{money(row.amount)}</td><td className="truncate whitespace-nowrap px-3 py-2.5 text-xs">{row.period}</td>
+              <td className="px-3 py-2.5"><StatusPill tone={pillTone(row.status)}>{statusLabel(row.status, row.source)}</StatusPill></td><td className="truncate px-3 py-2.5 text-xs" title={row.documents}>{row.documents}</td>
               <td className="px-3 py-2.5"><Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setSelectedRow(row)}>Детали</Button></td>
             </tr>)}</tbody>
           </table></div>
@@ -189,7 +189,7 @@ export function ClosingsTab({ month: initialMonth, focus = false, focusRequestId
         </> : <div className="p-4"><EmptyState title={loaded ? 'Договоров по фильтрам не найдено' : 'Загружаем договоры CRM'}>Тестовые сценарии остаются доступны в общем списке и отмечены меткой «Демо».</EmptyState></div>}
       </Card>
 
-      {results.length > 0 && <Card className="p-3"><div className="mb-2"><h3 className="text-sm font-semibold">Результат проверки готовности</h3><p className="text-[11px] text-muted-foreground">Локальный сценарий; документы не создавались и в 1С не отправлялись.</p></div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{results.map((result) => <div key={result.id} className={`rounded-md border p-3 text-xs ${result.ready ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-900'}`}><p className="font-semibold">{result.label}</p><p className="mt-1">{result.message}</p></div>)}</div></Card>}
+      {results.length > 0 && <Card className="p-3"><div className="mb-2"><h3 className="text-sm font-semibold">Результат проверки готовности</h3><p className="text-xs text-muted-foreground">Локальный сценарий; документы не создавались и в 1С не отправлялись.</p></div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{results.map((result) => <div key={result.id} className={`rounded-md border p-3 text-xs ${result.ready ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-900'}`}><p className="font-semibold">{result.label}</p><p className="mt-1">{result.message}</p></div>)}</div></Card>}
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">

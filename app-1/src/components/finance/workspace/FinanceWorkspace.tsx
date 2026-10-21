@@ -29,8 +29,8 @@ function SummaryLink({ label, value, hint, onClick, tone = 'text-foreground' }: 
 }) {
   return (
     <button type="button" onClick={onClick} className="min-w-0 rounded-lg border bg-card px-3 py-2 text-left transition-colors hover:border-primary/40 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-      <span className="block truncate text-[11px] text-muted-foreground">{label}</span>
-      <span className={`mt-0.5 block truncate text-sm font-semibold tabular-nums ${tone}`}>{value}</span>
+      <span className="block truncate text-sm text-muted-foreground">{label}</span>
+      <span className={`mt-0.5 block truncate text-lg font-semibold tabular-nums ${tone}`}>{value}</span>
       <span className="sr-only">{hint}</span>
     </button>
   );
@@ -77,14 +77,12 @@ export function FinanceWorkspace() {
   return (
     <div className="h-full overflow-auto bg-muted/30 px-3 py-3 sm:px-5 lg:px-6">
       <div className="mx-auto flex max-w-[1600px] flex-col gap-3">
-        <header className="flex flex-col justify-between gap-3 border-b pb-3 xl:flex-row xl:items-center">
+        <header className="flex flex-col justify-end gap-3 border-b pb-3 xl:flex-row xl:items-center">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="rounded-lg bg-primary/10 p-2 text-primary"><Wallet size={18} /></div>
-            <h1 className="text-lg font-semibold tracking-tight">Финансы</h1>
-            <span role="note" tabIndex={0} aria-label="Демо: в финансовых регистрах показаны тестовые записи" title="В разделе показаны тестовые записи. Финансовые операции не сохраняются и не передаются в 1С." className="cursor-help rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">Демо</span>
+            <span role="note" tabIndex={0} aria-label="Демо: в финансовых регистрах показаны тестовые записи" title="В разделе показаны тестовые записи. Финансовые операции не сохраняются и не передаются в 1С." className="cursor-help rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Демо</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div role="status" tabIndex={0} aria-label="Статус синхронизации: 1С не подключена" className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-card px-2.5 text-[11px] text-muted-foreground" title="Синхронизация не настроена; отображаемые операции — демонстрационные">
+            <div role="status" tabIndex={0} aria-label="Статус синхронизации: 1С не подключена" className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-card px-2.5 text-sm text-muted-foreground" title="Синхронизация не настроена; отображаемые операции — демонстрационные">
               <Database size={13} /><span>1С не подключена</span>
             </div>
             <Select value={period.mode} onValueChange={(value) => changeMode(value as PeriodMode)}>

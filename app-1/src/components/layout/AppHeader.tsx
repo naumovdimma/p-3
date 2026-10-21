@@ -45,7 +45,6 @@ export function AppHeader({ onOpenMobileNav }: Props) {
   const location = useLocation();
   const now = useClock();
   const title = routeTitles[location.pathname] || 'Страница';
-  const showPageTitle = location.pathname !== '/finance-workspace';
 
   return (
     <header className="flex items-center justify-between px-4 md:px-6 h-14 border-b border-border bg-card shrink-0 gap-2">
@@ -61,7 +60,7 @@ export function AppHeader({ onOpenMobileNav }: Props) {
             <Menu size={20} />
           </Button>
         )}
-        {showPageTitle && <h1 className="typo-h1 truncate">{title}</h1>}
+        <h1 className="typo-h1 truncate">{title}</h1>
       </div>
 
       <div className="flex items-center gap-2 md:gap-3 shrink-0">

@@ -105,7 +105,7 @@ export function PaymentsTab({ period, focus = null, focusRequestId = 0 }: { peri
 
         {rows.length ? <>
           <div className="hidden md:block">
-            <table className="w-full table-fixed text-left text-xs">
+            <table className="w-full table-fixed text-left text-sm">
               <thead className="bg-muted/60 text-muted-foreground"><tr>
                 <th className="w-[100px] px-3 py-2.5 font-medium">Дата</th>
                 <th className="w-[29%] px-3 py-2.5 font-medium">Контрагент / назначение</th>
@@ -115,8 +115,8 @@ export function PaymentsTab({ period, focus = null, focusRequestId = 0 }: { peri
               </tr></thead>
               <tbody>{rows.map((payment) => <tr key={payment.id} tabIndex={0} role="button" onClick={() => setSelected(payment)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') setSelected(payment); }} className="h-12 cursor-pointer border-t hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
                 <td className="whitespace-nowrap px-3 py-2.5">{shortDate(payment.date)}</td>
-                <td className="truncate px-3 py-2.5"><span className="block truncate font-medium">{payment.counterparty}</span><span className="block truncate text-[10px] text-muted-foreground">{payment.purpose}</span></td>
-                <td className="truncate px-3 py-2.5"><span className="block truncate">{payment.projectName}</span><span className="block truncate text-[10px] text-muted-foreground">{payment.contractNo}</span></td>
+                <td className="truncate px-3 py-2.5"><span className="block truncate font-medium">{payment.counterparty}</span><span className="block truncate text-xs text-muted-foreground">{payment.purpose}</span></td>
+                <td className="truncate px-3 py-2.5"><span className="block truncate">{payment.projectName}</span><span className="block truncate text-xs text-muted-foreground">{payment.contractNo}</span></td>
                 <td className={`whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums ${payment.type === 'income' ? 'text-emerald-700' : payment.status === 'overdue' ? 'text-red-700' : 'text-foreground'}`}>{payment.type === 'income' ? '+' : '−'}{money(payment.amount)}</td>
                 <td className="px-3 py-2.5"><StatusPill tone={pillTone(payment.status)}>{paymentStatusLabels[payment.status]}</StatusPill></td>
               </tr>)}</tbody>
@@ -152,14 +152,14 @@ export function PaymentsTab({ period, focus = null, focusRequestId = 0 }: { peri
         title={selected ? `${selected.counterparty}` : 'Платёж'}
         description={selected ? `${selected.id} · демонстрационная операция` : undefined}
         status={selected ? { label: paymentStatusLabels[selected.status], tone: pillTone(selected.status) } : undefined}
-        amount={selected && <><p className="text-[11px] text-muted-foreground">{selected.type === 'income' ? 'Поступление' : 'Расход'}</p><p className={`mt-1 text-2xl font-semibold tabular-nums ${selected.type === 'income' ? 'text-emerald-700' : ''}`}>{amountLabel}</p></>}>
+        amount={selected && <><p className="text-xs text-muted-foreground">{selected.type === 'income' ? 'Поступление' : 'Расход'}</p><p className={`mt-1 text-2xl font-semibold tabular-nums ${selected.type === 'income' ? 'text-emerald-700' : ''}`}>{amountLabel}</p></>}>
         {selected && <>
           <DetailGroup title="Основная информация" rows={[["Назначение", selected.purpose], ["Плановая дата", shortDate(selected.date)], ["Фактическая дата", selected.actualDate ? shortDate(selected.actualDate) : 'Не указана']]} />
           <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Связанные записи</h3><div className="space-y-2 rounded-md border p-3 text-xs">
             <p><span className="text-muted-foreground">Проект: </span>{projectLink ? <a href={projectLink} className="font-medium text-primary hover:underline">{selected.projectName}</a> : <span className="font-medium">{selected.projectName}</span>}</p>
             <p><span className="text-muted-foreground">Договор: </span>{selected.contractNo}</p>
             <p><span className="text-muted-foreground">Документы: </span>{selected.documents.length ? selected.documents.join(', ') : 'Нет вложений в примере'}</p>
-            <p className="pt-1 text-[10px] text-muted-foreground">Источник: {selected.source} · 1С не подключена</p>
+            <p className="pt-1 text-xs text-muted-foreground">Источник: {selected.source} · 1С не подключена</p>
           </div></section>
           <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">История изменений</h3><ol className="space-y-3 border-l pl-4">{selected.history.map((item) => <li key={`${item.date}-${item.text}`} className="relative text-xs"><span className="absolute -left-[21px] top-1 h-2 w-2 rounded-full bg-primary" /><span className="font-medium">{shortDate(item.date)}</span><p className="mt-0.5 text-muted-foreground">{item.text}</p></li>)}</ol></section>
         </>}

@@ -9,8 +9,8 @@ export function StatStrip({ items }: { items: Array<{ label: string; value: stri
     <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
       {items.map((item) => (
         <div key={item.label} className="min-w-0 rounded-lg border bg-card px-3 py-2">
-          <p className="truncate text-[11px] text-muted-foreground" title={item.label}>{item.label}</p>
-          <p className={cn('mt-0.5 truncate text-sm font-semibold tabular-nums', item.tone === 'green' && 'text-emerald-700', item.tone === 'red' && 'text-red-700', item.tone === 'amber' && 'text-amber-700')}>
+          <p className="truncate text-sm text-muted-foreground" title={item.label}>{item.label}</p>
+          <p className={cn('mt-0.5 truncate text-lg font-semibold tabular-nums', item.tone === 'green' && 'text-emerald-700', item.tone === 'red' && 'text-red-700', item.tone === 'amber' && 'text-amber-700')}>
             {item.value}
           </p>
         </div>
@@ -20,13 +20,13 @@ export function StatStrip({ items }: { items: Array<{ label: string; value: stri
 }
 
 export function StatusPill({ children, tone = 'border-slate-200 bg-slate-50 text-slate-700' }: { children: ReactNode; tone?: string }) {
-  return <span className={cn('inline-flex max-w-full shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4', tone)}>{children}</span>;
+  return <span className={cn('inline-flex max-w-full shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium leading-4', tone)}>{children}</span>;
 }
 
 export function SectionTitle({ title, count, action }: { title: string; count?: number; action?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-sm font-semibold">{title}{count !== undefined && <span className="ml-2 text-xs font-normal text-muted-foreground">{count}</span>}</h2>
+      <h2 className="typo-h3">{title}{count !== undefined && <span className="ml-2 text-sm font-normal text-muted-foreground">{count}</span>}</h2>
       {action}
     </div>
   );
@@ -41,7 +41,7 @@ export function QuickFilters({ options, value, onChange }: {
     <div className="flex max-w-full gap-1 overflow-x-auto rounded-md border bg-muted/30 p-1" role="group" aria-label="Быстрые фильтры">
       {options.map((option) => (
         <Button key={option.value} type="button" size="sm" variant={value === option.value ? 'secondary' : 'ghost'}
-          aria-pressed={value === option.value} className="h-7 shrink-0 px-2.5 text-[11px]" onClick={() => onChange(option.value)}>
+          aria-pressed={value === option.value} className="h-8 shrink-0 px-2.5 text-sm" onClick={() => onChange(option.value)}>
           {option.label}
         </Button>
       ))}
