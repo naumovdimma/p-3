@@ -53,6 +53,10 @@ export function ProjectFinanceTab() {
   const rows = useMemo(() => projects.filter((project) =>
     `${project.request_number} ${project.title} ${project.client_name}`.toLowerCase().includes(query.toLowerCase()),
   ), [projects, query]);
+  const visibleCrmProjects = projectsUnavailable ? [] : rows;
+  const visibleDemoProjects = demoFinanceProjects.filter((project) =>
+    `${project.number} ${project.name} ${project.customer}`.toLowerCase().includes(query.toLowerCase()),
+  );
 
   const selectedPlans = selected ? plansForProject(selected, projects, plans) : [];
   const unallocatedPlans = plans.filter((plan) => plan.status === 'planned' && !projects.some((project) =>
@@ -64,20 +68,21 @@ export function ProjectFinanceTab() {
     <div className="space-y-3">
       <Card className="overflow-hidden">
         <div className="space-y-3 border-b p-3">
-          <div><SectionTitle title="Финансы проектов · факты 1С и демо-примеры" count={rows.length + demoFinanceProjects.length} /><p className="mt-1 text-xs text-muted-foreground">Примеры с пометкой «Демо» показывают вид входящих данных 1С и не являются реальными финансовыми фактами.</p></div>
+          <div><SectionTitle title="Финансы проектов · факты 1С и демо-примеры" count={visibleCrmProjects.length + visibleDemoProjects.length} /><p className="mt-1 text-xs text-muted-foreground">Примеры с пометкой «Демо» показывают вид входящих данных 1С и не являются реальными финансовыми фактами.</p>
+            {projectsLoading && <p role="status" className="mt-1 text-xs text-muted-foreground">Список проектов CRM загружается; демопримеры уже показаны.</p>}
+            {projectsUnavailable && <p role="status" className="mt-1 text-xs text-amber-800">Список проектов CRM недоступен; ниже показаны только демопримеры.</p>}
+          </div>
           <div className="relative min-w-[220px] sm:max-w-sm">
             <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <Input aria-label="Поиск проектов" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Проект, номер или заказчик" className="h-8 bg-card pl-8 text-sm" />
           </div>
         </div>
-        {projectsLoading ? <p className="p-4 text-sm text-muted-foreground">Загружаем проекты CRM…</p>
-          : projectsUnavailable ? <div className="p-4"><EmptyState title="Проекты CRM недоступны">Не удалось получить список проектов, поэтому финансовые связи не рассчитываются.</EmptyState></div>
-            : rows.length ? <>
+        {visibleCrmProjects.length || visibleDemoProjects.length ? <>
               <div className="hidden overflow-hidden md:block"><table className="w-full table-fixed text-left text-sm">
                 <thead className="bg-muted/60 text-muted-foreground"><tr>
                   <th className="w-[24%] px-3 py-2.5 font-medium">Проект</th><th className="w-[18%] px-3 py-2.5 font-medium">Заказчик</th><th className="w-[14%] px-2 py-2.5 text-right font-medium">Сумма договора</th><th className="w-[14%] px-2 py-2.5 text-right font-medium">Получено</th><th className="w-[16%] px-2 py-2.5 text-right font-medium">Осталось получить</th><th className="w-[14%] px-2 py-2.5 font-medium">Статус</th>
                 </tr></thead>
-                <tbody>{rows.map((project) => <tr key={project.id} className="h-12 border-t hover:bg-muted/30">
+                <tbody>{visibleCrmProjects.map((project) => <tr key={project.id} className="h-12 border-t hover:bg-muted/30">
                   <td className="truncate px-3 py-2.5"><button type="button" className="block w-full truncate text-left font-medium text-primary hover:underline" title={project.title} onClick={() => setSelected(project)}>{project.title}</button><span className="block truncate text-xs text-muted-foreground">{project.request_number}</span></td>
                   <td className="truncate px-3 py-2.5" title={project.client_name}>{project.client_name || 'Нет данных'}</td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-muted-foreground">Нет данных</td>
@@ -85,7 +90,7 @@ export function ProjectFinanceTab() {
                   <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-muted-foreground">Нет данных</td>
                   <td className="px-3 py-2.5"><StatusPill>Нет данных из 1С</StatusPill></td>
                 </tr>)}
-                {demoFinanceProjects.filter((project) => `${project.number} ${project.name} ${project.customer}`.toLowerCase().includes(query.toLowerCase())).map((project) => <tr key={project.id} className="h-12 border-t bg-violet-50/30 hover:bg-violet-50/60">
+                {visibleDemoProjects.map((project) => <tr key={project.id} className="h-12 border-t bg-violet-50/30 hover:bg-violet-50/60">
                   <td className="truncate px-3 py-2.5"><button type="button" className="block w-full truncate text-left font-medium text-primary hover:underline" onClick={() => setSelectedDemo(project)}>{project.name} <span className="text-violet-700">· Демо</span></button><span className="block truncate text-xs text-muted-foreground">{project.number}</span></td>
                   <td className="truncate px-3 py-2.5">{project.customer}</td>
                   <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums">{money(project.contractAmount)}</td>
@@ -95,15 +100,15 @@ export function ProjectFinanceTab() {
                 </tr>)}
                 </tbody>
               </table></div>
-              <div className="space-y-2 p-2 md:hidden">{rows.map((project) => <button key={project.id} type="button" onClick={() => setSelected(project)} className="w-full rounded-lg border bg-background p-3 text-left">
+              <div className="space-y-2 p-2 md:hidden">{visibleCrmProjects.map((project) => <button key={project.id} type="button" onClick={() => setSelected(project)} className="w-full rounded-lg border bg-background p-3 text-left">
                 <div className="flex items-start justify-between gap-2"><span className="min-w-0"><span className="block truncate text-sm font-semibold">{project.title}</span><span className="block truncate text-xs text-muted-foreground">{project.request_number} · {project.client_name}</span></span><StatusPill>Нет данных из 1С</StatusPill></div>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-xs"><span>Сумма договора: <b>Нет данных</b></span><span>Получено: <b>Нет данных</b></span><span className="col-span-2">Осталось получить: <b>Нет данных</b></span></div>
-              </button>)}{demoFinanceProjects.filter((project) => `${project.number} ${project.name} ${project.customer}`.toLowerCase().includes(query.toLowerCase())).map((project) => <button key={project.id} type="button" onClick={() => setSelectedDemo(project)} className="w-full rounded-lg border border-violet-200 bg-violet-50/30 p-3 text-left">
+              </button>)}{visibleDemoProjects.map((project) => <button key={project.id} type="button" onClick={() => setSelectedDemo(project)} className="w-full rounded-lg border border-violet-200 bg-violet-50/30 p-3 text-left">
                 <div className="flex items-start justify-between gap-2"><span className="min-w-0"><span className="block truncate text-sm font-semibold">{project.name} · Демо</span><span className="block truncate text-xs text-muted-foreground">{project.number} · {project.customer}</span></span><StatusPill tone="border-violet-200 bg-violet-50 text-violet-800">Из 1С · Демо</StatusPill></div>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-xs"><span>Сумма договора: <b>{money(project.contractAmount)}</b></span><span>Получено: <b>{money(project.received)}</b></span><span className="col-span-2">Осталось получить: <b>{money(Math.max(0, project.contractAmount - project.received))}</b></span></div>
               </button>)}</div>
             </>
-              : <div className="p-4"><EmptyState title={projects.length ? 'Проекты не найдены' : 'Проекты CRM отсутствуют'}>{projects.length ? 'Измените поисковый запрос.' : 'Существующие проекты появятся здесь после загрузки из CRM.'}</EmptyState></div>}
+          : <div className="p-4"><EmptyState title={query ? 'Проекты не найдены' : 'Демопримеры не найдены'}>{query ? 'Измените поисковый запрос.' : 'В этом разделе пока нет строк для отображения.'}</EmptyState></div>}
         <div className="border-t px-3 py-2 text-xs text-muted-foreground">{plansLoading ? 'Загружаем планы CRM…' : plansUnavailable ? 'Планы CRM недоступны; сводка плановых поступлений и расходов скрыта.' : `${unallocatedPlans.length} плановых операций не сопоставлены с единственным проектом CRM и не распределены.`}</div>
       </Card>
 

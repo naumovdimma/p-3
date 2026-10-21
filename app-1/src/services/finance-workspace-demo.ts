@@ -117,6 +117,7 @@ export const demoFinanceProjects: DemoFinanceProject[] = [
 
 export const demoPlanningEvents: PlanningEvent[] = [
   { id: 'PL-DEMO-01', date: '2026-10-20', kind: 'Просрочка', title: 'Просроченное поступление', counterparty: 'ООО «Альфа-Строй»', projectName: 'БЦ «Полярная 42»', contractNo: 'ТО-2026/014', amount: 185000, direction: 'in' },
+  { id: 'PL-DEMO-09', date: '2026-10-21', kind: 'Поступление', title: 'Оплата этапа работ', counterparty: 'ООО «МонтажСервис»', projectName: 'ЖК «Северный»', contractNo: 'ПР-2026/044', amount: 255000, direction: 'in' },
   { id: 'PL-DEMO-02', date: '2026-10-23', kind: 'Поступление', title: 'Этап после монтажа', counterparty: 'АО «Финком»', projectName: 'Офис «Центр»', contractNo: 'ПР-2026/031', amount: 420000, direction: 'in' },
   { id: 'PL-DEMO-03', date: '2026-10-24', kind: 'Закупка', title: 'Оборудование для монтажа', counterparty: 'ТД «Рубеж»', projectName: 'Склад «Южный»', contractNo: 'ПР-2026/027', amount: 315000, direction: 'out' },
   { id: 'PL-DEMO-04', date: '2026-10-28', kind: 'Выплата', title: 'Материалы', counterparty: 'ООО «КабельОпт»', projectName: 'ТЦ «Савёловский»', contractNo: 'ПР-2026/019', amount: 96000, direction: 'out' },

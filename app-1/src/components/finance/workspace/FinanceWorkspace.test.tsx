@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DocumentsTab } from './DocumentsTab';
 import { FinanceWorkspace } from './FinanceWorkspace';
 
 const monthlyTestData = vi.hoisted(() => ({ projects: [] as Record<string, unknown>[] }));
 const financePlanTestData = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[] }));
-const crmProjectTestData = vi.hoisted(() => ({ projects: [] as Record<string, unknown>[] }));
+const crmProjectTestData = vi.hoisted(() => ({ projects: [] as Record<string, unknown>[], fail: false }));
 
 vi.mock('@/services/monthly-projects', () => ({
   monthlyApi: { list: () => monthlyTestData.projects, refresh: () => Promise.resolve(monthlyTestData.projects) },
@@ -12,7 +13,7 @@ vi.mock('@/services/monthly-projects', () => ({
 }));
 
 vi.mock('@/services/api', () => ({
-  projectsApi: { getAll: () => Promise.resolve(crmProjectTestData.projects) },
+  projectsApi: { getAll: () => crmProjectTestData.fail ? Promise.reject(new Error('CRM unavailable')) : Promise.resolve(crmProjectTestData.projects) },
 }));
 
 vi.mock('@/contexts/RoleContext', () => ({
@@ -57,6 +58,7 @@ describe('FinanceWorkspace', () => {
     monthlyTestData.projects = [];
     financePlanTestData.rows = [];
     crmProjectTestData.projects = [];
+    crmProjectTestData.fail = false;
   });
 
   it('shows the compact finance workspace and defaults to payments', () => {
@@ -81,6 +83,37 @@ describe('FinanceWorkspace', () => {
     const accountingTable = screen.getAllByRole('table')[0];
     expect(accountingTable).toHaveTextContent('ООО «Альфа-Строй»');
     expect(accountingTable).toHaveTextContent('Просрочен');
+  });
+
+  it('fills the top summary with labeled examples when saved CRM plans are absent', async () => {
+    render(<FinanceWorkspace />);
+    const summary = screen.getByRole('region', { name: 'Сводка финансового контроля' });
+
+    expect(await within(summary).findByText('Ожидаемые поступления · Демо 1С')).toBeInTheDocument();
+    expect(within(summary).getByText('Данные о закрытиях из 1С · Демо')).toBeInTheDocument();
+    expect(summary).not.toHaveTextContent('Нет данных');
+  });
+
+  it('prefers saved CRM plan figures over demos when active plans exist', async () => {
+    const today = new Date();
+    financePlanTestData.rows = [{
+      id: 'summary-plan-1', direction: 'income', counterparty: 'Клиент CRM', purpose: 'Этап проекта',
+      projectName: 'Проект CRM', contractNo: 'Д-1', amount: 12345,
+      plannedDate: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`,
+      status: 'planned', source: 'CRM',
+    }];
+    render(<FinanceWorkspace />);
+    const summary = screen.getByRole('region', { name: 'Сводка финансового контроля' });
+
+    expect(await within(summary).findByText('Ожидаемые поступления · CRM')).toBeInTheDocument();
+    expect(summary).toHaveTextContent('12 345');
+  });
+
+  it('uses demo documents when the source returns an empty list', () => {
+    render(<DocumentsTab period={{ mode: 'month', start: '2026-10-01', end: '2026-10-31' }} documents={[]} />);
+
+    expect(screen.getByRole('heading', { name: /Бухгалтерские документы · демо-выгрузка 1С/ })).toBeInTheDocument();
+    expect(screen.getByRole('table')).toHaveTextContent('ДЕМО-1042');
   });
 
   it('creates, edits, and cancels a CRM plan separately from demo examples', async () => {
@@ -148,6 +181,17 @@ describe('FinanceWorkspace', () => {
     expect(screen.getAllByText('Нет данных из 1С').length).toBeGreaterThan(0);
   });
 
+  it('keeps demo project rows visible when the CRM project list fails', async () => {
+    crmProjectTestData.fail = true;
+    render(<FinanceWorkspace />);
+    const projectsTab = screen.getByRole('tab', { name: /Финансы проектов/ });
+    fireEvent.mouseDown(projectsTab, { button: 0 });
+    await waitFor(() => expect(projectsTab).toHaveAttribute('aria-selected', 'true'));
+
+    expect(await screen.findByText('Список проектов CRM недоступен; ниже показаны только демопримеры.')).toBeInTheDocument();
+    expect(screen.getByRole('table')).toHaveTextContent('БЦ «Полярная 42»');
+  });
+
   it('shows simulated 1C documents in the main document register', async () => {
     render(<FinanceWorkspace />);
     const documentsTab = screen.getByRole('tab', { name: /Документы/ });
@@ -167,7 +211,8 @@ describe('FinanceWorkspace', () => {
     expect(screen.queryByRole('button', { name: /Сформировать закрытия/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: /Выбрать все доступные договоры/ })).not.toBeInTheDocument();
     expect(screen.getByText('Документы сформированы · демо')).toBeInTheDocument();
-    expect(screen.getAllByText('Нет данных').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/ТО-2026\/014/).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Нет данных')).not.toBeInTheDocument();
   });
 
   it('does not calculate an exact balance or claim a cash gap without an opening balance', async () => {
@@ -205,5 +250,17 @@ describe('FinanceWorkspace', () => {
     expect(await screen.findByText('Плановый клиент CRM')).toBeInTheDocument();
     expect(screen.getByText(/Примеры 1С вымышлены/)).toBeInTheDocument();
     expect(screen.getByText('Операции 1С · демо')).toBeInTheDocument();
+  });
+
+  it('fills planning totals and the movement chart with labeled demo values when CRM plans are empty', async () => {
+    render(<FinanceWorkspace />);
+    const planningTab = screen.getByRole('tab', { name: /Планирование/ });
+    fireEvent.mouseDown(planningTab, { button: 0 });
+    await waitFor(() => expect(planningTab).toHaveAttribute('aria-selected', 'true'));
+
+    expect(await screen.findByText('Начальный остаток · Демо 1С')).toBeInTheDocument();
+    expect(screen.getByText('Остаток · Демо 1С')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Демо-движение средств · 1С' })).toBeInTheDocument();
+    expect(screen.getByText(/вымышленный сценарий 1С/)).toBeInTheDocument();
   });
 });

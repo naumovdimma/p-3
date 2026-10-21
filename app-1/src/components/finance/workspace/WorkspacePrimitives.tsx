@@ -54,7 +54,7 @@ export function WorkspaceDetailSheet({ open, onOpenChange, title, description, s
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: string;
-  status?: { label: string; tone: string };
+  status?: { label: string; tone?: string };
   amount?: ReactNode;
   children: ReactNode;
 }) {

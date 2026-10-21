@@ -37,12 +37,14 @@ export function DocumentsTab({ period, documents }: Props) {
   const [fileFilter, setFileFilter] = useState('all');
   const [selected, setSelected] = useState<AccountingDocument | null>(null);
 
-  const sourceDocuments: AccountingDocument[] = documents ?? demoDocuments.map((document) => ({
+  const useDemoDocuments = !documents?.length;
+  const demoDocumentRows: AccountingDocument[] = demoDocuments.map((document) => ({
     id: document.id, type: document.type, number: document.number, date: document.date,
     counterparty: document.counterparty, contractNo: document.contractNo, amount: document.amount,
     status: documentStatusLabels[document.status], lastUpdatedAt: `${document.date}T18:00:00`,
     fileName: document.fileName, projectName: document.projectName, isDemo: true,
   }));
+  const sourceDocuments = useDemoDocuments ? demoDocumentRows : documents;
   const rows = useMemo(() => sourceDocuments.filter((document) => {
     const text = `${document.number} ${document.type} ${document.counterparty} ${document.contractNo ?? ''} ${document.projectName ?? ''}`.toLowerCase();
     return inPeriod(document.date, period)
@@ -57,7 +59,7 @@ export function DocumentsTab({ period, documents }: Props) {
     <div className="space-y-3">
       <Card className="overflow-hidden">
         <div className="space-y-3 border-b p-3">
-          <SectionTitle title="Бухгалтерские документы · демо-выгрузка 1С" count={rows.length} />
+          <SectionTitle title={useDemoDocuments ? 'Бухгалтерские документы · демо-выгрузка 1С' : 'Бухгалтерские документы · 1С'} count={rows.length} />
           <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/20 p-2">
             <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
               <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -90,8 +92,8 @@ export function DocumentsTab({ period, documents }: Props) {
             <div className="flex items-start justify-between gap-2"><span className="min-w-0"><span className="block truncate text-sm font-semibold">{document.type} № {document.number}</span><span className="mt-1 block truncate text-xs text-muted-foreground">{document.counterparty} · {document.contractNo || 'Договор не указан'}</span></span><StatusPill>{document.status || 'Нет данных'}</StatusPill></div>
             <div className="mt-3 flex justify-between gap-2 text-xs"><span className="text-muted-foreground">{shortDate(document.date)}</span><b className="tabular-nums">{document.amount == null ? 'Нет данных' : money(document.amount)}</b></div>
           </button>)}</div>
-        </> : <div className="p-4"><EmptyState title={documents.length ? 'Документы по фильтрам не найдены' : 'Документы из 1С ещё не получены'}>
-          {documents.length ? 'Измените условия поиска или фильтры.' : 'Рабочий реестр содержит только полученные бухгалтерские документы; учебные примеры здесь не отображаются.'}
+        </> : <div className="p-4"><EmptyState title={sourceDocuments.length ? 'Документы по фильтрам не найдены' : 'Документы из 1С ещё не получены'}>
+          {sourceDocuments.length ? 'Измените условия поиска или фильтры.' : 'Рабочий реестр содержит только полученные бухгалтерские документы.'}
         </EmptyState></div>}
       </Card>
 

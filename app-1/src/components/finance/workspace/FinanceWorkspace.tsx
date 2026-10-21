@@ -4,6 +4,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { currentPeriod, money } from '@/lib/finance-workspace';
+import { summarizeDemoPayments } from '@/lib/finance-workspace-demo';
+import { demoContracts, demoPayments } from '@/services/finance-workspace-demo';
 import { financePlansApi, type FinancePlanRecord } from '@/services/finance-plans';
 import { summarizeFinancePlans } from '@/lib/finance-plan-forecast';
 import type { PeriodMode, PeriodRange } from '@/types/finance-workspace';
@@ -64,6 +66,10 @@ export function FinanceWorkspace() {
   }, [period.start, period.end, summaryRefreshKey]);
 
   const planSummary = summarizeFinancePlans(summaryPlans, todayKey);
+  const demoSummary = summarizeDemoPayments(demoPayments, period, todayKey);
+  const hasActiveCrmPlans = summaryPlans.some((plan) => plan.status === 'planned');
+  const showDemoSummary = !summaryPlansLoading && (summaryPlansUnavailable || !hasActiveCrmPlans);
+  const visiblePlanSummary = showDemoSummary ? demoSummary : planSummary;
 
   const changeMode = (mode: PeriodMode) => mode === 'custom' ? setPeriod({ ...period, mode }) : setPeriod(currentPeriod(mode));
   const changeDate = (key: 'start' | 'end', value: string) => setPeriod((current) => ({ ...current, mode: 'custom', [key]: value }));
@@ -99,10 +105,10 @@ export function FinanceWorkspace() {
         </header>
 
         <section aria-label="Сводка финансового контроля" className="grid grid-cols-2 gap-2 xl:grid-cols-4">
-          <SummaryLink label="Данные о закрытиях из 1С" value="Нет данных" hint="Открыть контроль закрытий; подключение к 1С не настроено" onClick={() => openSummary('closings', 'closing')} tone="text-muted-foreground" />
-          <SummaryLink label="Ожидаемые поступления · CRM" value={summaryPlansLoading ? 'Загрузка…' : summaryPlansUnavailable ? 'Нет данных' : money(planSummary.expectedReceipts)} hint="Открыть плановые поступления CRM" onClick={() => openSummary('payments', null)} tone="text-emerald-700" />
-          <SummaryLink label="Просроченные планы CRM" value={summaryPlansLoading ? 'Загрузка…' : summaryPlansUnavailable ? 'Нет данных' : String(planSummary.overduePlans)} hint={`Открыть просроченные планы CRM; просроченная сумма поступлений — ${money(planSummary.overdueReceipts)}`} onClick={() => openSummary('payments', 'overdue')} tone={planSummary.overduePlans ? 'text-red-700' : ''} />
-          <SummaryLink label="Предстоящие выплаты · CRM" value={summaryPlansLoading ? 'Загрузка…' : summaryPlansUnavailable ? 'Нет данных' : money(planSummary.plannedPayouts)} hint="Открыть плановые выплаты CRM" onClick={() => openSummary('payments', 'payouts')} tone={planSummary.plannedPayouts ? 'text-amber-700' : ''} />
+          <SummaryLink label="Данные о закрытиях из 1С · Демо" value={`${demoContracts.length} договора`} hint="Демонстрационные примеры закрытий; реальные данные 1С не подключены" onClick={() => openSummary('closings', 'closing')} tone="text-emerald-700" />
+          <SummaryLink label={showDemoSummary ? 'Ожидаемые поступления · Демо 1С' : 'Ожидаемые поступления · CRM'} value={summaryPlansLoading ? 'Загрузка…' : money(visiblePlanSummary.expectedReceipts)} hint={showDemoSummary ? 'Пример по демонстрационным платежам, не сохранённый план CRM' : 'Открыть плановые поступления CRM'} onClick={() => openSummary('payments', null)} tone="text-emerald-700" />
+          <SummaryLink label={showDemoSummary ? 'Просроченные планы · Демо 1С' : 'Просроченные планы CRM'} value={summaryPlansLoading ? 'Загрузка…' : String(visiblePlanSummary.overduePlans)} hint={showDemoSummary ? `Демонстрационные просроченные поступления: ${money(visiblePlanSummary.overdueReceipts)}` : `Открыть просроченные планы CRM; просроченная сумма поступлений — ${money(visiblePlanSummary.overdueReceipts)}`} onClick={() => openSummary('payments', showDemoSummary ? null : 'overdue')} tone={visiblePlanSummary.overduePlans ? 'text-red-700' : ''} />
+          <SummaryLink label={showDemoSummary ? 'Предстоящие выплаты · Демо 1С' : 'Предстоящие выплаты · CRM'} value={summaryPlansLoading ? 'Загрузка…' : money(visiblePlanSummary.plannedPayouts)} hint={showDemoSummary ? 'Пример по демонстрационным платежам, не сохранённый план CRM' : 'Открыть плановые выплаты CRM'} onClick={() => openSummary('payments', showDemoSummary ? null : 'payouts')} tone={visiblePlanSummary.plannedPayouts ? 'text-amber-700' : ''} />
         </section>
 
         <Tabs value={tab} onValueChange={(value) => { setTab(value); setSummaryFocus(null); }} className="space-y-3">
