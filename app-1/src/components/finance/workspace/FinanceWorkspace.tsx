@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Database, FileText, Wallet } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { currentPeriod, money } from '@/lib/finance-workspace';
-import { demoDocuments, demoPayments } from '@/services/finance-workspace-demo';
+import { financePlansApi, type FinancePlanRecord } from '@/services/finance-plans';
+import { summarizeFinancePlans } from '@/lib/finance-plan-forecast';
 import type { PeriodMode, PeriodRange } from '@/types/finance-workspace';
 import { PaymentsTab } from './PaymentsTab';
 import { ClosingsTab } from './ClosingsTab';
@@ -13,7 +14,7 @@ import { ProjectFinanceTab } from './ProjectFinanceTab';
 import { PlanningTab } from './PlanningTab';
 
 const periodName: Record<PeriodMode, string> = { month: 'Месяц', quarter: 'Квартал', year: 'Год', custom: 'Произвольный период' };
-type SummaryFocus = 'closing' | 'overdue' | 'documents' | 'payouts' | null;
+type SummaryFocus = 'closing' | 'overdue' | 'payouts' | null;
 
 function periodText(period: PeriodRange) {
   const format = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -39,18 +40,34 @@ export function FinanceWorkspace() {
   const [tab, setTab] = useState('payments');
   const [summaryFocus, setSummaryFocus] = useState<SummaryFocus>(null);
   const [focusRequestId, setFocusRequestId] = useState(0);
+  const [summaryRefreshKey, setSummaryRefreshKey] = useState(0);
+  const [summaryPlans, setSummaryPlans] = useState<FinancePlanRecord[]>([]);
+  const [summaryPlansUnavailable, setSummaryPlansUnavailable] = useState(false);
+  const [summaryPlansLoading, setSummaryPlansLoading] = useState(true);
   const dates = useMemo(() => period, [period]);
   const calculationMonth = currentPeriod().start.slice(0, 7);
-  const monthPayments = demoPayments.filter((payment) => payment.date.startsWith(calculationMonth));
-  const monthDocuments = demoDocuments.filter((document) => document.date.startsWith(calculationMonth));
-  const overdueReceipts = monthPayments.filter((payment) => payment.type === 'income' && payment.status === 'overdue');
-  const documentsWithErrors = monthDocuments.filter((document) => ['error', 'attention'].includes(document.status)).length;
-  const upcomingPayouts = monthPayments.filter((payment) => payment.type === 'expense' && ['scheduled', 'expected'].includes(payment.status));
-  const upcomingTotal = upcomingPayouts.reduce((total, payment) => total + payment.amount, 0);
+  const today = new Date();
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+  useEffect(() => {
+    let active = true;
+    setSummaryPlansLoading(true);
+    setSummaryPlansUnavailable(false);
+    financePlansApi.list(period.start, period.end).then((plans) => {
+      if (active) setSummaryPlans(plans);
+    }).catch(() => {
+      if (active) setSummaryPlansUnavailable(true);
+    }).finally(() => {
+      if (active) setSummaryPlansLoading(false);
+    });
+    return () => { active = false; };
+  }, [period.start, period.end, summaryRefreshKey]);
+
+  const planSummary = summarizeFinancePlans(summaryPlans, todayKey);
 
   const changeMode = (mode: PeriodMode) => mode === 'custom' ? setPeriod({ ...period, mode }) : setPeriod(currentPeriod(mode));
   const changeDate = (key: 'start' | 'end', value: string) => setPeriod((current) => ({ ...current, mode: 'custom', [key]: value }));
-  const openSummary = (nextTab: string, focus: Exclude<SummaryFocus, null>) => {
+  const openSummary = (nextTab: string, focus: SummaryFocus) => {
     setSummaryFocus(focus);
     setFocusRequestId((current) => current + 1);
     setTab(nextTab);
@@ -61,7 +78,7 @@ export function FinanceWorkspace() {
       <div className="mx-auto flex max-w-[1600px] flex-col gap-3">
         <header className="flex flex-col justify-end gap-3 border-b pb-3 xl:flex-row xl:items-center">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span role="note" tabIndex={0} aria-label="Демо: финансовые операции — примеры; ежемесячные записи ТО читаются из CRM" title="Операции, документы, финансы проектов и планирование — демонстрационные. Ежемесячные записи ТО только читаются из CRM; демонстрационные операции не сохраняются и не передаются в 1С." className="cursor-help rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Демо</span>
+            <span role="note" tabIndex={0} aria-label="Демо: в разделе есть отдельно обозначенные учебные сценарии" title="Учебные сценарии показаны отдельно и не участвуют в реестрах, сводках или финансовых расчётах." className="cursor-help rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Демо</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div role="status" tabIndex={0} aria-label="Статус синхронизации: 1С не подключена" className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-card px-2.5 text-sm text-muted-foreground" title="Синхронизация не настроена; отображаемые операции — демонстрационные">
@@ -81,11 +98,11 @@ export function FinanceWorkspace() {
           </div>
         </header>
 
-        <section aria-label="Сводка за текущий расчётный месяц" className="grid grid-cols-2 gap-2 xl:grid-cols-4">
+        <section aria-label="Сводка финансового контроля" className="grid grid-cols-2 gap-2 xl:grid-cols-4">
           <SummaryLink label="Данные о закрытиях из 1С" value="Нет данных" hint="Открыть контроль закрытий; подключение к 1С не настроено" onClick={() => openSummary('closings', 'closing')} tone="text-muted-foreground" />
-          <SummaryLink label="Просроченные поступления" value={overdueReceipts.length ? `${overdueReceipts.length} · ${money(overdueReceipts.reduce((sum, payment) => sum + payment.amount, 0))}` : '0'} hint="Открыть просроченные поступления" onClick={() => openSummary('payments', 'overdue')} tone={overdueReceipts.length ? 'text-red-700' : ''} />
-          <SummaryLink label="Документы с ошибками" value={String(documentsWithErrors)} hint="Открыть документы, требующие внимания" onClick={() => openSummary('documents', 'documents')} tone={documentsWithErrors ? 'text-red-700' : ''} />
-          <SummaryLink label="Ближайшие выплаты" value={upcomingTotal ? money(upcomingTotal) : '0 ₽'} hint="Открыть ближайшие плановые выплаты" onClick={() => openSummary('payments', 'payouts')} tone={upcomingTotal ? 'text-amber-700' : ''} />
+          <SummaryLink label="Ожидаемые поступления · CRM" value={summaryPlansLoading ? 'Загрузка…' : summaryPlansUnavailable ? 'Нет данных' : money(planSummary.expectedReceipts)} hint="Открыть плановые поступления CRM" onClick={() => openSummary('payments', null)} tone="text-emerald-700" />
+          <SummaryLink label="Просроченные планы CRM" value={summaryPlansLoading ? 'Загрузка…' : summaryPlansUnavailable ? 'Нет данных' : String(planSummary.overduePlans)} hint={`Открыть просроченные планы CRM; просроченная сумма поступлений — ${money(planSummary.overdueReceipts)}`} onClick={() => openSummary('payments', 'overdue')} tone={planSummary.overduePlans ? 'text-red-700' : ''} />
+          <SummaryLink label="Предстоящие выплаты · CRM" value={summaryPlansLoading ? 'Загрузка…' : summaryPlansUnavailable ? 'Нет данных' : money(planSummary.plannedPayouts)} hint="Открыть плановые выплаты CRM" onClick={() => openSummary('payments', 'payouts')} tone={planSummary.plannedPayouts ? 'text-amber-700' : ''} />
         </section>
 
         <Tabs value={tab} onValueChange={(value) => { setTab(value); setSummaryFocus(null); }} className="space-y-3">
@@ -98,9 +115,9 @@ export function FinanceWorkspace() {
               <TabsTrigger value="planning" className="px-3 py-2 text-xs sm:text-sm">Планирование</TabsTrigger>
             </TabsList>
           </div>
-          <TabsContent value="payments" className="mt-0"><PaymentsTab period={dates} focus={summaryFocus === 'overdue' ? 'overdue' : summaryFocus === 'payouts' ? 'payouts' : null} focusRequestId={focusRequestId} /></TabsContent>
+          <TabsContent value="payments" className="mt-0"><PaymentsTab period={dates} focus={summaryFocus === 'overdue' ? 'overdue' : summaryFocus === 'payouts' ? 'payouts' : null} focusRequestId={focusRequestId} onPlansChanged={() => setSummaryRefreshKey((value) => value + 1)} /></TabsContent>
           <TabsContent value="closings" className="mt-0"><ClosingsTab month={calculationMonth} focus={summaryFocus === 'closing'} focusRequestId={focusRequestId} /></TabsContent>
-          <TabsContent value="documents" className="mt-0"><DocumentsTab period={dates} focus={summaryFocus === 'documents'} focusRequestId={focusRequestId} /></TabsContent>
+          <TabsContent value="documents" className="mt-0"><DocumentsTab period={dates} /></TabsContent>
           <TabsContent value="projects" className="mt-0"><ProjectFinanceTab /></TabsContent>
           <TabsContent value="planning" className="mt-0"><PlanningTab /></TabsContent>
         </Tabs>

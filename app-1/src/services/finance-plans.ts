@@ -72,6 +72,11 @@ async function ensureBackend() {
 }
 
 export const financePlansApi = {
+  async listAll(): Promise<FinancePlanRecord[]> {
+    await ensureBackend();
+    const rows = await http.get<ServerFinancePlan[]>('/finance-plan');
+    return rows.map(fromServer);
+  },
   async list(start: string, end: string): Promise<FinancePlanRecord[]> {
     await ensureBackend();
     const rows = await http.get<ServerFinancePlan[]>('/finance-plan', { start, end });

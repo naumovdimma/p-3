@@ -29,10 +29,11 @@ function viewStatus(plan: FinancePlanRecord): PlanViewStatus {
   return plan.direction === 'income' ? 'expected' : 'scheduled';
 }
 
-export function FinancePlansSection({ period, focus = null, focusRequestId = 0 }: {
+export function FinancePlansSection({ period, focus = null, focusRequestId = 0, onPlansChanged }: {
   period: PeriodRange;
   focus?: 'overdue' | 'payouts' | null;
   focusRequestId?: number;
+  onPlansChanged?: () => void;
 }) {
   const [plans, setPlans] = useState<FinancePlanRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -102,6 +103,7 @@ export function FinancePlansSection({ period, focus = null, focusRequestId = 0 }
       const payload = { ...form, amount: Number(form.amount) };
       const saved = editing ? await financePlansApi.update(editing.id, payload) : await financePlansApi.create(payload);
       setPlans((current) => [saved, ...current.filter((plan) => plan.id !== saved.id)]);
+      onPlansChanged?.();
       setSelected(saved);
       setFormOpen(false);
       toast.success('План сохранён в CRM. В 1С ничего не передавалось.');
@@ -117,6 +119,7 @@ export function FinancePlansSection({ period, focus = null, focusRequestId = 0 }
       const saved = await financePlansApi.cancel(plan.id);
       setPlans((current) => current.map((item) => item.id === saved.id ? saved : item));
       if (selected?.id === saved.id) setSelected(saved);
+      onPlansChanged?.();
       toast.success('План отменён в CRM. Запись сохранена в истории.');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не удалось отменить план.');

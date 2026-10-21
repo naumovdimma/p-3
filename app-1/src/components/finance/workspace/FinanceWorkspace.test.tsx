@@ -4,6 +4,7 @@ import { FinanceWorkspace } from './FinanceWorkspace';
 
 const monthlyTestData = vi.hoisted(() => ({ projects: [] as Record<string, unknown>[] }));
 const financePlanTestData = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[] }));
+const crmProjectTestData = vi.hoisted(() => ({ projects: [] as Record<string, unknown>[] }));
 
 vi.mock('@/services/monthly-projects', () => ({
   monthlyApi: { list: () => monthlyTestData.projects, refresh: () => Promise.resolve(monthlyTestData.projects) },
@@ -11,12 +12,17 @@ vi.mock('@/services/monthly-projects', () => ({
 }));
 
 vi.mock('@/services/api', () => ({
-  projectsApi: { getAll: () => Promise.resolve([]) },
+  projectsApi: { getAll: () => Promise.resolve(crmProjectTestData.projects) },
+}));
+
+vi.mock('@/contexts/RoleContext', () => ({
+  useRole: () => ({ role: 'accountant' }),
 }));
 
 vi.mock('@/services/finance-plans', () => ({
   financePlansApi: {
     list: () => Promise.resolve(financePlanTestData.rows),
+    listAll: () => Promise.resolve(financePlanTestData.rows),
     create: (input: Record<string, unknown>) => {
       const row = { ...input, id: 'plan-test-1', status: 'planned', source: 'CRM' };
       financePlanTestData.rows = [...financePlanTestData.rows, row];
@@ -50,6 +56,7 @@ describe('FinanceWorkspace', () => {
     vi.clearAllMocks();
     monthlyTestData.projects = [];
     financePlanTestData.rows = [];
+    crmProjectTestData.projects = [];
   });
 
   it('shows the compact finance workspace and defaults to payments', () => {
@@ -59,30 +66,22 @@ describe('FinanceWorkspace', () => {
     expect(screen.queryByRole('heading', { name: 'Финансы' })).not.toBeInTheDocument();
     expect(screen.getByText('Демо')).toBeInTheDocument();
     expect(screen.getByText('1С не подключена')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Сводка за текущий расчётный месяц' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Сводка финансового контроля' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Платежи/ })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText('Демо-сценарии платежей')).toBeInTheDocument();
+    expect(screen.getByText('Учебные примеры платежей')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Договоры и закрытия/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Документы/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Финансы проектов/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Планирование/ })).toBeInTheDocument();
   });
 
-  it('filters overdue demo receivables and keeps demo payments visibly local', async () => {
+  it('keeps synthetic payment examples outside the accounting register', () => {
     render(<FinanceWorkspace />);
-    fireEvent.click(screen.getByRole('button', { name: 'Просроченные' }));
-    expect(screen.getAllByText('ООО «Альфа-Строй»').length).toBeGreaterThan(0);
-    expect(screen.queryAllByText('АО «Финком»')).toHaveLength(0);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Добавить демо' }));
-    fireEvent.change(screen.getByPlaceholderText('Название организации'), { target: { value: 'ООО «Тест»' } });
-    fireEvent.change(screen.getByLabelText('Сумма, ₽'), { target: { value: '12500' } });
-    fireEvent.change(screen.getByPlaceholderText('Связанный проект'), { target: { value: 'Проект демо' } });
-    fireEvent.change(screen.getByPlaceholderText('За что платёж'), { target: { value: 'Проверка интерфейса' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Добавить демо-пример' }));
-
-    await waitFor(() => expect(screen.getAllByText('ООО «Тест»').length).toBeGreaterThan(0));
-    expect(screen.getAllByText('Проект демо').length).toBeGreaterThan(0);
+    expect(screen.getByText('Фактические операции пока не получены')).toBeInTheDocument();
+    expect(screen.getByText('Учебные примеры платежей')).toBeInTheDocument();
+    const accountingTable = screen.getAllByRole('table')[0];
+    expect(accountingTable).not.toHaveTextContent('ООО «Альфа-Строй»');
+    expect(accountingTable).not.toHaveTextContent('АО «Финком»');
   });
 
   it('creates, edits, and cancels a CRM plan separately from demo examples', async () => {
@@ -125,6 +124,10 @@ describe('FinanceWorkspace', () => {
   });
 
   it('renders the CRM service list, document register, and project finance tabs', async () => {
+    crmProjectTestData.projects = [{
+      id: 'crm-project-1', request_number: 'PRJ-001', title: 'Существующий проект CRM',
+      client_name: 'ООО «Клиент CRM»',
+    }];
     render(<FinanceWorkspace />);
 
     const activateTab = async (label: RegExp) => {
@@ -142,6 +145,18 @@ describe('FinanceWorkspace', () => {
 
     await activateTab(/Финансы проектов/);
     expect(screen.getByRole('columnheader', { name: 'Проект' })).toBeInTheDocument();
+    expect(screen.getByText('Существующий проект CRM')).toBeInTheDocument();
+    expect(screen.getAllByText('Нет данных из 1С').length).toBeGreaterThan(0);
+  });
+
+  it('does not show synthetic documents in the accounting document register', async () => {
+    render(<FinanceWorkspace />);
+    const documentsTab = screen.getByRole('tab', { name: /Документы/ });
+    fireEvent.mouseDown(documentsTab, { button: 0 });
+    await waitFor(() => expect(documentsTab).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.getByRole('heading', { name: /Бухгалтерские документы · 1С/ })).toBeInTheDocument();
+    expect(screen.getByText('Документы из 1С ещё не получены')).toBeInTheDocument();
+    expect(screen.queryByText('ДЕМО-1042')).not.toBeInTheDocument();
   });
 
   it('does not offer accounting-close actions and marks 1C data as unavailable', async () => {
@@ -156,14 +171,25 @@ describe('FinanceWorkspace', () => {
     expect(screen.getAllByText('Нет данных').length).toBeGreaterThan(0);
   });
 
-  it('opens the planning tab and shows the sample cash-gap risk', async () => {
+  it('does not calculate an exact balance or claim a cash gap without an opening balance', async () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const plannedDate = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+    financePlanTestData.rows = [{
+      id: 'pressure-plan', direction: 'expense', counterparty: 'Поставщик CRM', purpose: 'Закупка',
+      projectName: 'Проект CRM', contractNo: '', amount: 1000, plannedDate, status: 'planned', source: 'CRM',
+    }];
     render(<FinanceWorkspace />);
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Планирование/ }), { button: 0 });
     await waitFor(() => expect(screen.getByRole('tab', { name: /Планирование/ })).toHaveAttribute('aria-selected', 'true'));
     expect(await screen.findByRole('heading', { name: 'Платёжный календарь' })).toBeInTheDocument();
-    expect(screen.getByText(/Возможный кассовый разрыв/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Разобрать платежи/ }));
-    expect(screen.getByText(/Налоговый платёж/)).toBeInTheDocument();
+    expect(screen.getAllByText('Нет данных').length).toBeGreaterThan(0);
+    expect(screen.getByText('Не рассчитывается')).toBeInTheDocument();
+    expect(await screen.findByText('Плановый отток выше поступлений')).toBeInTheDocument();
+    expect(screen.queryByText(/Возможный кассовый разрыв/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Разобрать планы/ }));
+    expect(screen.getByText(/Это не подтверждение кассового разрыва/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Поставщик CRM/ })).toBeInTheDocument();
   });
 
   it('shows saved CRM plans separately from demo planning events', async () => {
@@ -178,7 +204,7 @@ describe('FinanceWorkspace', () => {
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Планирование/ }), { button: 0 });
 
     expect(await screen.findByText('Плановый клиент CRM')).toBeInTheDocument();
-    expect(screen.getByText('Планы CRM · не фактическая оплата')).toBeInTheDocument();
-    expect(screen.getByText('Демонстрационный сценарий')).toBeInTheDocument();
+    expect(screen.getByText('Данные о фактических поступлениях и выплатах из 1С не получены.')).toBeInTheDocument();
+    expect(screen.getByText(/Учебный сценарий · не участвует в календаре и расчётах/)).toBeInTheDocument();
   });
 });

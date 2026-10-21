@@ -1,78 +1,106 @@
-import { useEffect, useMemo, useState } from 'react';
-import { FileText, Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ExternalLink, FileText, Search } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { demoDocuments } from '@/services/finance-workspace-demo';
-import { documentStatusLabels, inPeriod, money, pillTone, shortDate } from '@/lib/finance-workspace';
-import type { DemoDocument, DocumentStatus, PeriodRange } from '@/types/finance-workspace';
-import { EmptyState, QuickFilters, SectionTitle, StatusPill, WorkspaceDetailSheet } from './WorkspacePrimitives';
+import { inPeriod, money, shortDate } from '@/lib/finance-workspace';
+import type { PeriodRange } from '@/types/finance-workspace';
+import { EmptyState, SectionTitle, StatusPill, WorkspaceDetailSheet } from './WorkspacePrimitives';
+import { DemoDocumentsPanel } from './DemoDocumentsPanel';
 
-type Category = 'all' | 'attention' | 'signing' | 'completed';
-const categoryOptions = [
-  { value: 'all', label: 'Все документы' },
-  { value: 'attention', label: 'Требуют внимания' },
-  { value: 'signing', label: 'Ожидают подписания' },
-  { value: 'completed', label: 'Завершённые' },
-];
-const isAttention = (status: DocumentStatus) => status === 'attention' || status === 'error';
-const isSigning = (status: DocumentStatus) => status === 'created' || status === 'sent';
+export interface AccountingDocument {
+  id: string;
+  type: string;
+  number: string;
+  date: string;
+  counterparty: string;
+  contractNo?: string | null;
+  amount?: number | null;
+  status?: string | null;
+  lastUpdatedAt?: string | null;
+  fileName?: string | null;
+  fileUrl?: string | null;
+  projectName?: string | null;
+  projectId?: string | null;
+}
 
-export function DocumentsTab({ period, focus = false, focusRequestId = 0 }: { period: PeriodRange; focus?: boolean; focusRequestId?: number }) {
+interface Props {
+  period: PeriodRange;
+  documents?: AccountingDocument[];
+}
+
+export function DocumentsTab({ period, documents = [] }: Props) {
   const [query, setQuery] = useState('');
   const [type, setType] = useState('all');
-  const [category, setCategory] = useState<Category>('all');
-  const [selected, setSelected] = useState<DemoDocument | null>(null);
+  const [fileFilter, setFileFilter] = useState('all');
+  const [selected, setSelected] = useState<AccountingDocument | null>(null);
 
-  useEffect(() => { if (focus) setCategory('attention'); }, [focus, focusRequestId]);
+  const rows = useMemo(() => documents.filter((document) => {
+    const text = `${document.number} ${document.type} ${document.counterparty} ${document.contractNo ?? ''} ${document.projectName ?? ''}`.toLowerCase();
+    return inPeriod(document.date, period)
+      && (!query || text.includes(query.toLowerCase()))
+      && (type === 'all' || document.type === type)
+      && (fileFilter === 'all' || (fileFilter === 'available' ? Boolean(document.fileUrl) : !document.fileUrl));
+  }), [documents, period, query, type, fileFilter]);
 
-  const rows = useMemo(() => demoDocuments.filter((doc) => {
-    const search = `${doc.number} ${doc.type} ${doc.counterparty} ${doc.contractNo} ${doc.projectName}`.toLowerCase();
-    const matchesCategory = category === 'all' || (category === 'attention' && isAttention(doc.status))
-      || (category === 'signing' && isSigning(doc.status)) || (category === 'completed' && doc.status === 'signed');
-    return inPeriod(doc.date, period) && (!query || search.includes(query.toLowerCase()))
-      && (type === 'all' || doc.type === type) && matchesCategory;
-  }), [period, query, type, category]);
+  const types = [...new Set(documents.map((document) => document.type))];
 
   return (
     <div className="space-y-3">
       <Card className="overflow-hidden">
         <div className="space-y-3 border-b p-3">
-          <SectionTitle title="Документы" count={rows.length} />
-          <QuickFilters options={categoryOptions} value={category} onChange={(value) => setCategory(value as Category)} />
-          <div className="flex flex-wrap gap-2 rounded-md bg-muted/20 p-2">
-            <div className="relative min-w-[220px] flex-1 sm:max-w-sm"><Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Номер, контрагент, договор" className="h-8 bg-card pl-8 text-xs" /></div>
-            <Select value={type} onValueChange={setType}><SelectTrigger aria-label="Тип документа" className="h-8 w-[180px] bg-card text-xs"><SelectValue placeholder="Тип документа" /></SelectTrigger><SelectContent><SelectItem value="all">Все типы</SelectItem>{[...new Set(demoDocuments.map((doc) => doc.type))].map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select>
+          <SectionTitle title="Бухгалтерские документы · 1С" count={rows.length} />
+          <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/20 p-2">
+            <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
+              <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Input aria-label="Поиск документов" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Номер, контрагент, договор" className="h-8 bg-card pl-8 text-sm" />
+            </div>
+            <Select value={type} onValueChange={setType}>
+              <SelectTrigger aria-label="Тип документа" className="h-8 w-[180px] bg-card text-sm"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Все типы</SelectItem>{types.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent>
+            </Select>
+            <Select value={fileFilter} onValueChange={setFileFilter}>
+              <SelectTrigger aria-label="Наличие файла" className="h-8 w-[180px] bg-card text-sm"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Файл: любой</SelectItem><SelectItem value="available">Файл доступен</SelectItem><SelectItem value="missing">Без файла</SelectItem></SelectContent>
+            </Select>
           </div>
         </div>
+
         {rows.length ? <>
-          <div className="hidden md:block"><table className="w-full table-fixed text-left text-sm">
-            <thead className="bg-muted/60 text-muted-foreground"><tr>
-              <th className="w-[23%] px-3 py-2.5 font-medium">Документ</th><th className="w-[19%] px-3 py-2.5 font-medium">Контрагент</th><th className="w-[19%] px-3 py-2.5 font-medium">Договор</th><th className="w-[120px] px-3 py-2.5 text-right font-medium">Сумма</th><th className="w-[110px] px-3 py-2.5 font-medium">Дата</th><th className="w-[150px] px-3 py-2.5 font-medium">Статус</th>
-            </tr></thead>
-            <tbody>{rows.map((doc) => <tr key={doc.id} tabIndex={0} role="button" onClick={() => setSelected(doc)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') setSelected(doc); }} className="h-12 cursor-pointer border-t hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
-              <td className="truncate px-3 py-2.5"><span className="block truncate font-medium">{doc.type} № {doc.number}</span><span className="block truncate text-xs text-muted-foreground">{doc.projectName}</span></td>
-              <td className="truncate px-3 py-2.5">{doc.counterparty}</td><td className="truncate px-3 py-2.5">{doc.contractNo}</td><td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums">{money(doc.amount)}</td><td className="whitespace-nowrap px-3 py-2.5">{shortDate(doc.date)}</td><td className="px-3 py-2.5"><StatusPill tone={pillTone(doc.status)}>{documentStatusLabels[doc.status]}</StatusPill></td>
-            </tr>)}</tbody>
-          </table></div>
-          <div className="space-y-2 p-2 md:hidden">{rows.map((doc) => <button key={doc.id} type="button" onClick={() => setSelected(doc)} className="w-full rounded-lg border bg-background p-3 text-left"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-sm font-semibold">{doc.type} № {doc.number}</p><p className="mt-1 truncate text-xs text-muted-foreground">{doc.counterparty} · {doc.contractNo}</p></div><StatusPill tone={pillTone(doc.status)}>{documentStatusLabels[doc.status]}</StatusPill></div><div className="mt-3 flex justify-between gap-2 text-xs"><span className="text-muted-foreground">{shortDate(doc.date)}</span><b className="tabular-nums">{money(doc.amount)}</b></div></button>)}</div>
-        </> : <div className="p-4"><EmptyState title="Документы по выбранным условиям не найдены">Доступны только демонстрационные записи; фактические документы пока не синхронизированы.</EmptyState></div>}
+          <div className="hidden overflow-hidden md:block">
+            <table className="w-full table-fixed text-left text-sm">
+              <thead className="bg-muted/60 text-muted-foreground"><tr>
+                <th className="w-[23%] px-3 py-2.5 font-medium">Документ</th><th className="w-[19%] px-3 py-2.5 font-medium">Контрагент</th><th className="w-[19%] px-3 py-2.5 font-medium">Договор</th><th className="w-[130px] px-3 py-2.5 text-right font-medium">Сумма</th><th className="w-[110px] px-3 py-2.5 font-medium">Дата</th><th className="w-[150px] px-3 py-2.5 font-medium">Статус</th>
+              </tr></thead>
+              <tbody>{rows.map((document) => <tr key={document.id} tabIndex={0} role="button" onClick={() => setSelected(document)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelected(document); } }} className="h-12 cursor-pointer border-t hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
+                <td className="truncate px-3 py-2.5"><span className="block truncate font-medium">{document.type} № {document.number}</span><span className="block truncate text-xs text-muted-foreground">{document.projectName ?? 'Проект не указан'}</span></td>
+                <td className="truncate px-3 py-2.5">{document.counterparty}</td><td className="truncate px-3 py-2.5">{document.contractNo || 'Нет данных'}</td><td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{document.amount == null ? 'Нет данных' : money(document.amount)}</td><td className="whitespace-nowrap px-3 py-2.5">{shortDate(document.date)}</td><td className="px-3 py-2.5"><StatusPill>{document.status || 'Нет данных'}</StatusPill></td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          <div className="space-y-2 p-2 md:hidden">{rows.map((document) => <button key={document.id} type="button" onClick={() => setSelected(document)} className="w-full rounded-lg border bg-background p-3 text-left">
+            <div className="flex items-start justify-between gap-2"><span className="min-w-0"><span className="block truncate text-sm font-semibold">{document.type} № {document.number}</span><span className="mt-1 block truncate text-xs text-muted-foreground">{document.counterparty} · {document.contractNo || 'Договор не указан'}</span></span><StatusPill>{document.status || 'Нет данных'}</StatusPill></div>
+            <div className="mt-3 flex justify-between gap-2 text-xs"><span className="text-muted-foreground">{shortDate(document.date)}</span><b className="tabular-nums">{document.amount == null ? 'Нет данных' : money(document.amount)}</b></div>
+          </button>)}</div>
+        </> : <div className="p-4"><EmptyState title={documents.length ? 'Документы по фильтрам не найдены' : 'Документы из 1С ещё не получены'}>
+          {documents.length ? 'Измените условия поиска или фильтры.' : 'Рабочий реестр содержит только полученные бухгалтерские документы; учебные примеры здесь не отображаются.'}
+        </EmptyState></div>}
       </Card>
 
       <WorkspaceDetailSheet open={!!selected} onOpenChange={(open) => { if (!open) setSelected(null); }}
-        title={selected ? `${selected.type} № ${selected.number}` : 'Документ'}
-        description={selected ? 'Демонстрационная запись · не является бухгалтерским документом' : undefined}
-        status={selected ? { label: documentStatusLabels[selected.status], tone: pillTone(selected.status) } : undefined}
-        amount={selected && <><p className="text-xs text-muted-foreground">Сумма · демонстрационное значение</p><p className="mt-1 text-2xl font-semibold tabular-nums">{money(selected.amount)}</p></>}>
+        title={selected ? `${selected.type} № ${selected.number}` : 'Бухгалтерский документ'}
+        description={selected ? 'Документ получен из 1С · только просмотр' : undefined}
+        status={selected ? { label: selected.status || 'Нет данных' } : undefined}
+        amount={selected && <><p className="text-xs text-muted-foreground">Сумма</p><p className="mt-1 text-2xl font-semibold tabular-nums">{selected.amount == null ? 'Нет данных' : money(selected.amount)}</p></>}>
         {selected && <>
-          <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Основные сведения</h3><dl className="space-y-2 text-xs">{[["Контрагент", selected.counterparty], ["Договор", selected.contractNo], ["Проект", selected.projectName], ["Дата", shortDate(selected.date)], ["Источник", selected.source]].map(([key, value]) => <div key={key} className="flex justify-between gap-4"><dt className="shrink-0 text-muted-foreground">{key}</dt><dd className="text-right font-medium">{value}</dd></div>)}</dl></section>
-          <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Закрытие и файл</h3><div className="rounded-md border p-3">
-            <p className="text-xs">{selected.contractNo.startsWith('ТО-') ? `Связанное ежемесячное закрытие · ${selected.contractNo}` : `Договор · ${selected.contractNo}`}</p>
-            {selected.fileName ? <div className="mt-3 flex items-center gap-2 rounded-md border border-dashed p-2 text-xs text-muted-foreground"><FileText size={16} className="shrink-0" /><span className="min-w-0 flex-1 truncate">Файл недоступен · {selected.fileName}</span></div> : <p className="mt-2 text-xs text-muted-foreground">Файл недоступен.</p>}
-          </div></section>
-          <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">История формирования и подписания</h3><div className="rounded-md bg-muted/40 p-3 text-xs text-muted-foreground">Демонстрационная запись. Реальные документы не создавались и не отправлялись.</div></section>
+          <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Реквизиты документа</h3><dl className="space-y-2 text-sm">
+            {[["Тип и номер", `${selected.type} № ${selected.number}`], ["Дата", shortDate(selected.date)], ["Контрагент", selected.counterparty], ["Договор", selected.contractNo || 'Нет данных'], ["Статус", selected.status || 'Нет данных'], ["Источник", '1С'], ["Обновлено", selected.lastUpdatedAt ? new Date(selected.lastUpdatedAt).toLocaleString('ru-RU') : 'Нет данных']].map(([label, value]) => <div key={label} className="flex justify-between gap-4"><dt className="shrink-0 text-muted-foreground">{label}</dt><dd className="text-right font-medium">{value}</dd></div>)}
+          </dl></section>
+          {selected.projectName && <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Связанный проект</h3>{selected.projectId ? <a href={`/?project=${encodeURIComponent(selected.projectId)}`} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">{selected.projectName}<ExternalLink size={14} /></a> : <p className="text-sm">{selected.projectName}</p>}</section>}
+          <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Файл документа</h3>{selected.fileUrl ? <a href={selected.fileUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-md border p-3 text-sm font-medium text-primary hover:bg-muted/30"><FileText size={16} />{selected.fileName || 'Открыть файл'}<ExternalLink size={14} /></a> : <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">Файл недоступен.</p>}</section>
         </>}
       </WorkspaceDetailSheet>
+      <DemoDocumentsPanel />
     </div>
   );
 }

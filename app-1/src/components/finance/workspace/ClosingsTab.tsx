@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { EntityComments, type EntityCommentsHandle } from '@/components/comments/EntityComments';
+import { TaskCreateDialog } from '@/components/tasks/TaskCreateDialog';
 import { monthlyApi, subscribeMonthly } from '@/services/monthly-projects';
+import { monthlyManualTasksApi } from '@/services/monthly-manual-tasks';
 import { money, monthlyProjectsForClosingMonth, shortDate } from '@/lib/finance-workspace';
-import type { MonthlyProject, MonthlyServiceCycle } from '@/types/monthly-project';
+import { MONTHLY_COLUMNS, type MonthlyProject, type MonthlyServiceCycle } from '@/types/monthly-project';
+import { useRole } from '@/contexts/RoleContext';
 import { EmptyState, QuickFilters, SectionTitle, StatStrip, StatusPill, WorkspaceDetailSheet } from './WorkspacePrimitives';
+import { DemoClosingsPanel } from './DemoClosingsPanel';
 
 type Filter = 'all' | 'cycle' | 'missing';
 interface ClosingRow {
@@ -41,11 +47,15 @@ function missingDetails(project: MonthlyProject) {
 }
 
 export function ClosingsTab({ month: initialMonth, focus = false, focusRequestId = 0 }: { month: string; focus?: boolean; focusRequestId?: number }) {
+  const { role } = useRole();
+  const canManage = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin', 'chief_accountant', 'accountant'].includes(role ?? '');
   const [month, setMonth] = useState(initialMonth);
   const [monthlyProjects, setMonthlyProjects] = useState<MonthlyProject[]>(() => monthlyApi.list());
   const [loaded, setLoaded] = useState(false);
   const [selectedRow, setSelectedRow] = useState<ClosingRow | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
+  const [taskDialogOpen, setTaskDialogOpen] = useState(false);
+  const notesRef = useRef<EntityCommentsHandle>(null);
 
   useEffect(() => setMonth(initialMonth), [initialMonth]);
   useEffect(() => { if (focus) setFilter('missing'); }, [focus, focusRequestId]);
@@ -70,7 +80,7 @@ export function ClosingsTab({ month: initialMonth, focus = false, focusRequestId
         project: project.title,
         amount: cycle?.amount ?? project.monthly_amount,
         period: projectPeriod(project),
-        serviceStatus: cycle ? 'Цикл учёта ТО создан в CRM' : 'Цикл учёта ТО не найден в CRM',
+        serviceStatus: MONTHLY_COLUMNS.find((column) => column.key === project.status)?.title ?? project.status,
         cycle,
         projectRecord: project,
       };
@@ -100,7 +110,7 @@ export function ClosingsTab({ month: initialMonth, focus = false, focusRequestId
         { label: 'Ожидают формирования', value: 'Нет данных' },
         { label: 'Требуют внимания', value: 'Нет данных' },
       ]} />
-      <p className="px-1 text-xs text-muted-foreground">Цикл ТО в CRM: {cycleCount} · без цикла: {missingCycleCount}. Эти показатели не заменяют сведения о статусе оказания услуги или бухгалтерских документов.</p>
+      <p className="px-1 text-xs text-muted-foreground">Цикл учёта ТО в CRM: {cycleCount} · без цикла: {missingCycleCount}. Этап CRM не подтверждает статус бухгалтерских документов или оплаты.</p>
 
       <Card className="overflow-hidden">
         <div className="space-y-3 border-b p-3">
@@ -110,12 +120,12 @@ export function ClosingsTab({ month: initialMonth, focus = false, focusRequestId
         {filteredRows.length ? <>
           <div className="hidden overflow-hidden md:block"><table className="w-full table-fixed text-left text-sm">
             <thead className="bg-muted/60 text-muted-foreground"><tr>
-              <th className="w-[25%] px-3 py-2.5 font-medium">Договор и контрагент</th><th className="w-[125px] px-3 py-2.5 text-right font-medium">Сумма / месяц</th><th className="w-[165px] px-3 py-2.5 font-medium">Расчётный месяц</th><th className="w-[190px] px-3 py-2.5 font-medium">Цикл услуги · CRM</th><th className="px-3 py-2.5 font-medium">Документы · 1С</th><th className="px-3 py-2.5 font-medium">Оплата · 1С</th>
+              <th className="w-[25%] px-3 py-2.5 font-medium">Договор и контрагент</th><th className="w-[125px] px-3 py-2.5 text-right font-medium">Сумма / месяц</th><th className="w-[165px] px-3 py-2.5 font-medium">Расчётный месяц</th><th className="w-[190px] px-3 py-2.5 font-medium">Этап обслуживания · CRM</th><th className="px-3 py-2.5 font-medium">Документы · 1С</th><th className="px-3 py-2.5 font-medium">Оплата · 1С</th>
             </tr></thead>
             <tbody>{filteredRows.map((row) => <tr key={row.id} tabIndex={0} role="button" onClick={() => setSelectedRow(row)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') setSelectedRow(row); }} className="h-12 cursor-pointer border-t hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
               <td className="truncate px-3 py-2.5"><span className="block truncate font-medium">{row.number} · {row.counterparty}</span><span className="block truncate text-xs text-muted-foreground">{row.project}</span></td>
               <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums">{money(row.amount)}</td><td className="truncate whitespace-nowrap px-3 py-2.5 text-xs">{monthLabel(month)}</td>
-              <td className="px-3 py-2.5"><StatusPill tone={row.cycle ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'}>{row.serviceStatus}</StatusPill></td>
+              <td className="px-3 py-2.5"><StatusPill tone="border-blue-200 bg-blue-50 text-blue-800">{row.serviceStatus}</StatusPill></td>
               <td className="px-3 py-2.5 text-xs text-muted-foreground">Нет актуальных данных</td><td className="px-3 py-2.5 text-xs text-muted-foreground">Нет актуальных данных</td>
             </tr>)}</tbody>
           </table></div>
@@ -132,13 +142,42 @@ export function ClosingsTab({ month: initialMonth, focus = false, focusRequestId
         status={selectedStatus}
         amount={selectedRow && <><p className="text-xs text-muted-foreground">Ежемесячная сумма</p><p className="mt-1 text-2xl font-semibold tabular-nums">{money(selectedRow.amount)}</p></>}>
         {selectedRow && <>
-          <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Договор и расчётный период</h3><dl className="space-y-2 text-xs"><div className="flex justify-between gap-4"><dt className="text-muted-foreground">Договор</dt><dd className="text-right font-medium">{selectedRow.period}</dd></div><div className="flex justify-between gap-4"><dt className="text-muted-foreground">Расчётный месяц</dt><dd className="text-right font-medium capitalize">{monthLabel(month)}</dd></div><div className="flex justify-between gap-4"><dt className="text-muted-foreground">Цикл в CRM</dt><dd className="text-right font-medium">{selectedRow.serviceStatus}</dd></div></dl></section>
+          <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Договор и расчётный период</h3><dl className="space-y-2 text-xs"><div className="flex justify-between gap-4"><dt className="text-muted-foreground">Срок договора</dt><dd className="text-right font-medium">{selectedRow.period}</dd></div><div className="flex justify-between gap-4"><dt className="text-muted-foreground">Расчётный месяц</dt><dd className="text-right font-medium capitalize">{monthLabel(month)}</dd></div><div className="flex justify-between gap-4"><dt className="text-muted-foreground">Этап обслуживания · CRM</dt><dd className="text-right font-medium">{selectedRow.serviceStatus}</dd></div><div className="flex justify-between gap-4"><dt className="text-muted-foreground">Цикл учёта ТО · CRM</dt><dd className="text-right font-medium">{selectedRow.cycle ? 'Создан' : 'Не найден'}</dd></div></dl></section>
           <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Бухгалтерские данные</h3><div className="rounded-md border border-dashed p-3 text-xs"><p className="font-medium">Нет актуальных данных из 1С</p><p className="mt-1 text-muted-foreground">Статусы формирования документов и оплаты не выводятся из записей CRM. Подключение к 1С не настроено.</p></div></section>
           {(missing.length > 0 || !selectedRow.cycle) && <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Что проверить в CRM</h3><p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{missing.length ? `В карточке не указано: ${missing.join(', ')}.` : `Для расчётного месяца ${monthLabel(month)} цикл учёта ТО в CRM не найден.`}</p></section>}
           <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">История циклов CRM</h3>{history.length ? <div className="space-y-2">{[...history].sort((a, b) => b.period_year - a.period_year || b.period_month - a.period_month).map((cycle) => <div key={cycle.id} className="rounded-md border px-3 py-2 text-xs"><p className="font-medium">{new Date(cycle.period_year, cycle.period_month - 1, 1).toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })}</p><p className="mt-1 text-muted-foreground">Цикл учёта ТО сохранён в CRM; сведения о документах и оплате из 1С недоступны.</p></div>)}</div> : <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">Истории циклов CRM пока нет.</p>}</section>
-          <a href={`/monthly?monthly=${encodeURIComponent(selectedRow.projectRecord.id)}`} className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">Открыть исходную карточку ТО <ExternalLink size={13} /></a>
+          <div className="flex flex-wrap gap-2">
+            <a href={`/monthly?monthly=${encodeURIComponent(selectedRow.projectRecord.id)}`} className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium text-primary hover:bg-muted/40">Открыть договор в CRM <ExternalLink size={13} /></a>
+            {canManage && <>
+              <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setTaskDialogOpen(true)}>Создать задачу</Button>
+              <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => notesRef.current?.scrollIntoView()}>Добавить внутреннюю заметку</Button>
+            </>}
+          </div>
+          <EntityComments ref={notesRef} entityType="monthly_project" entityId={selectedRow.projectRecord.id} readOnly={!canManage} label="Внутренние заметки" />
         </>}
       </WorkspaceDetailSheet>
+      {selectedRow && <TaskCreateDialog
+        open={taskDialogOpen}
+        onOpenChange={setTaskDialogOpen}
+        contextTitle={selectedRow.projectRecord.title}
+        defaultStage={selectedRow.projectRecord.status}
+        stageOptions={MONTHLY_COLUMNS.map((column) => ({ value: column.key, label: column.title }))}
+        onSubmit={async (task) => {
+          if (!selectedRow) return;
+          await monthlyManualTasksApi.create({
+            monthly_project_id: String(selectedRow.projectRecord.id),
+            stage: task.stage,
+            title: task.title,
+            description: task.description,
+            assignee_role: task.assignee_role,
+            assignee_name: task.assignee_name,
+            priority: task.priority,
+            deadline: task.deadline,
+            created_by: task.created_by,
+          });
+        }}
+      />}
+      <DemoClosingsPanel />
     </div>
   );
 }

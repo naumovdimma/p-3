@@ -5,59 +5,62 @@ director dashboard at `/finance` remains separate and is not replaced.
 
 ## Data boundaries
 
-- The workspace currently has no 1C connection. It must not imply that real
-  accounting records have been synchronized or that a synchronization action is
-  available.
-- Demo payment, document, project-finance, and planning examples come from
+- The workspace has no 1C connection. It must not imply that real accounting
+  records were synchronized or that a synchronization action is available.
+- Demo payment, document, project-finance and planning examples come from
   `src/services/finance-workspace-demo.ts`. The compact **Демо** indicator marks
-  those examples. They are not accounting records, are not included with CRM
-  monthly-service entries, are not sent to 1C, and are discarded on reload.
+  the example mode. These examples are not accounting records, are not sent to
+  1C and are discarded on reload.
 - The payment tab has a separate CRM-owned plan register backed by the
   `finance_plan` table and protected API. Plans can be created, edited while
-  planned, and cancelled; cancellation is retained as a status. This register
-  does not read from or write to 1C and does not claim a plan is paid or matched
+  planned, and cancelled; cancellation remains in CRM history. Plans do not
+  create or change accounting records and are not considered paid or matched
   to an accounting fact.
-- A separate payment example form remains transient demonstration behavior. It
-  is not a saved CRM plan and is discarded on reload.
-- The closings tab reads existing monthly-service records from CRM in read-only
-  mode. It does not create, edit, or delete cycles, documents, payments, or
-  accounting records. CRM cycle presence is shown separately from accounting
-  document and payment states.
-- When 1C is not connected, the closings tab displays accounting document and
-  payment states as unavailable instead of inferring them from CRM cycle fields.
-  It does not offer batch-close, document-generation, or manual accounting-status
+- Actual-operation and accounting-document areas state that 1C data are
+  unavailable. Synthetic examples are visually separate and excluded from the
+  CRM-plan summaries and projections.
+- The closings tab reads existing monthly-service records from CRM. It displays
+  the CRM service stage and cycle presence separately from accounting document
+  and payment states. It does not create or edit CRM service cycles or accounting
+  records. Contract actions reuse the existing CRM task and internal-comment
+  systems.
+- When 1C is unavailable, document and payment states in the closing register
+  remain unknown; CRM cycle fields are never used to infer them. The page does
+  not offer batch-close, document-generation, or manual accounting-status
   actions.
-- The document register contains demo scenarios only. Its sample filenames do
-  not represent available files; the detail panel says the file is unavailable
-  rather than rendering a mock accounting document.
-- Project-finance amounts and planning forecasts are synthetic scenarios. A CRM
-  project link is shown only for an exact project-title match; example amounts
-  are not associated with CRM projects or used in CRM calculations.
+- Demo document filenames are not real files; the detail panel shows an
+  unavailable-file state instead of a mock document preview.
+- Project-finance amounts remain synthetic. A CRM project link is shown only
+  for an exact title match; example amounts are not attached to that project or
+  used in CRM calculations.
 
 ## Workflows
 
-- The header provides period selection, one compact demo indicator, an explicit
-  1C-not-connected state, and links into the appropriate registers.
-- Payments provide quick filters, search, detail panels, and a transient demo
-  payment form alongside a distinct saved CRM plan register.
-- Planning shows active CRM plans for the selected month and selected date in
-  a visually separate group from the synthetic calendar examples. The existing
-  chart remains a clearly labeled demo scenario; it is not a CRM-plan forecast.
-- Closings show CRM monthly-service cycles and clearly separate unknown 1C
-  document/payment states. Details show the CRM contract, cycle history, and a
-  link to the original CRM service card.
-- Documents provide search, filtering, a read-only detail panel, and an explicit
-  unavailable-file state for examples.
-- Project finance provides a compact example register with separate example
-  movements, documents, and only verified CRM links.
-- Planning provides a demo calendar, example cash-flow chart, and example risk
-  details, plus a separate calendar listing of saved CRM plans. Neither the
-  opening balance nor forecast is a live balance or a real cash-flow prediction;
-  CRM plans are not yet part of the chart or the project-finance totals.
+- The header provides period selection, one compact demo indicator, the current
+  1C connection state and the finance tabs.
+- The first-screen payment summary uses saved CRM plans for the selected period,
+  not the synthetic payment examples.
+- Payments distinguish unavailable actual 1C operations, editable CRM plans,
+  and separate transient demo scenarios. Plan editing/cancellation never sends
+  a payment instruction or accounting document to 1C.
+- The closings list uses the CRM service stage and cycle history, shows document
+  and payment data from 1C as unavailable, and offers an existing contract link,
+  CRM-task creation and internal notes.
+- The document register presents only examples until accounting documents are
+  received. Search, filtering, the detail panel and unavailable-file state remain
+  available for those examples.
+- Planning's calendar, table and future-flow chart use active CRM plans only.
+  The chart displays cumulative net planned movement relative to zero, not a
+  bank balance. The opening balance and actual 1C movements are unknown, so the
+  interface does not calculate an exact forecast balance or assert a cash gap.
+- Synthetic planning examples appear in a separate collapsed section and are
+  excluded from the calendar, CRM plan register, summary values and forecast.
+- Actual project receipts, expenses and project-to-fact reconciliation are not
+  available. Example finance movements remain separate from CRM project totals.
 
-A future 1C integration must be read-only from 1C to CRM, source-label every
+A future accounting feed must be read-only from 1C to CRM, source-label every
 synchronized record, preserve plan-versus-fact separation, avoid duplicate
 counting when matching a plan to an actual transaction, and display unavailable
-or stale data explicitly. Existing CRM plans are durable CRM records and must
-never create or alter 1C records. CRM project-finance totals, matching to facts,
-and forecast integration are not yet connected to this plan register.
+or stale data explicitly. Existing CRM plans must never create or alter 1C
+records. Automatic plan-to-fact matching remains unavailable until actual
+operations are received.
