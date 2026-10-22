@@ -1,0 +1,196 @@
+{
+  "source_pdf": "04_МПСИ_ОСО_РСО+РСПИ_Докучаев_10_РД_изм_2_Р3.pdf",
+  "pages": [
+    {
+      "file": "sheet-p01.dxf",
+      "bytes": 99171,
+      "entities": 125,
+      "types": {
+        "LWPOLYLINE": 98,
+        "TEXT": 27
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p02.dxf",
+      "bytes": 436305,
+      "entities": 955,
+      "types": {
+        "LWPOLYLINE": 931,
+        "TEXT": 24
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p03.dxf",
+      "bytes": 3284467,
+      "entities": 8055,
+      "types": {
+        "LINE": 4639,
+        "LWPOLYLINE": 3416
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p04.dxf",
+      "bytes": 5043697,
+      "entities": 12866,
+      "types": {
+        "LINE": 7719,
+        "LWPOLYLINE": 5147
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p05.dxf",
+      "bytes": 5222400,
+      "entities": 13505,
+      "types": {
+        "LINE": 8246,
+        "LWPOLYLINE": 5259
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p06.dxf",
+      "bytes": 2782769,
+      "entities": 7241,
+      "types": {
+        "LINE": 4482,
+        "LWPOLYLINE": 2759
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p07.dxf",
+      "bytes": 5092127,
+      "entities": 12969,
+      "types": {
+        "LINE": 7776,
+        "LWPOLYLINE": 5193
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p08.dxf",
+      "bytes": 4638646,
+      "entities": 12090,
+      "types": {
+        "LINE": 7468,
+        "LWPOLYLINE": 4622
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p09.dxf",
+      "bytes": 2377288,
+      "entities": 7026,
+      "types": {
+        "LINE": 4999,
+        "LWPOLYLINE": 2026,
+        "TEXT": 1
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p10.dxf",
+      "bytes": 2801798,
+      "entities": 6878,
+      "types": {
+        "LINE": 3988,
+        "LWPOLYLINE": 2890
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p11.dxf",
+      "bytes": 2558610,
+      "entities": 6199,
+      "types": {
+        "LINE": 3536,
+        "LWPOLYLINE": 2663
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p12.dxf",
+      "bytes": 4782310,
+      "entities": 14616,
+      "types": {
+        "LWPOLYLINE": 4013,
+        "LINE": 10598,
+        "TEXT": 5
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p13.dxf",
+      "bytes": 4173261,
+      "entities": 9701,
+      "types": {
+        "LINE": 1950,
+        "LWPOLYLINE": 7751
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p14.dxf",
+      "bytes": 12533150,
+      "entities": 61179,
+      "types": {
+        "LINE": 59159,
+        "LWPOLYLINE": 1961,
+        "TEXT": 59
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p15.dxf",
+      "bytes": 14519101,
+      "entities": 72213,
+      "types": {
+        "LINE": 70335,
+        "LWPOLYLINE": 1804,
+        "TEXT": 74
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p16.dxf",
+      "bytes": 4142109,
+      "entities": 9542,
+      "types": {
+        "LINE": 1942,
+        "LWPOLYLINE": 7600
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    },
+    {
+      "file": "sheet-p17.dxf",
+      "bytes": 4423732,
+      "entities": 11246,
+      "types": {
+        "LINE": 6743,
+        "LWPOLYLINE": 4503
+      },
+      "dxf_version": "AC1032",
+      "units_code": 4
+    }
+  ]
+}
