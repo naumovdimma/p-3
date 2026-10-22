@@ -125,15 +125,18 @@
     },
     {
       "file": "sheet-p12.dxf",
-      "bytes": 4782310,
-      "entities": 14616,
+      "bytes": 70643,
+      "entities": 81,
       "types": {
-        "LWPOLYLINE": 4013,
-        "LINE": 10598,
-        "TEXT": 5
+        "CIRCLE": 6,
+        "LWPOLYLINE": 36,
+        "MTEXT": 14,
+        "SOLID": 6,
+        "TEXT": 19
       },
       "dxf_version": "AC1032",
-      "units_code": 4
+      "units_code": 4,
+      "redraw": "semantic, editable CAD redraw"
     },
     {
       "file": "sheet-p13.dxf",
@@ -191,6 +194,26 @@
       },
       "dxf_version": "AC1032",
       "units_code": 4
+    }
+  ],
+  "notes": {
+    "semantic_redraw": "sheet-p12.dxf is an interpretation-based editable redraw of the structural schematic on PDF page 12; structural-fire-scheme-redrawn.dxf is the standalone duplicate.",
+    "other_pages": "Other sheet-pNN.dxf files are vectorized page reproductions; embedded raster content was contour-traced and is not semantically reconstructed.",
+    "lengths": "The structural schematic has no scale or individual signal-cable lengths. PDF page 14 plan labels B1/B2 at 6 m each (12 m total) and C1/C2/C3 at 27 m each (81 m total); these are route lengths only.",
+    "source_conflicts": "PDF page 13 specification says KPСng(A)-FRLS 1x2x1.0, 20 m, and RK-50-4.8-320ng(S)-HF, 180 m; the schematic says 1x2x0.5 and RK-75. Conflicts are flagged, not resolved by guesswork."
+  },
+  "standalone_files": [
+    {
+      "file": "structural-fire-scheme-redrawn.dxf",
+      "bytes": 70643,
+      "entities": 81,
+      "types": {
+        "CIRCLE": 6,
+        "LWPOLYLINE": 36,
+        "MTEXT": 14,
+        "SOLID": 6,
+        "TEXT": 19
+      }
     }
   ]
 }
