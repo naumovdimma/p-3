@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Ban, Pencil, Plus, Search } from 'lucide-react';
+import { Ban, CircleDollarSign, ListFilter, Pencil, Plus, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -11,13 +11,13 @@ import type { PeriodRange } from '@/types/finance-workspace';
 import { money, paymentStatusLabels, shortDate } from '@/lib/finance-workspace';
 import { EmptyState, QuickFilters, SectionTitle, StatusPill, WorkspaceDetailSheet } from './WorkspacePrimitives';
 
-type PlanFilter = 'all' | 'awaiting' | 'overdue' | 'completed';
+type PlanFilter = 'all' | 'awaiting' | 'overdue' | 'cancelled';
 type PlanViewStatus = 'scheduled' | 'expected' | 'overdue' | 'cancelled';
 const filters = [
   { value: 'all', label: 'Все' },
   { value: 'awaiting', label: 'Ожидаются' },
   { value: 'overdue', label: 'Просрочены' },
-  { value: 'completed', label: 'Выполнены' },
+  { value: 'cancelled', label: 'Отменены' },
 ];
 const blankForm: FinancePlanInput = {
   direction: 'income', counterparty: '', purpose: '', projectName: '', contractNo: '', amount: 0, plannedDate: '',
@@ -29,15 +29,17 @@ function viewStatus(plan: FinancePlanRecord): PlanViewStatus {
   return plan.direction === 'income' ? 'expected' : 'scheduled';
 }
 
-export function FinancePlansSection({ period, focus = null, focusRequestId = 0, onPlansChanged }: {
+export function FinancePlansSection({ period, focus = null, focusRequestId = 0, createRequestId, onPlansChanged }: {
   period: PeriodRange;
   focus?: 'overdue' | 'payouts' | null;
   focusRequestId?: number;
+  createRequestId: number;
   onPlansChanged?: () => void;
 }) {
   const [plans, setPlans] = useState<FinancePlanRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [loadRequestId, setLoadRequestId] = useState(0);
   const [query, setQuery] = useState('');
   const [direction, setDirection] = useState('all');
   const [filter, setFilter] = useState<PlanFilter>('all');
@@ -59,7 +61,7 @@ export function FinancePlansSection({ period, focus = null, focusRequestId = 0, 
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [period.start, period.end]);
+  }, [period.start, period.end, loadRequestId]);
 
   useEffect(() => {
     if (focus === 'overdue') setFilter('overdue');
@@ -74,7 +76,7 @@ export function FinancePlansSection({ period, focus = null, focusRequestId = 0, 
       && (filter === 'all'
         || (filter === 'awaiting' && ['expected', 'scheduled'].includes(status))
         || (filter === 'overdue' && status === 'overdue')
-        || (filter === 'completed' && false));
+        || (filter === 'cancelled' && status === 'cancelled'));
   }), [plans, query, direction, filter]);
 
   const openCreate = () => {
@@ -82,6 +84,13 @@ export function FinancePlansSection({ period, focus = null, focusRequestId = 0, 
     setForm({ ...blankForm, plannedDate: new Date().toISOString().slice(0, 10) });
     setFormOpen(true);
   };
+
+  useEffect(() => {
+    if (!createRequestId) return;
+    setEditing(null);
+    setForm({ ...blankForm, plannedDate: new Date().toISOString().slice(0, 10) });
+    setFormOpen(true);
+  }, [createRequestId]);
 
   const openEdit = (plan: FinancePlanRecord) => {
     setEditing(plan);
@@ -135,8 +144,8 @@ export function FinancePlansSection({ period, focus = null, focusRequestId = 0, 
     <div className="space-y-3">
       <Card className="overflow-hidden">
         <div className="space-y-3 border-b p-3">
-          <SectionTitle title="Плановые операции CRM" count={rows.length} action={<Button size="sm" className="h-8 gap-1.5" onClick={openCreate}><Plus size={15} />Плановый платёж</Button>} />
-          <p className="text-xs text-muted-foreground">Планы хранятся в CRM. Статус фактической оплаты здесь не меняется; фактические операции 1С пока недоступны.</p>
+          <SectionTitle title="Плановые операции CRM" count={rows.length} action={<Button size="sm" className="h-8 gap-1.5" onClick={openCreate}><Plus size={15} />Добавить плановый платёж</Button>} />
+          <p className="text-xs text-muted-foreground">План CRM · отдельно от бухгалтерского факта</p>
           <QuickFilters options={filters} value={filter} onChange={(value) => setFilter(value as PlanFilter)} />
           <div className="flex flex-wrap gap-2 rounded-md bg-muted/20 p-2">
             <div className="relative min-w-[220px] flex-1 sm:max-w-sm"><Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Поиск по контрагенту, проекту или договору" className="h-8 bg-card pl-8 text-xs" /></div>
@@ -144,7 +153,7 @@ export function FinancePlansSection({ period, focus = null, focusRequestId = 0, 
           </div>
         </div>
         {loading ? <p className="p-4 text-xs text-muted-foreground">Загружаем планы CRM…</p>
-          : loadError ? <div className="p-4"><EmptyState title="Планы CRM недоступны">Сервер не подтвердил загрузку. Новые записи не будут сохранены как демонстрационные.</EmptyState></div>
+          : loadError ? <div className="p-4"><EmptyState title="Не удалось загрузить планы CRM" compact icon={RefreshCw} action={<Button variant="outline" size="sm" className="h-8" onClick={() => setLoadRequestId((current) => current + 1)}>Повторить</Button>}>Сохранённые записи не изменены.</EmptyState></div>
             : rows.length ? <>
               <div className="hidden overflow-hidden md:block"><table className="w-full table-fixed text-left text-sm">
                 <thead className="bg-muted/60 text-muted-foreground"><tr><th className="w-[100px] px-3 py-2.5 font-medium">Дата</th><th className="w-[30%] px-3 py-2.5 font-medium">Контрагент / назначение</th><th className="w-[25%] px-3 py-2.5 font-medium">Проект / договор</th><th className="w-[145px] px-3 py-2.5 text-right font-medium">Сумма</th><th className="w-[145px] px-3 py-2.5 font-medium">Статус</th><th className="w-[96px] px-3 py-2.5">Действия</th></tr></thead>
@@ -159,7 +168,16 @@ export function FinancePlansSection({ period, focus = null, focusRequestId = 0, 
               </table></div>
               <div className="space-y-2 p-2 md:hidden">{rows.map((plan) => <article key={plan.id} className="rounded-lg border bg-background p-3"><button type="button" className="block w-full text-left" onClick={() => setSelected(plan)}><div className="flex items-start justify-between gap-2"><span className="min-w-0"><span className="block truncate text-sm font-semibold">{plan.counterparty}</span><span className="block truncate text-xs text-muted-foreground">{plan.projectName} · {plan.contractNo || 'Договор не указан'}</span></span><StatusPill tone={viewStatus(plan) === 'overdue' ? 'border-red-200 bg-red-50 text-red-700' : undefined}>{statusFor(plan)}</StatusPill></div><div className="mt-3 flex justify-between gap-2 text-xs"><span className="text-muted-foreground">{shortDate(plan.plannedDate)} · {plan.source}</span><b className="tabular-nums">{plan.direction === 'income' ? '+' : '−'}{money(plan.amount)}</b></div></button><div className="mt-2 flex gap-2"><Button variant="outline" size="sm" className="h-8 flex-1" disabled={plan.status === 'cancelled'} onClick={() => openEdit(plan)}>Изменить</Button><Button variant="outline" size="sm" className="h-8 flex-1" disabled={plan.status === 'cancelled'} onClick={() => cancel(plan)}>Отменить</Button></div></article>)}</div>
             </>
-              : <div className="p-4"><EmptyState title={filter === 'completed' ? 'Нет подтверждённых выполненных операций' : 'Плановых операций CRM нет'}>{filter === 'completed' ? 'Фактические поступления и выплаты появятся после получения данных из 1С.' : 'Создайте собственный план CRM. Демонстрационные примеры ниже не попадут в этот список.'}</EmptyState></div>}
+              : <div className="p-3 sm:p-4"><EmptyState
+                title={plans.length ? 'По выбранным условиям записей нет' : 'Плановых операций пока нет'}
+                compact
+                icon={plans.length ? ListFilter : CircleDollarSign}
+                action={plans.length
+                  ? <Button variant="outline" size="sm" className="h-8" onClick={() => { setQuery(''); setDirection('all'); setFilter('all'); }}>Сбросить фильтры</Button>
+                  : <Button size="sm" className="h-8 gap-1.5" onClick={openCreate}><Plus size={14} />Добавить плановый платёж</Button>}
+              >
+                {plans.length ? 'Измените фильтр или запрос.' : 'Запланируйте поступление или выплату в CRM.'}
+              </EmptyState></div>}
       </Card>
 
       <Dialog open={formOpen} onOpenChange={setFormOpen}>

@@ -11,31 +11,31 @@ export const demoPayments: DemoPayment[] = [
   {
     id: 'PAY-DEMO-001', date: '2026-10-21', type: 'income', counterparty: 'ООО «Альфа-Строй»',
     projectName: 'БЦ «Полярная 42»', contractNo: 'ТО-2026/014', purpose: 'Ежемесячное обслуживание за октябрь',
-    amount: 185000, status: 'overdue', source: 'Демо', documents: ['Счёт ДЕМО-1042'],
+    amount: 185000, status: 'overdue', source: 'Демо', documents: ['Счёт № 1042'],
     history: [{ date: '2026-10-05', text: 'Ожидалось поступление по графику' }, { date: '2026-10-20', text: 'Срок оплаты прошёл — демонстрационная просрочка' }],
   },
   {
     id: 'PAY-DEMO-002', date: '2026-10-23', type: 'income', counterparty: 'АО «Финком»',
     projectName: 'Офис «Центр»', contractNo: 'ПР-2026/031', purpose: 'Оплата этапа после монтажа',
-    amount: 420000, status: 'expected', source: 'Демо', documents: ['Счёт ДЕМО-1051'],
+    amount: 420000, status: 'expected', source: 'Демо', documents: ['Счёт № 1051'],
     history: [{ date: '2026-10-12', text: 'Платёж добавлен в демонстрационный график' }],
   },
   {
     id: 'PAY-DEMO-003', date: '2026-10-24', type: 'expense', counterparty: 'ТД «Рубеж»',
     projectName: 'Склад «Южный»', contractNo: 'ПР-2026/027', purpose: 'Закупка оборудования для монтажа',
-    amount: 315000, status: 'scheduled', source: 'Демо', documents: ['Счёт поставщика ДЕМО-208'],
+    amount: 315000, status: 'scheduled', source: 'Демо', documents: ['Счёт поставщика № 208'],
     history: [{ date: '2026-10-16', text: 'Плановая выплата добавлена в пример' }],
   },
   {
     id: 'PAY-DEMO-004', date: '2026-10-17', actualDate: '2026-10-17', type: 'income', counterparty: 'ООО «ЛогистикПро»',
     projectName: 'ТЦ «Савёловский»', contractNo: 'ТО-2026/009', purpose: 'Абонентская плата за октябрь',
-    amount: 142000, status: 'paid', source: 'Демо', documents: ['УПД ДЕМО-081', 'Платёжное поручение ДЕМО-551'],
+    amount: 142000, status: 'paid', source: 'Демо', documents: ['УПД № 081', 'Платёжное поручение № 551'],
     history: [{ date: '2026-10-01', text: 'Платёж ожидался' }, { date: '2026-10-17', text: 'Оплачен в демонстрационном сценарии' }],
   },
   {
     id: 'PAY-DEMO-005', date: '2026-10-28', type: 'expense', counterparty: 'ООО «КабельОпт»',
     projectName: 'ТЦ «Савёловский»', contractNo: 'ПР-2026/019', purpose: 'Кабель и монтажные материалы',
-    amount: 96000, status: 'scheduled', source: 'Демо', documents: ['Счёт поставщика ДЕМО-219'],
+    amount: 96000, status: 'scheduled', source: 'Демо', documents: ['Счёт поставщика № 219'],
     history: [{ date: '2026-10-18', text: 'Платёж запланирован (пример)' }],
   },
   {
@@ -78,7 +78,7 @@ export const demoContracts: DemoContract[] = [
   {
     id: 'CON-DEMO-031', number: 'ТО-2026/031', counterparty: 'АО «Финком»', service: 'Регламентное обслуживание',
     startDate: '2026-01-01', endDate: '2026-12-31', monthlyAmount: 220000, calculationMonth: '2026-10', status: 'error',
-    projectName: 'Офис «Центр»', documentSummary: 'Недостаточно реквизитов', warning: 'В демонстрационном примере не заполнен КПП заказчика.',
+    projectName: 'Офис «Центр»', documentSummary: 'Недостаточно реквизитов', warning: 'Не заполнен КПП заказчика.',
     cycles: [
       { month: 'Июль', realization: 'Сформирована', upd: 'Подписан', invoice: 'Выставлен', payment: 'Оплачен' },
       { month: 'Август', realization: 'Сформирована', upd: 'Подписан', invoice: 'Выставлен', payment: 'Оплачен' },
@@ -100,12 +100,12 @@ export const demoContracts: DemoContract[] = [
 ];
 
 export const demoDocuments: DemoDocument[] = [
-  { id: 'DOC-DEMO-1042', number: 'ДЕМО-1042', type: 'Счёт на оплату', date: '2026-10-05', counterparty: 'ООО «Альфа-Строй»', contractNo: 'ТО-2026/014', amount: 185000, status: 'sent', source: 'Демо', fileName: 'Счет_ДЕМО-1042.pdf', projectName: 'БЦ «Полярная 42»' },
-  { id: 'DOC-DEMO-081', number: 'ДЕМО-081', type: 'УПД', date: '2026-10-17', counterparty: 'ООО «ЛогистикПро»', contractNo: 'ТО-2026/009', amount: 142000, status: 'signed', source: 'Демо', fileName: 'УПД_ДЕМО-081.pdf', projectName: 'ТЦ «Савёловский»' },
-  { id: 'DOC-DEMO-332', number: 'ДЕМО-332', type: 'Реализация', date: '2026-10-18', counterparty: 'АО «Финком»', contractNo: 'ТО-2026/031', amount: 220000, status: 'error', source: 'Демо', projectName: 'Офис «Центр»' },
-  { id: 'DOC-DEMO-219', number: 'ДЕМО-219', type: 'Счёт на оплату', date: '2026-10-18', counterparty: 'ООО «КабельОпт»', contractNo: 'ПР-2026/019', amount: 96000, status: 'created', source: 'Демо', fileName: 'Счет_ДЕМО-219.pdf', projectName: 'ТЦ «Савёловский»' },
-  { id: 'DOC-DEMO-416', number: 'ДЕМО-416', type: 'Акт', date: '2026-10-20', counterparty: 'ООО «Городские системы»', contractNo: 'ТО-2026/021', amount: 210000, status: 'attention', source: 'Демо', projectName: 'ЖК «Марс»' },
-  { id: 'DOC-DEMO-095', number: 'ДЕМО-095', type: 'УПД', date: '2026-09-30', counterparty: 'ООО «Альфа-Строй»', contractNo: 'ТО-2026/014', amount: 185000, status: 'signed', source: 'Демо', fileName: 'УПД_ДЕМО-095.pdf', projectName: 'БЦ «Полярная 42»' },
+  { id: 'DOC-DEMO-1042', number: '1042', type: 'Счёт на оплату', date: '2026-10-05', counterparty: 'ООО «Альфа-Строй»', contractNo: 'ТО-2026/014', amount: 185000, status: 'sent', acceptanceStatus: 'not_accepted', source: 'Демо', fileName: 'Счет_1042.pdf', projectName: 'БЦ «Полярная 42»' },
+  { id: 'DOC-DEMO-081', number: '081', type: 'УПД', date: '2026-10-17', counterparty: 'ООО «ЛогистикПро»', contractNo: 'ТО-2026/009', amount: 142000, status: 'signed', acceptanceStatus: 'accepted', source: 'Демо', fileName: 'УПД_081.pdf', projectName: 'ТЦ «Савёловский»' },
+  { id: 'DOC-DEMO-332', number: '332', type: 'Реализация', date: '2026-10-18', counterparty: 'АО «Финком»', contractNo: 'ТО-2026/031', amount: 220000, status: 'error', acceptanceStatus: 'review', source: 'Демо', projectName: 'Офис «Центр»' },
+  { id: 'DOC-DEMO-219', number: '219', type: 'Счёт на оплату', date: '2026-10-18', counterparty: 'ООО «КабельОпт»', contractNo: 'ПР-2026/019', amount: 96000, status: 'created', acceptanceStatus: 'pending', source: 'Демо', fileName: 'Счет_219.pdf', projectName: 'ТЦ «Савёловский»' },
+  { id: 'DOC-DEMO-416', number: '416', type: 'Акт', date: '2026-10-20', counterparty: 'ООО «Городские системы»', contractNo: 'ТО-2026/021', amount: 210000, status: 'attention', acceptanceStatus: 'review', source: 'Демо', projectName: 'ЖК «Марс»' },
+  { id: 'DOC-DEMO-095', number: '095', type: 'УПД', date: '2026-09-30', counterparty: 'ООО «Альфа-Строй»', contractNo: 'ТО-2026/014', amount: 185000, status: 'signed', acceptanceStatus: 'accepted', source: 'Демо', fileName: 'УПД_095.pdf', projectName: 'БЦ «Полярная 42»' },
 ];
 
 export const demoFinanceProjects: DemoFinanceProject[] = [

@@ -2,6 +2,7 @@ export type PaymentType = 'income' | 'expense';
 export type PaymentStatus = 'scheduled' | 'expected' | 'paid' | 'overdue' | 'cancelled';
 export type ClosingStatus = 'waiting' | 'ready' | 'processing' | 'documents' | 'closed' | 'error';
 export type DocumentStatus = 'not_created' | 'created' | 'sent' | 'signed' | 'attention' | 'error';
+export type DocumentAcceptanceStatus = 'accepted' | 'not_accepted' | 'pending' | 'review' | 'unknown';
 
 export interface PaymentHistoryItem {
   date: string;
@@ -59,6 +60,7 @@ export interface DemoDocument {
   contractNo: string;
   amount: number;
   status: DocumentStatus;
+  acceptanceStatus: DocumentAcceptanceStatus;
   source: 'Демо';
   fileName?: string;
   projectName: string;

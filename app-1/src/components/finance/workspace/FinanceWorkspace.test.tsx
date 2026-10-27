@@ -66,38 +66,52 @@ describe('FinanceWorkspace', () => {
 
     // Section titles are rendered by the shared top app header, not repeated in page content.
     expect(screen.queryByRole('heading', { name: 'Финансы' })).not.toBeInTheDocument();
-    expect(screen.getByText('Демо')).toBeInTheDocument();
+    expect(screen.getByText('Демо-режим')).toBeInTheDocument();
     expect(screen.getByText('1С не подключена')).toBeInTheDocument();
+    expect(screen.getByText('Контроль закрытий, оплат, документов и финансовых рисков')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Сводка финансового контроля' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Платежи/ })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('heading', { name: /Фактические операции · демо-выгрузка 1С/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Фактические операции/ })).toBeInTheDocument();
+    expect(screen.getAllByText('Демо-режим')).toHaveLength(1);
     expect(screen.getByRole('tab', { name: /Договоры и закрытия/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Документы/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Финансы проектов/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Планирование/ })).toBeInTheDocument();
   });
 
-  it('shows simulated 1C payments in the main register with clear demo labeling', () => {
+  it('keeps completed 1C transactions in the factual register', () => {
     render(<FinanceWorkspace />);
-    expect(screen.getByRole('heading', { name: /Фактические операции · демо-выгрузка 1С/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Фактические операции/ })).toBeInTheDocument();
     const accountingTable = screen.getAllByRole('table')[0];
-    expect(accountingTable).toHaveTextContent('ООО «Альфа-Строй»');
-    expect(accountingTable).toHaveTextContent('Просрочен');
+    expect(accountingTable).toHaveTextContent('ООО «ЛогистикПро»');
+    expect(accountingTable).toHaveTextContent('Оплачен');
+    expect(accountingTable).not.toHaveTextContent('ООО «Альфа-Строй»');
   });
 
-  it('fills the top summary with labeled examples when saved CRM plans are absent', async () => {
+  it('shows the management metrics and attention shortcuts for the selected period', async () => {
     render(<FinanceWorkspace />);
     const summary = screen.getByRole('region', { name: 'Сводка финансового контроля' });
 
-    expect(await within(summary).findByText('Ожидаемые поступления · Демо 1С')).toBeInTheDocument();
-    expect(within(summary).getByText('Данные о закрытиях из 1С · Демо')).toBeInTheDocument();
+    expect(within(summary).getByText('Договоров в контроле')).toBeInTheDocument();
+    expect(within(summary).getByText('Ожидают документов')).toBeInTheDocument();
+    expect(within(summary).getByText('Просрочено оплат')).toBeInTheDocument();
+    expect(within(summary).getByText('Предстоящие выплаты')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Требует внимания' })).toBeInTheDocument();
     expect(summary).not.toHaveTextContent('Нет данных');
   });
 
-  it('prefers saved CRM plan figures over demos when active plans exist', async () => {
+  it('opens the closing register with its documents filter from the summary', async () => {
+    render(<FinanceWorkspace />);
+    fireEvent.click(screen.getByRole('button', { name: /Ожидают документов/ }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Договоры и закрытия/ })).toHaveAttribute('aria-selected', 'true'));
+    const filters = screen.getAllByRole('group', { name: 'Быстрые фильтры' });
+    expect(within(filters[0]).getByRole('button', { name: 'Ожидают документов' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('uses saved CRM expense plans for the upcoming payout metric', async () => {
     const today = new Date();
     financePlanTestData.rows = [{
-      id: 'summary-plan-1', direction: 'income', counterparty: 'Клиент CRM', purpose: 'Этап проекта',
+      id: 'summary-plan-1', direction: 'expense', counterparty: 'Поставщик CRM', purpose: 'Оборудование',
       projectName: 'Проект CRM', contractNo: 'Д-1', amount: 12345,
       plannedDate: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`,
       status: 'planned', source: 'CRM',
@@ -105,20 +119,22 @@ describe('FinanceWorkspace', () => {
     render(<FinanceWorkspace />);
     const summary = screen.getByRole('region', { name: 'Сводка финансового контроля' });
 
-    expect(await within(summary).findByText('Ожидаемые поступления · CRM')).toBeInTheDocument();
+    expect(await within(summary).findByText('1 · план CRM')).toBeInTheDocument();
     expect(summary).toHaveTextContent('12 345');
   });
 
   it('uses demo documents when the source returns an empty list', () => {
     render(<DocumentsTab period={{ mode: 'month', start: '2026-10-01', end: '2026-10-31' }} documents={[]} />);
 
-    expect(screen.getByRole('heading', { name: /Бухгалтерские документы · демо-выгрузка 1С/ })).toBeInTheDocument();
-    expect(screen.getByRole('table')).toHaveTextContent('ДЕМО-1042');
+    expect(screen.getByRole('heading', { name: /^Документы/ })).toBeInTheDocument();
+    expect(screen.getByRole('table')).toHaveTextContent('1042');
+    expect(screen.getByRole('table')).toHaveTextContent('Не принят');
+    expect(screen.getByRole('table')).toHaveTextContent('Файл недоступен');
   });
 
   it('creates, edits, and cancels a CRM plan separately from demo examples', async () => {
     render(<FinanceWorkspace />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Плановый платёж' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить плановый платёж' }));
     fireEvent.change(screen.getByPlaceholderText('Название контрагента'), { target: { value: 'ООО «План»' } });
     fireEvent.change(screen.getByLabelText('Сумма, ₽'), { target: { value: '45000' } });
     fireEvent.change(screen.getByPlaceholderText('Связанный проект CRM'), { target: { value: 'Проект CRM' } });
@@ -169,16 +185,17 @@ describe('FinanceWorkspace', () => {
     };
 
     await activateTab(/Договоры и закрытия/);
-    expect(screen.getByRole('heading', { name: /Контроль ежемесячных закрытий/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Контроль закрытий/ })).toBeInTheDocument();
     expect(screen.getAllByText(/ООО «Альфа-Строй»/).length).toBeGreaterThan(0);
 
     await activateTab(/Документы/);
-    expect(screen.getByRole('heading', { name: /Бухгалтерские документы · демо-выгрузка 1С/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Документы/ })).toBeInTheDocument();
 
     await activateTab(/Финансы проектов/);
     expect(screen.getByRole('columnheader', { name: 'Проект' })).toBeInTheDocument();
+    expect(screen.queryByText('Существующий проект CRM')).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Быстрые фильтры' })).getByRole('button', { name: 'Все' }));
     expect(screen.getAllByText('Существующий проект CRM').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Нет данных из 1С').length).toBeGreaterThan(0);
   });
 
   it('keeps demo project rows visible when the CRM project list fails', async () => {
@@ -188,7 +205,7 @@ describe('FinanceWorkspace', () => {
     fireEvent.mouseDown(projectsTab, { button: 0 });
     await waitFor(() => expect(projectsTab).toHaveAttribute('aria-selected', 'true'));
 
-    expect(await screen.findByText('Список проектов CRM недоступен; ниже показаны только демопримеры.')).toBeInTheDocument();
+    expect(await screen.findByText('Список проектов CRM временно недоступен')).toBeInTheDocument();
     expect(screen.getByRole('table')).toHaveTextContent('БЦ «Полярная 42»');
   });
 
@@ -197,9 +214,9 @@ describe('FinanceWorkspace', () => {
     const documentsTab = screen.getByRole('tab', { name: /Документы/ });
     fireEvent.mouseDown(documentsTab, { button: 0 });
     await waitFor(() => expect(documentsTab).toHaveAttribute('aria-selected', 'true'));
-    expect(screen.getByRole('heading', { name: /Бухгалтерские документы · демо-выгрузка 1С/ })).toBeInTheDocument();
-    expect(screen.getAllByText(/ДЕМО-1042/).length).toBeGreaterThan(0);
-    expect(screen.getByRole('table')).toHaveTextContent('ДЕМО-1042');
+    expect(screen.getByRole('heading', { name: /^Документы/ })).toBeInTheDocument();
+    expect(screen.getAllByText(/1042/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('table')).toHaveTextContent('1042');
   });
 
   it('does not offer accounting-close actions and marks 1C data as unavailable', async () => {
@@ -210,9 +227,9 @@ describe('FinanceWorkspace', () => {
 
     expect(screen.queryByRole('button', { name: /Сформировать закрытия/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: /Выбрать все доступные договоры/ })).not.toBeInTheDocument();
-    expect(screen.getByText('Документы сформированы · демо')).toBeInTheDocument();
+    expect(screen.getAllByText('Документы получены').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/ТО-2026\/014/).length).toBeGreaterThan(0);
-    expect(screen.queryByText('Нет данных')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Нет данных').length).toBeGreaterThan(0);
   });
 
   it('does not calculate an exact balance or claim a cash gap without an opening balance', async () => {
@@ -227,7 +244,7 @@ describe('FinanceWorkspace', () => {
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Планирование/ }), { button: 0 });
     await waitFor(() => expect(screen.getByRole('tab', { name: /Планирование/ })).toHaveAttribute('aria-selected', 'true'));
     expect(await screen.findByRole('heading', { name: 'Платёжный календарь' })).toBeInTheDocument();
-    expect(screen.getAllByText('Нет данных').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Не задан').length).toBeGreaterThan(0);
     expect(screen.getByText('Не рассчитывается')).toBeInTheDocument();
     expect(await screen.findByText('Плановый отток выше поступлений')).toBeInTheDocument();
     expect(screen.queryByText(/Возможный кассовый разрыв/)).not.toBeInTheDocument();
@@ -248,8 +265,9 @@ describe('FinanceWorkspace', () => {
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Планирование/ }), { button: 0 });
 
     expect(await screen.findByText('Плановый клиент CRM')).toBeInTheDocument();
-    expect(screen.getByText(/Примеры 1С вымышлены/)).toBeInTheDocument();
-    expect(screen.getByText('Операции 1С · демо')).toBeInTheDocument();
+    expect(screen.getByText('Прогноз на основе доступных данных · не банковский остаток')).toBeInTheDocument();
+    expect(screen.getAllByText('План CRM').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Прогноз').length).toBeGreaterThan(0);
   });
 
   it('fills planning totals and the movement chart with labeled demo values when CRM plans are empty', async () => {
@@ -258,9 +276,9 @@ describe('FinanceWorkspace', () => {
     fireEvent.mouseDown(planningTab, { button: 0 });
     await waitFor(() => expect(planningTab).toHaveAttribute('aria-selected', 'true'));
 
-    expect(await screen.findByText('Начальный остаток · Демо 1С')).toBeInTheDocument();
-    expect(screen.getByText('Остаток · Демо 1С')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Демо-движение средств · 1С' })).toBeInTheDocument();
-    expect(screen.getByText(/вымышленный сценарий 1С/)).toBeInTheDocument();
+    expect(await screen.findByText('Начальный остаток · сценарий')).toBeInTheDocument();
+    expect(screen.getByText('Расчётный остаток · оценка')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Аналитика движения' })).toBeInTheDocument();
+    expect(screen.getByText('Сценарная оценка не заменяет фактический остаток.')).toBeInTheDocument();
   });
 });

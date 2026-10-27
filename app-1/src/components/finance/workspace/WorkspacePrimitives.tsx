@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import { Wallet } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
@@ -75,12 +76,21 @@ export function WorkspaceDetailSheet({ open, onOpenChange, title, description, s
   );
 }
 
-export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+export function EmptyState({ title, children, action, icon: Icon = Wallet, compact = false }: {
+  title: string;
+  children?: ReactNode;
+  action?: ReactNode;
+  icon?: LucideIcon;
+  compact?: boolean;
+}) {
   return (
-    <div className="flex min-h-32 flex-col items-center justify-center rounded-lg border border-dashed bg-card px-5 py-7 text-center">
-      <Wallet size={20} className="mb-2 text-muted-foreground" />
-      <p className="text-sm font-medium">{title}</p>
+    <div className={cn('flex flex-col items-center justify-center rounded-xl border border-dashed border-border/80 bg-muted/15 px-5 text-center', compact ? 'py-5' : 'min-h-36 py-7')}>
+      <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-primary/8 text-primary">
+        <Icon size={18} aria-hidden="true" />
+      </span>
+      <p className="text-sm font-semibold">{title}</p>
       {children && <p className="mt-1 max-w-md text-xs text-muted-foreground">{children}</p>}
+      {action && <div className="mt-3">{action}</div>}
     </div>
   );
 }
