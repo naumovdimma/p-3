@@ -63,8 +63,38 @@ class Lead extends ActiveRecord
         // A contact person may have several phones/emails; the scalar
         // phone/email columns stay as the primary value for older clients.
         $fields['phones'] = static fn($model): array => self::contactList($model->phones);
-        $fields['emails'] = static fn($model): array => self::contactList($model->emails);
+        $fields['email'] = static fn($model): ?string => self::normalizeEmailValue($model->email) ?: null;
+        $fields['emails'] = static fn($model): array => array_values(array_filter(array_map(
+            [self::class, 'normalizeEmailValue'],
+            self::contactList($model->emails)
+        )));
         return $fields;
+    }
+
+    /**
+     * Извлекает чистый адрес из старых импортированных значений вида
+     * `"адрес" <адрес>`; иначе такой email блокирует сохранение карточки.
+     */
+    private static function normalizeEmailValue($value): string
+    {
+        $trimmed = trim((string) $value);
+        if ($trimmed === '') {
+            return '';
+        }
+        if (preg_match('/<([^<>]+)>/', $trimmed, $matches)) {
+            $trimmed = trim($matches[1]);
+        }
+        $trimmed = trim($trimmed, " \t\n\r\0\x0B\"'");
+        if (preg_match('/\s/', $trimmed)) {
+            foreach (preg_split('/\s+/', $trimmed) as $part) {
+                $part = trim($part, " \t\n\r\0\x0B\"'");
+                if (filter_var($part, FILTER_VALIDATE_EMAIL)) {
+                    $trimmed = $part;
+                    break;
+                }
+            }
+        }
+        return $trimmed;
     }
 
     /**
@@ -116,7 +146,7 @@ class Lead extends ActiveRecord
         }
         if ($attribute === 'emails') {
             foreach ($value as $item) {
-                $trimmed = trim((string) $item);
+                $trimmed = self::normalizeEmailValue($item);
                 if ($trimmed !== '' && !filter_var($trimmed, FILTER_VALIDATE_EMAIL)) {
                     $this->addError($attribute, 'Указан некорректный email: ' . $trimmed);
                     return;
@@ -167,9 +197,15 @@ class Lead extends ActiveRecord
         if (!$this->isAttributeChanged('phones') && $this->isAttributeChanged('phone')) {
             $phones = self::contactList($this->phone);
         }
-        $emails = self::contactList($this->emails);
+        $emails = array_values(array_filter(array_map(
+            [self::class, 'normalizeEmailValue'],
+            self::contactList($this->emails)
+        )));
         if (!$this->isAttributeChanged('emails') && $this->isAttributeChanged('email')) {
-            $emails = self::contactList($this->email);
+            $emails = array_values(array_filter(array_map(
+                [self::class, 'normalizeEmailValue'],
+                self::contactList($this->email)
+            )));
         }
         $this->phone = $phones[0] ?? null;
         $this->email = $emails[0] ?? null;

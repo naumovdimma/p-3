@@ -1,6 +1,6 @@
 import type { Lead } from '@/types/lead';
 import { http, isBackendAvailable } from '@/services/http-client';
-import { contactValuesList, normalizeContactValues } from '@/lib/contact-values';
+import { contactValuesList, normalizeContactValues, normalizeEmailValue } from '@/lib/contact-values';
 
 // ── Empty mock data (fallback) ──
 const mockLeads: Lead[] = [];
@@ -39,7 +39,9 @@ function backendToLead(raw: any): Lead {
     return [];
   };
   const phones = contactValuesList(raw.phone || raw.client_phone, toList(raw.phones));
-  const emails = contactValuesList(raw.email || raw.client_email, toList(raw.emails));
+  const emails = normalizeContactValues(
+    contactValuesList(raw.email || raw.client_email, toList(raw.emails)).map(normalizeEmailValue),
+  );
   return {
     id: String(raw.id),
     request_number: reqNum,
@@ -90,9 +92,9 @@ function leadToBackend(lead: Partial<Lead>): Record<string, any> {
   const payload: Record<string, any> = {};
   if (lead.client_name !== undefined) payload.name = lead.client_name;
   if (lead.client_phone !== undefined) payload.phone = lead.client_phone;
-  if (lead.client_email !== undefined) payload.email = lead.client_email;
+  if (lead.client_email !== undefined) payload.email = normalizeEmailValue(lead.client_email);
   if (lead.phones !== undefined) payload.phones = normalizeContactValues(lead.phones);
-  if (lead.emails !== undefined) payload.emails = normalizeContactValues(lead.emails);
+  if (lead.emails !== undefined) payload.emails = normalizeContactValues(lead.emails.map(normalizeEmailValue));
   if (lead.client_address !== undefined) payload.address = lead.client_address;
   if (lead.client_inn !== undefined) payload.inn = lead.client_inn;
   if (lead.client_bik !== undefined) payload.bik = lead.client_bik;

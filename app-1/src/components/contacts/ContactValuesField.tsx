@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { RussianPhoneInput } from '@/components/leads/RussianPhoneInput';
+import { isValidEmailValue } from '@/lib/contact-values';
 
 interface Props {
   label: string;
@@ -48,7 +49,7 @@ export function ContactValuesField({
     onChange(next);
   };
 
-  const invalidEmail = (value: string) => kind === 'email' && value.trim() !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+  const invalidEmail = (value: string) => kind === 'email' && !isValidEmailValue(value);
 
   return (
     <div className="space-y-1.5">

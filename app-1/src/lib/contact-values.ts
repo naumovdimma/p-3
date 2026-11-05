@@ -9,6 +9,34 @@ export function normalizeContactValues(values: Array<string | null | undefined>)
   return out;
 }
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Приводит email к чистому адресу. В старых импортированных записях встречается
+ * формат вида `"адрес" <адрес>` — из него нужно взять сам адрес, иначе сервер
+ * считает email некорректным и блокирует сохранение всей карточки.
+ */
+export function normalizeEmailValue(value?: string | null): string {
+  let trimmed = (value || '').trim();
+  if (!trimmed) return '';
+  const angle = trimmed.match(/<([^<>]+)>/);
+  if (angle) trimmed = angle[1].trim();
+  trimmed = trimmed.replace(/^["'\s]+|["'\s]+$/g, '');
+  if (/\s/.test(trimmed)) {
+    const token = trimmed
+      .split(/\s+/)
+      .map(part => part.replace(/^["']+|["']+$/g, ''))
+      .find(part => EMAIL_PATTERN.test(part));
+    if (token) trimmed = token;
+  }
+  return trimmed;
+}
+
+export function isValidEmailValue(value?: string | null): boolean {
+  const normalized = normalizeEmailValue(value);
+  return !normalized || EMAIL_PATTERN.test(normalized);
+}
+
 /**
  * Список значений карточки: сохранённый массив + скалярное значение старых
  * записей. Первое значение всегда основное.

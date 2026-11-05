@@ -33,7 +33,13 @@ import { ru } from 'date-fns/locale';
 import { toast } from 'sonner';
 import { EntityComments } from '@/components/comments/EntityComments';
 import { formatRussianPhone } from '@/lib/phone-format';
-import { contactValuesList, normalizeContactValues } from '@/lib/contact-values';
+import {
+  contactValuesList,
+  isValidEmailValue,
+  normalizeContactValues,
+  normalizeEmailValue,
+} from '@/lib/contact-values';
+import { apiErrorMessage } from '@/lib/api-error';
 import { ContactValuesField } from '@/components/contacts/ContactValuesField';
 import { ContactValuesSummary } from '@/components/contacts/ContactValuesSummary';
 import { LeadActivityPanel } from '@/components/leads/LeadActivityPanel';
@@ -134,7 +140,9 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
       ...currentLead,
       client_phone: formatRussianPhone(contactValuesList(currentLead.client_phone, currentLead.phones)[0] || ''),
       phones: contactValuesList(currentLead.client_phone, currentLead.phones).map(value => formatRussianPhone(value)),
-      emails: contactValuesList(currentLead.client_email, currentLead.emails),
+      emails: normalizeContactValues(
+        contactValuesList(currentLead.client_email, currentLead.emails).map(normalizeEmailValue),
+      ),
       work_directions: currentLead.work_directions?.length
         ? [...currentLead.work_directions]
         : currentLead.work_direction ? [currentLead.work_direction] : [],
@@ -160,7 +168,12 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
     setSaving(true);
     try {
       const phones = normalizeContactValues(form.phones ?? []);
-      const emails = normalizeContactValues(form.emails ?? []);
+      const emails = normalizeContactValues((form.emails ?? []).map(normalizeEmailValue));
+      const invalidEmail = emails.find(value => value && !isValidEmailValue(value));
+      if (invalidEmail) {
+        toast.error('Проверьте формат email', { description: invalidEmail });
+        return;
+      }
       const updated = await updateLead(lead.id, {
         ...form,
         client_phone: phones[0] || '',
@@ -174,7 +187,7 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
       setForm(null);
     } catch (e) {
       console.error('[LeadDetailSheet] save error', e);
-      toast.error('Ошибка сохранения');
+      toast.error('Ошибка сохранения', { description: apiErrorMessage(e, 'Проверьте заполненные поля и повторите попытку.') });
     } finally {
       setSaving(false);
     }

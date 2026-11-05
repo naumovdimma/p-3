@@ -16,7 +16,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import type { Lead, LeadChannel, LeadWorkDirection } from '@/types/lead';
 import { CHANNEL_LABELS, WORK_DIRECTION_LABELS } from '@/types/lead';
 import { formatRussianPhone } from '@/lib/phone-format';
-import { normalizeContactValues } from '@/lib/contact-values';
+import { isValidEmailValue, normalizeContactValues, normalizeEmailValue } from '@/lib/contact-values';
+import { apiErrorMessage } from '@/lib/api-error';
 import { ContactValuesField } from '@/components/contacts/ContactValuesField';
 
 import { createLead, findLeadDuplicates, type LeadDuplicate } from '@/services/leads-data';
@@ -148,12 +149,18 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
     if (!isValid) return;
     setLoading(true);
     try {
+      const emails = normalizeContactValues(form.emails.map(normalizeEmailValue));
+      const invalidEmail = emails.find(value => value && !isValidEmailValue(value));
+      if (invalidEmail) {
+        toast.error('Проверьте формат email', { description: invalidEmail });
+        return;
+      }
       const lead = await createLead({
         client_name: form.client_name.trim(),
         client_phone: normalizeContactValues(form.phones)[0] || undefined,
         phones: normalizeContactValues(form.phones),
-        client_email: normalizeContactValues(form.emails)[0] || undefined,
-        emails: normalizeContactValues(form.emails),
+        client_email: emails[0] || undefined,
+        emails,
         client_address: form.client_address.trim() || undefined,
         client_inn: form.client_inn.trim() || undefined,
         client_bik: form.client_bik.trim() || undefined,
@@ -172,7 +179,7 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
       setOpen(false);
       toast.success('Лид создан', { description: `${lead.request_number || 'Новый лид'} — ${lead.client_name}` });
     } catch (e) {
-      toast.error('Ошибка создания лида');
+      toast.error('Ошибка создания лида', { description: apiErrorMessage(e, 'Проверьте заполненные поля и повторите попытку.') });
     } finally {
       setLoading(false);
     }
