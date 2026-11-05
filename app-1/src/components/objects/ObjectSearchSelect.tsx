@@ -16,9 +16,12 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { objectsApi, subscribeObjects } from '@/services/object-passports';
 import { OBJECT_STATUS_LABELS, type ObjectPassport } from '@/types/object-passport';
-
-const OBJECT_TYPES = ['Жилой', 'Коммерческий', 'Промышленный', 'Социальный', 'Другое'];
-const SYSTEM_BADGES = ['АПС', 'СОУЭ', 'Видеонаблюдение', 'СКУД', 'ОС', 'АПУ', 'РСПИ', 'Каналы связи'];
+import { EntityCombobox, type ComboboxOption } from '@/components/objects/EntityCombobox';
+import {
+  loadContactDirectory,
+  sortContactsForCustomer,
+  type ContactDirectory,
+} from '@/services/contact-directory';
 
 interface Props {
   /** Выбранные id паспортов объекта */
@@ -176,6 +179,21 @@ export function ObjectSearchSelect({
 }
 
 // ── Быстрое создание паспорта объекта ────────────────────────────────────
+interface ContactDraft {
+  key: string;
+  name: string;
+  phone: string;
+  email: string;
+  option?: ComboboxOption;
+}
+
+const emptyContact = (): ContactDraft => ({
+  key: `c_${Date.now()}_${Math.random().toString(16).slice(2, 7)}`,
+  name: '',
+  phone: '',
+  email: '',
+});
+
 function QuickCreateObjectDialog({
   open, onOpenChange, initialAddress, onCreated,
 }: {
@@ -186,31 +204,83 @@ function QuickCreateObjectDialog({
 }) {
   const [address, setAddress] = useState(initialAddress);
   const [clientName, setClientName] = useState('');
-  const [contact, setContact] = useState('');
-  const [objectType, setObjectType] = useState('');
-  const [systems, setSystems] = useState<string[]>([]);
+  const [clientInn, setClientInn] = useState('');
+  const [customer, setCustomer] = useState<ComboboxOption | null>(null);
+  const [contacts, setContacts] = useState<ContactDraft[]>([emptyContact()]);
+  const [directory, setDirectory] = useState<ContactDirectory>({ customers: [], contacts: [] });
+  const [directoryLoading, setDirectoryLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => { if (open) setAddress(initialAddress); }, [open, initialAddress]);
+  useEffect(() => {
+    if (!open) return;
+    setAddress(initialAddress);
+    let cancelled = false;
+    setDirectoryLoading(true);
+    loadContactDirectory()
+      .then((data) => { if (!cancelled) setDirectory(data); })
+      .finally(() => { if (!cancelled) setDirectoryLoading(false); });
+    return () => { cancelled = true; };
+  }, [open, initialAddress]);
+
+  const customerOptions = directory.customers;
+  const contactOptions = useMemo(
+    () => sortContactsForCustomer(directory.contacts, clientName),
+    [directory.contacts, clientName],
+  );
+
+  const reset = () => {
+    setClientName(''); setClientInn(''); setCustomer(null);
+    setContacts([emptyContact()]);
+  };
+
+  const pickCustomer = (option: ComboboxOption) => {
+    setCustomer(option);
+    setClientName(option.label);
+    if (option.inn) setClientInn(option.inn);
+  };
+
+  const pickContact = (key: string, option: ComboboxOption) => {
+    setContacts((prev) => prev.map((row) => row.key === key
+      ? {
+          ...row,
+          name: option.label,
+          phone: option.phone || row.phone,
+          email: option.email || row.email,
+          option,
+        }
+      : row));
+  };
+
+  const useNewCustomer = (query: string) => {
+    setCustomer(null);
+    setClientName(query);
+    toast.info('Заказчик будет создан вместе с объектом', {
+      description: query ? `Новая запись: «${query}»` : 'Введите название заказчика в поле.',
+    });
+  };
 
   const submit = async () => {
     if (!address.trim()) { toast.error('Укажите адрес объекта'); return; }
     setSaving(true);
     try {
-      const notes = [
-        objectType ? `Тип объекта: ${objectType}` : '',
-        systems.length ? `Системы: ${systems.join(', ')}` : '',
-      ].filter(Boolean).join('\n');
+      const siteContacts = contacts
+        .filter((row) => row.name.trim())
+        .map((row) => ({
+          id: row.option?.sourceId ? `c_${row.option.sourceId}` : row.key,
+          name: row.name.trim(),
+          phone: row.phone.trim() || undefined,
+          email: row.email.trim() || undefined,
+        }));
+
       const obj = await objectsApi.create({
         address: address.trim(),
+        client_id: customer?.kind === 'lead' ? customer.sourceId : undefined,
         client_name: clientName.trim() || undefined,
-        contacts_on_site: contact.trim()
-          ? [{ id: `c_${Date.now()}`, name: contact.trim() }]
-          : [],
-        notes: notes || undefined,
+        client_inn: clientInn.trim() || undefined,
+        contacts_on_site: siteContacts,
       });
       toast.success('Паспорт объекта создан');
-      setClientName(''); setContact(''); setObjectType(''); setSystems([]);
+      reset();
       onCreated(obj);
     } catch {
       toast.error('Не удалось создать паспорт объекта');
@@ -221,7 +291,7 @@ function QuickCreateObjectDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[480px]">
+      <DialogContent className="sm:max-w-[540px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="typo-h2">Новый объект</DialogTitle>
         </DialogHeader>
@@ -230,50 +300,104 @@ function QuickCreateObjectDialog({
             <Label className="typo-descriptor">Адрес *</Label>
             <Input value={address} onChange={e => setAddress(e.target.value)} placeholder="г. Москва, ул. ..." />
           </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label className="typo-descriptor">Заказчик</Label>
-              <Input value={clientName} onChange={e => setClientName(e.target.value)} />
+              <EntityCombobox
+                value={clientName}
+                onChange={(value) => { setClientName(value); setCustomer(null); }}
+                onSelect={pickCustomer}
+                options={customerOptions}
+                loading={directoryLoading}
+                placeholder="Начните вводить название"
+                createLabel="Создать нового заказчика"
+                onCreate={useNewCustomer}
+              />
             </div>
             <div className="space-y-1.5">
-              <Label className="typo-descriptor">Контактное лицо</Label>
-              <Input value={contact} onChange={e => setContact(e.target.value)} />
+              <Label className="typo-descriptor">ИНН</Label>
+              <Input value={clientInn} onChange={e => setClientInn(e.target.value)} inputMode="numeric" />
             </div>
           </div>
-          <div className="space-y-1.5">
-            <Label className="typo-descriptor">Тип объекта</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {OBJECT_TYPES.map(t => (
-                <Badge
-                  key={t}
-                  variant={objectType === t ? 'default' : 'outline'}
-                  className="cursor-pointer select-none px-2.5 py-1 text-sm font-normal"
-                  onClick={() => setObjectType(objectType === t ? '' : t)}
-                >
-                  {t}
-                </Badge>
-              ))}
+          {clientName.trim() && !customer && (
+            <p className="text-xs text-muted-foreground">
+              Заказчик не выбран из базы — проверьте совпадения, чтобы не создать дубль.
+            </p>
+          )}
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label className="typo-descriptor">Контактные лица</Label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1 px-2 text-xs text-muted-foreground"
+                onClick={() => setContacts((prev) => [...prev, emptyContact()])}
+              >
+                <Plus size={13} /> Добавить
+              </Button>
             </div>
+            {contacts.map((row, index) => (
+              <div key={row.key} className="rounded-md border border-border p-2.5 space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <EntityCombobox
+                    value={row.name}
+                    onChange={(value) => setContacts((prev) => prev.map((item) => item.key === row.key
+                      ? { ...item, name: value, option: undefined }
+                      : item))}
+                    onSelect={(option) => pickContact(row.key, option)}
+                    options={contactOptions}
+                    loading={directoryLoading}
+                    placeholder={index === 0 ? 'Начните вводить ФИО' : 'Ещё контактное лицо'}
+                    createLabel="Создать новое контактное лицо"
+                    onCreate={(query) => {
+                      setContacts((prev) => prev.map((item) => item.key === row.key
+                        ? { ...item, name: query, option: undefined }
+                        : item));
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                    aria-label="Удалить контактное лицо"
+                    disabled={contacts.length === 1}
+                    onClick={() => setContacts((prev) => prev.filter((item) => item.key !== row.key))}
+                  >
+                    <X size={13} />
+                  </Button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    value={row.phone}
+                    onChange={(e) => setContacts((prev) => prev.map((item) => item.key === row.key
+                      ? { ...item, phone: e.target.value }
+                      : item))}
+                    placeholder="+7 (999) 123-45-67"
+                    inputMode="tel"
+                    className="h-8 text-sm"
+                  />
+                  <Input
+                    value={row.email}
+                    onChange={(e) => setContacts((prev) => prev.map((item) => item.key === row.key
+                      ? { ...item, email: e.target.value }
+                      : item))}
+                    placeholder="email@example.com"
+                    type="email"
+                    className="h-8 text-sm"
+                  />
+                </div>
+              </div>
+            ))}
           </div>
-          <div className="space-y-1.5">
-            <Label className="typo-descriptor">Системы на объекте</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {SYSTEM_BADGES.map(s => (
-                <Badge
-                  key={s}
-                  variant={systems.includes(s) ? 'default' : 'outline'}
-                  className="cursor-pointer select-none px-2.5 py-1 text-sm font-normal"
-                  onClick={() => setSystems(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s])}
-                >
-                  {s}
-                </Badge>
-              ))}
-            </div>
-          </div>
+
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Отмена</Button>
-          <Button onClick={submit} disabled={saving}>Создать и выбрать</Button>
+          <Button onClick={submit} disabled={saving}>{saving ? 'Сохранение…' : 'Создать и выбрать'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

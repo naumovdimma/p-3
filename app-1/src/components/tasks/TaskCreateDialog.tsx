@@ -70,7 +70,9 @@ export function TaskCreateDialog({
   useEffect(() => {
     if (!open) return;
     setStage(defaultStage);
-    employeesApi.getAll().then(setEmployees).catch(() => setEmployees([]));
+    employeesApi.getAll()
+      .then(list => setEmployees(list.filter(e => e.is_active !== false)))
+      .catch(() => setEmployees([]));
   }, [open, defaultStage]);
 
   const people = useMemo(() => {

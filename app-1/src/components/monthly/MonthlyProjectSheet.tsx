@@ -287,7 +287,7 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
   useEffect(() => {
     if (!open) return;
     employeesApi.getAll()
-      .then((list) => setEngineers(list.filter((e) => e.role === 'engineer')))
+      .then((list) => setEngineers(list.filter((e) => e.role === 'engineer' && e.is_active !== false)))
       .catch(() => setEngineers([]));
   }, [open]);
 

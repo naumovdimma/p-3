@@ -16,6 +16,7 @@ import type { Project, Employee, LeadSource, ProjectPriority, ProjectSite, Proje
 import { searchContacts, type ContactSuggestion } from '@/services/contacts-data';
 import { ObjectSearchSelect } from '@/components/objects/ObjectSearchSelect';
 import { objectsApi } from '@/services/object-passports';
+import { SYSTEM_CATALOG } from '@/lib/system-catalog';
 
 // ── Label maps ──
 
@@ -36,13 +37,8 @@ const priorityLabels: Record<ProjectPriority, string> = {
   critical: 'Критический',
 };
 
-const systemOptions: { key: ProjectSiteSystemKey; label: string }[] = [
-  { key: 'fire', label: 'АПС' },
-  { key: 'soue', label: 'СОУЭ' },
-  { key: 'video', label: 'Видеонаблюдение' },
-  { key: 'access', label: 'СКУД' },
-  { key: 'alarm', label: 'ОС' },
-];
+const systemOptions: { key: ProjectSiteSystemKey; label: string }[] =
+  SYSTEM_CATALOG.map(entry => ({ key: entry.key, label: entry.short }));
 
 interface SiteDraft {
   id: string;
@@ -85,7 +81,8 @@ const emptyForm = (): FormData => ({
 interface NewRequestModalProps {
   employees: Employee[];
   projects: Project[];
-  onCreated: (project: Project) => void;
+  /** Persists the project and resolves with the saved record (real id). */
+  onCreated: (project: Project) => Promise<Project>;
 }
 
 export function NewRequestModal({ employees, projects, onCreated }: NewRequestModalProps) {
@@ -94,6 +91,9 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
   const [contactSuggestions, setContactSuggestions] = useState<ContactSuggestion[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [contactSelected, setContactSelected] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // Синхронная защита от второго клика до перерисовки кнопки.
+  const creatingRef = useRef(false);
   const suggestionsRef = useRef<HTMLDivElement>(null);
 
   const managers = useMemo(() => employees.filter(e => e.role === 'head_manager' || e.role === 'object_manager'), [employees]);
@@ -180,8 +180,10 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
   const sitesValid = form.sites.every(s => s.object_id && s.systems.length > 0);
   const isValid = form.title.trim() && form.contactName.trim() && form.sites.length > 0 && sitesValid;
 
-  const handleCreate = () => {
-    if (!isValid) return;
+  const handleCreate = async () => {
+    if (!isValid || saving || creatingRef.current) return;
+    creatingRef.current = true;
+    setSaving(true);
 
     const assignee = managers.find(m => m.id === form.assigneeId) || managers[0];
 
@@ -195,9 +197,11 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
     const primaryAddress = sites[0].address;
 
     const newProject: Project = {
-      id: `p_${Date.now()}`,
+      // Временный идентификатор нужен только типу Project; на сервер он не
+      // отправляется, а после сохранения карточка получает реальный id.
+      id: '',
       lead_id: form.selectedLeadId,
-      request_number: `ЗВ-${String(Date.now()).slice(-6)}`,
+      request_number: `ЗВ-${String(Date.now()).slice(-7)}`,
       title: form.title.trim(),
       client_name: form.contactName.trim(),
       client_phone: form.contactPhone.trim(),
@@ -297,13 +301,20 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
       notes: '',
     };
 
-    onCreated(newProject);
-    setForm(emptyForm());
-    setOpen(false);
-    toast.success('Проект создан', {
-      description: 'Хотите заполнить анкету-опросник сейчас?',
-      action: { label: 'Заполнить', onClick: () => {} },
-    });
+    try {
+      await onCreated(newProject);
+      setForm(emptyForm());
+      setOpen(false);
+      toast.success('Проект создан');
+    } catch (error) {
+      console.error('[NewRequestModal] Project create failed', error);
+      toast.error('Проект не создан', {
+        description: 'Проверьте соединение и повторите попытку. Если ошибка повторится — сообщите администратору.',
+      });
+    } finally {
+      creatingRef.current = false;
+      setSaving(false);
+    }
   };
 
   return (
@@ -525,8 +536,8 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
           <DialogClose asChild>
             <Button variant="outline">Отмена</Button>
           </DialogClose>
-          <Button onClick={handleCreate} disabled={!isValid}>
-            Создать
+          <Button onClick={handleCreate} disabled={!isValid || saving}>
+            {saving ? 'Сохранение…' : 'Создать'}
           </Button>
         </DialogFooter>
       </DialogContent>

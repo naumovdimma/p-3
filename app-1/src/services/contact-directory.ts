@@ -1,0 +1,111 @@
+import { objectsApi } from '@/services/object-passports';
+import { getLeads } from '@/services/leads-data';
+import { contactValuesList } from '@/lib/contact-values';
+import type { ComboboxOption } from '@/components/objects/EntityCombobox';
+
+/**
+ * Справочник заказчиков и контактных лиц для поиска в формах объектов.
+ * Заказчик и контактное лицо — разные сущности: первый берётся из паспортов
+ * объектов, второе — из контактных лиц объектов и карточек лидов.
+ */
+export interface ContactDirectory {
+  customers: ComboboxOption[];
+  contacts: ComboboxOption[];
+}
+
+const key = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
+
+export async function loadContactDirectory(): Promise<ContactDirectory> {
+  const [leads, objects] = await Promise.all([
+    getLeads().catch(() => []),
+    Promise.resolve(objectsApi.list()),
+  ]);
+
+  const customers = new Map<string, ComboboxOption>();
+  const contacts = new Map<string, ComboboxOption>();
+
+  const addCustomer = (
+    name: string | undefined,
+    inn?: string,
+    address?: string,
+    kind?: ComboboxOption['kind'],
+    sourceId?: string,
+  ) => {
+    const value = (name || '').trim();
+    if (!value) return;
+    const id = `${key(value)}|${(inn || '').trim()}`;
+    const existing = customers.get(id);
+    if (!existing) {
+      customers.set(id, {
+        id,
+        label: value,
+        inn: (inn || '').trim() || undefined,
+        address: (address || '').trim() || undefined,
+        description: 'Заказчик',
+        kind,
+        sourceId,
+      });
+    } else if (!existing.sourceId && sourceId) {
+      // Ссылка на существующую запись важнее текстовой копии: сохраняем её,
+      // если заказчик встретился и в паспорте объекта, и в лидах.
+      Object.assign(existing, { kind, sourceId });
+    }
+  };
+
+  objects.forEach((object) => {
+    addCustomer(object.client_name, object.client_inn, object.address);
+    (object.contacts_on_site || []).forEach((contact, index) => {
+      const name = (contact.name || '').trim();
+      if (!name) return;
+      const id = `site|${object.id}|${index}|${key(name)}`;
+      contacts.set(id, {
+        id,
+        label: name,
+        phone: contact.phone,
+        email: contact.email,
+        description: [contact.role, object.client_name || 'Контакт на объекте'].filter(Boolean).join(' · '),
+        address: object.address,
+        kind: 'site_contact',
+        customerName: object.client_name,
+      });
+    });
+  });
+
+  leads.forEach((lead) => {
+    const name = (lead.client_name || '').trim();
+    if (!name) return;
+    const phones = contactValuesList(lead.client_phone, lead.phones);
+    const emails = contactValuesList(lead.client_email, lead.emails);
+    const contactId = `lead|${lead.id}`;
+    contacts.set(contactId, {
+      id: contactId,
+      label: name,
+      phone: phones[0],
+      email: emails[0],
+      inn: lead.client_inn,
+      address: lead.client_address,
+      description: 'Контактное лицо из лидов',
+      kind: 'lead',
+      sourceId: String(lead.id),
+      customerName: name,
+    });
+    // Заказчики из старых лидов остаются доступны в поиске.
+    addCustomer(name, lead.client_inn, lead.client_address, 'lead', String(lead.id));
+  });
+
+  return {
+    customers: [...customers.values()],
+    contacts: [...contacts.values()],
+  };
+}
+
+/** Связанные с заказчиком контакты показываются первыми. */
+export function sortContactsForCustomer(contacts: ComboboxOption[], customerName: string): ComboboxOption[] {
+  const target = key(customerName);
+  if (!target) return contacts;
+  return [...contacts].sort((a, b) => {
+    const aRelated = key(a.customerName || '') === target ? 0 : 1;
+    const bRelated = key(b.customerName || '') === target ? 0 : 1;
+    return aRelated - bRelated;
+  });
+}

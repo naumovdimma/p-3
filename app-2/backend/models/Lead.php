@@ -40,6 +40,7 @@ class Lead extends ActiveRecord
             ['needs_survey', 'boolean'],
             ['qualification', 'in', 'range' => ['not_qualified', 'qualified', 'unqualified']],
             ['qualification_note', 'string'],
+            [['phones', 'emails'], 'validateContactValues'],
 
         ];
     }
@@ -59,7 +60,69 @@ class Lead extends ActiveRecord
         $fields['request_number'] = function ($model) {
             return 'LD-' . str_pad((string)$model->id, 4, '0', STR_PAD_LEFT);
         };
+        // A contact person may have several phones/emails; the scalar
+        // phone/email columns stay as the primary value for older clients.
+        $fields['phones'] = static fn($model): array => self::contactList($model->phones);
+        $fields['emails'] = static fn($model): array => self::contactList($model->emails);
         return $fields;
+    }
+
+    /**
+     * Accepts a JSON string (from the DB) or an array (from the client) and
+     * returns a trimmed, unique, non-empty list of contact values.
+     */
+    private static function contactList($value): array
+    {
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            $value = is_array($decoded) ? $decoded : ($value === '' ? [] : [$value]);
+        }
+        if (!is_array($value)) {
+            return [];
+        }
+        $out = [];
+        foreach ($value as $item) {
+            if (!is_string($item)) {
+                continue;
+            }
+            $trimmed = trim($item);
+            if ($trimmed !== '' && !in_array($trimmed, $out, true)) {
+                $out[] = $trimmed;
+            }
+        }
+        return $out;
+    }
+
+    public function validateContactValues(string $attribute): void
+    {
+        $value = $this->$attribute;
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            $value = is_array($decoded) ? $decoded : ($value === '' ? [] : [$value]);
+        }
+        if (!is_array($value)) {
+            $this->addError($attribute, 'Некорректный список контактных данных.');
+            return;
+        }
+        if (count($value) > 10) {
+            $this->addError($attribute, 'Можно указать не более 10 значений.');
+            return;
+        }
+        foreach ($value as $item) {
+            if (!is_string($item)) {
+                $this->addError($attribute, 'Контактные данные должны быть строками.');
+                return;
+            }
+        }
+        if ($attribute === 'emails') {
+            foreach ($value as $item) {
+                $trimmed = trim((string) $item);
+                if ($trimmed !== '' && !filter_var($trimmed, FILTER_VALIDATE_EMAIL)) {
+                    $this->addError($attribute, 'Указан некорректный email: ' . $trimmed);
+                    return;
+                }
+            }
+        }
     }
 
     public function validateWorkDirections(string $attribute): void
@@ -99,6 +162,20 @@ class Lead extends ActiveRecord
             $this->work_directions = json_encode($directions, JSON_UNESCAPED_UNICODE);
             $this->work_direction = $directions[0] ?? null;
         }
+
+        $phones = self::contactList($this->phones);
+        if (!$this->isAttributeChanged('phones') && $this->isAttributeChanged('phone')) {
+            $phones = self::contactList($this->phone);
+        }
+        $emails = self::contactList($this->emails);
+        if (!$this->isAttributeChanged('emails') && $this->isAttributeChanged('email')) {
+            $emails = self::contactList($this->email);
+        }
+        $this->phone = $phones[0] ?? null;
+        $this->email = $emails[0] ?? null;
+        $this->phones = json_encode($phones, JSON_UNESCAPED_UNICODE);
+        $this->emails = json_encode($emails, JSON_UNESCAPED_UNICODE);
+
         return parent::beforeSave($insert);
     }
 }

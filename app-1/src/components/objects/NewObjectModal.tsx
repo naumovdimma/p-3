@@ -5,10 +5,15 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { objectsApi } from '@/services/object-passports';
-import { searchContacts, type ContactSuggestion } from '@/services/contacts-data';
 import { updateLead } from '@/services/leads-data';
 import type { ObjectPassport } from '@/types/object-passport';
-import { Building2, MapPin } from 'lucide-react';
+import { Info } from 'lucide-react';
+import { EntityCombobox, type ComboboxOption } from '@/components/objects/EntityCombobox';
+import {
+  loadContactDirectory,
+  sortContactsForCustomer,
+  type ContactDirectory,
+} from '@/services/contact-directory';
 
 interface Props {
   open: boolean;
@@ -23,57 +28,34 @@ export function NewObjectModal({ open, onOpenChange, onCreated }: Props) {
   const [objectCode, setObjectCode] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const [suggestions, setSuggestions] = useState<ContactSuggestion[]>([]);
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const [picked, setPicked] = useState(false);
-  const [pickedContact, setPickedContact] = useState<ContactSuggestion | null>(null);
+  const [customer, setCustomer] = useState<ComboboxOption | null>(null);
+  const [directory, setDirectory] = useState<ContactDirectory>({ customers: [], contacts: [] });
+  const [directoryLoading, setDirectoryLoading] = useState(false);
+  const [contactName, setContactName] = useState('');
+  const [contactOption, setContactOption] = useState<ComboboxOption | null>(null);
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
 
-  // Совпадения по заказчику: контакты из базы (лиды/проекты/контакты) + существующие паспорта
   useEffect(() => {
-    if (picked || clientName.trim().length < 2) {
-      setSuggestions([]);
-      return;
-    }
-    setShowSuggestions(true);
-    const timer = setTimeout(async () => {
-      const remote = await searchContacts(clientName.trim());
-      const q = clientName.trim().toLowerCase();
-      const local: ContactSuggestion[] = objectsApi
-        .list()
-        .filter((o) => (o.client_name || '').toLowerCase().includes(q))
-        .map((o) => ({
-          id: `obj_${o.id}`,
-          name: o.client_name || '',
-          address: o.address,
-          inn: o.client_inn,
-          source: 'contact' as const,
-        }));
-      const merged: ContactSuggestion[] = [];
-      const seen = new Set<string>();
-      for (const c of [...local, ...remote]) {
-        const key = `${c.name.toLowerCase()}|${c.inn || ''}`;
-        if (!c.name || seen.has(key)) continue;
-        seen.add(key);
-        merged.push(c);
-      }
-      setSuggestions(merged.slice(0, 8));
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [clientName, picked, open]);
+    if (!open) return;
+    let cancelled = false;
+    setDirectoryLoading(true);
+    loadContactDirectory()
+      .then((data) => { if (!cancelled) setDirectory(data); })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setDirectoryLoading(false); });
+    return () => { cancelled = true; };
+  }, [open]);
 
-  const pick = (c: ContactSuggestion) => {
-    setClientName(c.name);
-    if (c.inn) setClientInn(c.inn);
-    if (!address.trim() && c.address) setAddress(c.address);
-    setPicked(true);
-    setPickedContact(c);
-    setShowSuggestions(false);
-  };
+  const contactOptions = useMemo(
+    () => sortContactsForCustomer(directory.contacts, clientName),
+    [directory.contacts, clientName],
+  );
 
   const reset = () => {
     setAddress(''); setObjectCode(''); setClientName(''); setClientInn('');
-    setSuggestions([]); setPicked(false); setShowSuggestions(false);
-    setPickedContact(null);
+    setCustomer(null); setContactName(''); setContactOption(null);
+    setContactPhone(''); setContactEmail('');
   };
 
   const submit = async () => {
@@ -83,13 +65,22 @@ export function NewObjectModal({ open, onOpenChange, onCreated }: Props) {
       const obj = await objectsApi.create({
         address: address.trim(),
         object_code: objectCode.trim() || undefined,
+        client_id: customer?.kind === 'lead' ? customer.sourceId : undefined,
         client_name: clientName.trim() || undefined,
         client_inn: clientInn.trim() || undefined,
+        contacts_on_site: contactName.trim()
+          ? [{
+              id: contactOption?.sourceId ? `c_${contactOption.sourceId}` : `c_${Date.now()}`,
+              name: contactName.trim(),
+              phone: contactPhone.trim() || undefined,
+              email: contactEmail.trim() || undefined,
+            }]
+          : [],
       });
       // Заказчик выбран из лида — связываем лид с паспортом объекта
-      if (pickedContact?.source === 'lead') {
+      if (customer?.kind === 'lead' && customer.sourceId) {
         try {
-          await updateLead(pickedContact.id, { object_id: obj.id });
+          await updateLead(customer.sourceId, { object_id: obj.id });
         } catch {
           console.warn('[NewObjectModal] Не удалось связать лид с объектом');
         }
@@ -105,14 +96,9 @@ export function NewObjectModal({ open, onOpenChange, onCreated }: Props) {
     }
   };
 
-  const visibleSuggestions = useMemo(
-    () => (showSuggestions && !picked ? suggestions : []),
-    [showSuggestions, picked, suggestions],
-  );
-
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) reset(); onOpenChange(v); }}>
-      <DialogContent className="sm:max-w-[460px]">
+      <DialogContent className="sm:max-w-[480px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="typo-h2">Новый объект</DialogTitle>
         </DialogHeader>
@@ -125,49 +111,82 @@ export function NewObjectModal({ open, onOpenChange, onCreated }: Props) {
             <Label className="typo-descriptor">Адрес объекта *</Label>
             <Input value={address} onChange={e => setAddress(e.target.value)} placeholder="г. Москва, ул. ..." />
           </div>
-          <div className="space-y-1.5 relative">
-            <Label className="typo-descriptor">Заказчик</Label>
-            <Input
-              value={clientName}
-              onChange={e => { setClientName(e.target.value); setPicked(false); }}
-              placeholder="Начните вводить название"
-              autoComplete="off"
+          <div className="grid grid-cols-[1fr_150px] gap-3">
+            <div className="space-y-1.5">
+              <Label className="typo-descriptor">Заказчик</Label>
+              <EntityCombobox
+                value={clientName}
+                onChange={(value) => { setClientName(value); setCustomer(null); }}
+                onSelect={(option) => {
+                  setCustomer(option);
+                  setClientName(option.label);
+                  if (option.inn) setClientInn(option.inn);
+                }}
+                options={directory.customers}
+                loading={directoryLoading}
+                placeholder="Начните вводить название"
+                createLabel="Создать нового заказчика"
+                onCreate={(query) => {
+                  setCustomer(null);
+                  setClientName(query);
+                  toast.info('Заказчик будет создан вместе с объектом', {
+                    description: query ? `Новая запись: «${query}»` : 'Введите название заказчика в поле.',
+                  });
+                }}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="typo-descriptor">ИНН</Label>
+              <Input value={clientInn} onChange={e => setClientInn(e.target.value)} inputMode="numeric" />
+            </div>
+          </div>
+          {clientName.trim() && !customer && (
+            <p className="text-xs text-muted-foreground flex items-start gap-1.5">
+              <Info size={12} className="mt-0.5 shrink-0" />
+              Заказчик не выбран из базы — проверьте совпадения, чтобы не создать дубль.
+            </p>
+          )}
+
+          <div className="space-y-1.5">
+            <Label className="typo-descriptor">Контактное лицо</Label>
+            <EntityCombobox
+              value={contactName}
+              onChange={(value) => { setContactName(value); setContactOption(null); }}
+              onSelect={(option) => {
+                setContactName(option.label);
+                setContactOption(option);
+                if (option.phone) setContactPhone(option.phone);
+                if (option.email) setContactEmail(option.email);
+              }}
+              options={contactOptions}
+              loading={directoryLoading}
+              placeholder="Начните вводить ФИО"
+              createLabel="Создать новое контактное лицо"
+              onCreate={(query) => { setContactName(query); setContactOption(null); }}
             />
-            {visibleSuggestions.length > 0 && (
-              <div className="absolute z-50 left-0 right-0 top-full mt-1 rounded-lg border border-border bg-popover shadow-lg max-h-[240px] overflow-auto">
-                {visibleSuggestions.map(c => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => pick(c)}
-                    className="w-full text-left px-3 py-2 hover:bg-muted/60 transition-colors flex items-start gap-2"
-                  >
-                    <Building2 size={14} className="text-muted-foreground mt-0.5 shrink-0" />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium truncate">{c.name}</span>
-                      <span className="block text-xs text-muted-foreground truncate">
-                        {c.inn ? `ИНН ${c.inn}` : 'ИНН не указан'}
-                        {c.address ? ` · ${c.address}` : ''}
-                      </span>
-                    </span>
-                  </button>
-                ))}
+            {contactName.trim() && (
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <Input
+                  value={contactPhone}
+                  onChange={e => setContactPhone(e.target.value)}
+                  placeholder="+7 (999) 123-45-67"
+                  inputMode="tel"
+                  className="h-8 text-sm"
+                />
+                <Input
+                  value={contactEmail}
+                  onChange={e => setContactEmail(e.target.value)}
+                  placeholder="email@example.com"
+                  type="email"
+                  className="h-8 text-sm"
+                />
               </div>
             )}
           </div>
-          <div className="space-y-1.5">
-            <Label className="typo-descriptor">ИНН</Label>
-            <Input value={clientInn} onChange={e => setClientInn(e.target.value)} />
-          </div>
-          {picked && (
-            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-              <MapPin size={12} /> Данные подставлены из базы — можно скорректировать вручную.
-            </p>
-          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Отмена</Button>
-          <Button onClick={submit} disabled={saving}>Создать</Button>
+          <Button onClick={submit} disabled={saving}>{saving ? 'Сохранение…' : 'Создать'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

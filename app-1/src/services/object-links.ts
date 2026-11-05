@@ -2,7 +2,7 @@
 // срок контракта и последнее действие. Используется списком объектов и шитом.
 
 import type { ObjectPassport } from '@/types/object-passport';
-import type { Project, ProjectSiteSystemKey } from '@/types/project';
+import type { Project } from '@/types/project';
 import type { Lead } from '@/types/lead';
 import type { MonthlyProject } from '@/types/monthly-project';
 import { COLUMN_LABELS } from '@/types/kanban-guards';
@@ -10,19 +10,16 @@ import { MONTHLY_COLUMNS } from '@/types/monthly-project';
 import { STATUS_LABELS as LEAD_STATUS_LABELS } from '@/types/lead';
 import { filesApi } from '@/services/api';
 import { tasksApi, commentsApi } from '@/services/api-extended';
+import { SYSTEM_CATALOG, normalizeSystemKeys } from '@/lib/system-catalog';
 
 /** Нормализация адреса для сопоставления сущностей без прямой связи. */
 export function normAddr(value?: string): string {
   return (value || '').toLowerCase().replace(/[«»"'.,]/g, '').replace(/\s+/g, ' ').trim();
 }
 
-const SHORT_SYSTEM_LABELS: Record<ProjectSiteSystemKey, string> = {
-  fire: 'АПС',
-  soue: 'СОУЭ',
-  video: 'Видеонаблюдение',
-  access: 'СКУД',
-  alarm: 'ОС',
-};
+const SHORT_SYSTEM_LABELS: Record<string, string> = Object.fromEntries(
+  SYSTEM_CATALOG.map((entry) => [entry.key, entry.short]),
+);
 
 const MONTHLY_SERVICE_LABELS: Record<string, string> = {
   apu: 'АПУ',
@@ -111,7 +108,7 @@ export function objectSystems(
       (st.object_id && String(st.object_id) === object.id) ||
       (!!target && normAddr(st.address) === target) ||
       (p.sites ?? []).length === 1);
-    sites.forEach(st => (st.systems ?? []).forEach((k) => {
+    sites.forEach(st => normalizeSystemKeys(st.systems).forEach((k) => {
       const label = SHORT_SYSTEM_LABELS[k];
       if (label) out.add(label);
     }));

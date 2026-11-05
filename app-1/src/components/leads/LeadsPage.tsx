@@ -21,6 +21,7 @@ import {
   MessageCircle, Send, Globe, ExternalLink, Users, Inbox, RefreshCw, CheckCircle, Database, CalendarDays, List,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { contactValuesList } from '@/lib/contact-values';
 import { getLeads, getManagers } from '@/services/leads-data';
 import type { Lead, LeadChannel } from '@/types/lead';
 import { CHANNEL_LABELS, STATUS_LABELS, LEAD_STATUS_COLORS, PIPELINE_STAGES, isActiveLeadStage } from '@/types/lead';
@@ -119,8 +120,8 @@ export function LeadsPage() {
       result = result.filter(l =>
         l.client_name.toLowerCase().includes(q) ||
         l.request_number.toLowerCase().includes(q) ||
-        l.client_phone?.includes(q) ||
-        l.client_email?.toLowerCase().includes(q)
+        contactValuesList(l.client_phone, l.phones).some(value => value.toLowerCase().includes(q)) ||
+        contactValuesList(l.client_email, l.emails).some(value => value.toLowerCase().includes(q))
       );
     }
     if (channelFilter !== 'all') result = result.filter(l => l.channel === channelFilter);
@@ -324,7 +325,14 @@ export function LeadsPage() {
                 <button type="button" className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded" onClick={() => setSelectedLead(lead)}>
                   <span className="block font-mono text-xs text-muted-foreground">{lead.request_number}</span>
                   <span className="mt-0.5 block truncate text-sm font-semibold">{lead.client_name}</span>
-                  {lead.client_phone && <span className="mt-0.5 block text-xs text-muted-foreground">{lead.client_phone}</span>}
+                  {contactValuesList(lead.client_phone, lead.phones).length > 0 && (
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                      {contactValuesList(lead.client_phone, lead.phones)[0]}
+                      {contactValuesList(lead.client_phone, lead.phones).length > 1
+                        ? ` · ещё ${contactValuesList(lead.client_phone, lead.phones).length - 1}`
+                        : ''}
+                    </span>
+                  )}
                 </button>
                 <Badge variant="outline" className={`shrink-0 text-[11px] ${statusColors[lead.status]}`}>
                   {STATUS_LABELS[lead.status]}
@@ -390,7 +398,14 @@ export function LeadsPage() {
                   <TableCell>
                     <div>
                       <div className="font-medium text-sm">{lead.client_name}</div>
-                      {lead.client_phone && <div className="text-xs text-muted-foreground">{lead.client_phone}</div>}
+                      {contactValuesList(lead.client_phone, lead.phones).length > 0 && (
+                        <div className="text-xs text-muted-foreground">
+                          {contactValuesList(lead.client_phone, lead.phones)[0]}
+                          {contactValuesList(lead.client_phone, lead.phones).length > 1
+                            ? ` · ещё ${contactValuesList(lead.client_phone, lead.phones).length - 1}`
+                            : ''}
+                        </div>
+                      )}
                     </div>
                   </TableCell>
                   <TableCell>

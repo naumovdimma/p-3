@@ -1,5 +1,6 @@
 import type { Lead } from '@/types/lead';
 import { http, isBackendAvailable } from '@/services/http-client';
+import { contactValuesList, normalizeContactValues } from '@/lib/contact-values';
 
 // ── Empty mock data (fallback) ──
 const mockLeads: Lead[] = [];
@@ -21,12 +22,32 @@ function backendToLead(raw: any): Lead {
     }
   }
   if (workDirections.length === 0 && raw.work_direction) workDirections = [raw.work_direction];
+  const toList = (value: unknown): string[] => {
+    if (Array.isArray(value)) {
+      return value.filter((item): item is string => typeof item === 'string' && item.trim() !== '');
+    }
+    if (typeof value === 'string') {
+      try {
+        const parsed = JSON.parse(value);
+        return Array.isArray(parsed)
+          ? parsed.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
+          : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  };
+  const phones = contactValuesList(raw.phone || raw.client_phone, toList(raw.phones));
+  const emails = contactValuesList(raw.email || raw.client_email, toList(raw.emails));
   return {
     id: String(raw.id),
     request_number: reqNum,
     client_name: raw.name || raw.client_name || '',
-    client_phone: raw.phone || raw.client_phone || undefined,
-    client_email: raw.email || raw.client_email || undefined,
+    client_phone: phones[0] || undefined,
+    phones,
+    client_email: emails[0] || undefined,
+    emails,
     client_address: raw.address || raw.client_address || undefined,
     client_inn: raw.inn || raw.client_inn || undefined,
     client_bik: raw.bik || raw.client_bik || undefined,
@@ -70,6 +91,8 @@ function leadToBackend(lead: Partial<Lead>): Record<string, any> {
   if (lead.client_name !== undefined) payload.name = lead.client_name;
   if (lead.client_phone !== undefined) payload.phone = lead.client_phone;
   if (lead.client_email !== undefined) payload.email = lead.client_email;
+  if (lead.phones !== undefined) payload.phones = normalizeContactValues(lead.phones);
+  if (lead.emails !== undefined) payload.emails = normalizeContactValues(lead.emails);
   if (lead.client_address !== undefined) payload.address = lead.client_address;
   if (lead.client_inn !== undefined) payload.inn = lead.client_inn;
   if (lead.client_bik !== undefined) payload.bik = lead.client_bik;

@@ -230,7 +230,19 @@ export function ProjectSheet({ project, open, onOpenChange, onProjectUpdate, onM
               <h2 className="typo-h3 truncate">
                 {project.title}
               </h2>
-              <p className="typo-descriptor mt-0.5 truncate">{project.address}</p>
+              <div className="mt-0.5 flex items-center gap-1.5 min-w-0">
+                <p className="typo-descriptor truncate">
+                  {project.sites?.[0]?.address || project.address}
+                </p>
+                {(project.sites?.length ?? 0) > 1 && (
+                  <span
+                    className="status-chip shrink-0 bg-secondary text-secondary-foreground"
+                    title={project.sites?.map(site => site.address).join('\n')}
+                  >
+                    +{(project.sites?.length ?? 0) - 1}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 

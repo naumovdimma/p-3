@@ -5,6 +5,7 @@ import type {
 } from '@/types/project';
 import { http, isBackendAvailable } from '@/services/http-client';
 import { COMMERCIAL_PROPOSAL_TEMPLATE } from '@/services/document-templates';
+import { normalizeSystemKeys } from '@/lib/system-catalog';
 
 // =====================================================
 // Stage defaults (used when no backend data)
@@ -125,6 +126,12 @@ const defaultAftercare = () => ({
 const STAGE_KEYS = ['sales', 'supply', 'implementation', 'production', 'applications', 'handover', 'maintenance', 'aftercare'] as const;
 type StageKey = typeof STAGE_KEYS[number];
 
+/** Этапы, для которых в карточке проекта можно задать дедлайн. */
+export const DEADLINE_STAGES: KanbanColumn[] = [
+  'incoming', 'sales_quiz', 'cp_approval', 'supply', 'installation',
+  'mounting', 'commissioning', 'handover_112', 'documents', 'maintenance',
+];
+
 const STAGE_DEFAULTS: Record<StageKey, () => any> = {
   sales: defaultSales,
   supply: defaultSupply,
@@ -231,6 +238,7 @@ function backendToProject(raw: any): Project {
     address: raw.address || '',
     sites,
     object_id: raw.object_id != null ? String(raw.object_id) : undefined,
+    project_folder_url: raw.project_folder_url || undefined,
     priority: raw.priority || 'medium',
     column: raw.column || 'incoming',
     created_at: raw.created_at || '',
@@ -314,6 +322,8 @@ export const projectsApi = {
         // Skip — handled separately
       } else if (key === 'deadline') {
         projectFields[key] = toBackendDate(value);
+      } else if (key === 'project_folder_url') {
+        projectFields[key] = value ? String(value).trim() : null;
       } else {
         projectFields[key] = value;
       }
@@ -327,15 +337,25 @@ export const projectsApi = {
     }
 
     if ('stage_deadlines' in data && data.stage_deadlines) {
-      const entries = Object.entries(data.stage_deadlines)
-        .filter(([, deadline]) => deadline)
-        .map(([stage, deadline]) => (
+      const deadlines = data.stage_deadlines ?? {};
+      const entries = DEADLINE_STAGES.map((stage) => {
+        const deadline = deadlines[stage];
+        // Очищенный дедлайн удаляем на сервере, иначе после перезагрузки
+        // возвращается старая просроченная дата.
+        if (!deadline) {
+          return http.post('/stage-deadline/clear', {
+            project_id: Number(id),
+            stage,
+          });
+        }
+        return (
           http.post('/stage-deadline/upsert', {
             project_id: Number(id),
             stage,
             deadline: toBackendDate(deadline),
           })
-        ));
+        );
+      });
 
       promises.push(...entries);
     }
@@ -374,9 +394,15 @@ export const projectsApi = {
   async create(data: Partial<Project> & { lead_id?: string | number }): Promise<Project> {
     if (!(await isBackendAvailable())) throw new Error('Backend unavailable');
 
-    // Extract flat fields for project creation
+    // Only fields the API actually persists. UI-only values (temporary id,
+    // timestamps, expanded assignees) must not be sent with the request.
     const projectFields: Record<string, any> = {};
     const stageUpdates: Record<string, any> = {};
+    const WRITABLE = new Set([
+      'request_number', 'title', 'client_name', 'client_phone', 'client_email',
+      'client_inn', 'client_bik', 'client_account', 'client_comment', 'lead_channel',
+      'address', 'priority', 'column', 'notes', 'object_id', 'project_folder_url',
+    ]);
 
     for (const [key, value] of Object.entries(data)) {
       if (key === 'lead_id') {
@@ -387,7 +413,21 @@ export const projectsApi = {
         stageUpdates[key] = value;
       } else if (key === 'deadline') {
         projectFields[key] = toBackendDate(value);
-      } else if (key !== 'assignees' && key !== 'stage_deadlines') {
+      } else if (key === 'sites') {
+        const sites = Array.isArray(value)
+          ? value.map((site) => ({
+              id: String(site.id || ''),
+              object_id: site.object_id ? String(site.object_id) : '',
+              address: (site.address || '').trim(),
+              systems: normalizeSystemKeys(site.systems),
+            })).filter((site) => site.address)
+          : [];
+        projectFields.sites = sites;
+        if (sites.length > 0) {
+          projectFields.address = sites[0].address;
+          projectFields.object_id = sites[0].object_id || null;
+        }
+      } else if (WRITABLE.has(key)) {
         projectFields[key] = value;
       }
     }
@@ -404,8 +444,11 @@ export const projectsApi = {
     }
 
     const fresh = await this.getById(String(projectId));
-    if (!fresh) throw new Error('Project not found after create');
-    return fresh;
+    if (fresh) return fresh;
+    // Проект уже создан. Если повторное чтение не удалось, возвращаем данные
+    // из ответа сервера, чтобы не показывать ложную ошибку и не провоцировать
+    // повторное создание дубликата.
+    return backendToProject(res);
   },
 };
 
@@ -414,15 +457,7 @@ export const employeesApi = {
     if (await isBackendAvailable()) {
       try {
         const data = await http.get<any[]>('/employee');
-        return data.map(e => ({
-          id: String(e.id),
-          name: e.name,
-          role: e.role || e.primary_role || 'engineer',
-          position: e.position || '',
-          email: e.email || '',
-          phone: e.phone || '',
-          avatar: e.avatar,
-        }));
+        return data.map(mapEmployee);
       } catch (e) {
         console.warn('[employeesApi.getAll] Backend error', e);
       }
@@ -432,9 +467,72 @@ export const employeesApi = {
 
   async getByRole(role: EmployeeRole): Promise<Employee[]> {
     const all = await this.getAll();
-    return all.filter(e => e.role === role);
+    // Деактивированные сотрудники остаются в истории, но не предлагаются
+    // для новых назначений.
+    return all.filter(e => e.role === role && e.is_active !== false);
+  },
+
+  async create(data: EmployeeDraft): Promise<Employee> {
+    if (!(await isBackendAvailable())) throw new Error('Backend unavailable');
+    const saved = await http.post<any>('/employee', employeePayload(data));
+    return mapEmployee(saved);
+  },
+
+  async update(id: string, data: EmployeeDraft): Promise<Employee> {
+    if (!(await isBackendAvailable())) throw new Error('Backend unavailable');
+    const saved = await http.patch<any>(`/employee/${id}`, employeePayload(data));
+    return mapEmployee(saved);
   },
 };
+
+export interface EmployeeDraft {
+  name: string;
+  role: EmployeeRole;
+  email?: string;
+  phone?: string;
+  job_functions?: EmployeeRole[];
+  is_active?: boolean;
+}
+
+function mapEmployee(e: any): Employee {
+  const rawActive = e.is_active;
+  const isActive = rawActive === undefined || rawActive === null
+    ? true
+    : (typeof rawActive === 'boolean' ? rawActive : Number(rawActive) === 1);
+  let jobFunctions: EmployeeRole[] = [];
+  if (Array.isArray(e.job_functions)) {
+    jobFunctions = e.job_functions;
+  } else if (typeof e.job_functions === 'string') {
+    try {
+      const parsed = JSON.parse(e.job_functions);
+      jobFunctions = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      jobFunctions = [];
+    }
+  }
+  return {
+    id: String(e.id),
+    name: e.name,
+    role: (e.role || e.primary_role || 'engineer') as EmployeeRole,
+    position: e.position || '',
+    email: e.email || '',
+    phone: e.phone || '',
+    avatar: e.avatar,
+    is_active: isActive,
+    job_functions: jobFunctions,
+  };
+}
+
+function employeePayload(data: EmployeeDraft): Record<string, unknown> {
+  return {
+    name: data.name.trim(),
+    primary_role: data.role,
+    email: data.email?.trim() || null,
+    phone: data.phone?.trim() || null,
+    job_functions: data.job_functions ?? [],
+    is_active: data.is_active ?? true,
+  };
+}
 
 const mockTemplates: DocumentTemplate[] = [
   { id: COMMERCIAL_PROPOSAL_TEMPLATE.id, name: COMMERCIAL_PROPOSAL_TEMPLATE.name, type: 'cp', description: COMMERCIAL_PROPOSAL_TEMPLATE.description, placeholders: COMMERCIAL_PROPOSAL_TEMPLATE.placeholders },

@@ -32,6 +32,7 @@ class Project extends ActiveRecord
             ['column', 'string', 'max' => 50],
             ['deadline', 'date', 'format' => 'php:Y-m-d'],
             ['notes', 'string'],
+            ['project_folder_url', 'string', 'max' => 1000],
             [['lead_id', 'object_id'], 'integer'],
             ['sites', 'safe'],
         ];

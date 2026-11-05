@@ -97,7 +97,11 @@ export interface CPOutcomeHistoryEntry {
 
 export type KanbanColumn = 'incoming' | 'sales_quiz' | 'cp_approval' | 'supply' | 'installation' | 'mounting' | 'commissioning' | 'handover_112' | 'documents' | 'maintenance' | 'completed' | 'cancelled' | 'archived';
 
-export type EmployeeRole = 'head_manager' | 'object_manager' | 'engineer' | 'designer' | 'supply' | 'accountant' | 'tender_specialist' | 'commissioning_engineer' | 'service_engineer' | 'installation_team';
+/**
+ * Код роли сотрудника совпадает с кодом роли доступа CRM (см. RoleContext),
+ * чтобы карточка сотрудника и матрица прав не расходились.
+ */
+export type EmployeeRole = import('@/contexts/RoleContext').UserRole;
 
 export interface Employee {
   id: string;
@@ -107,6 +111,10 @@ export interface Employee {
   email: string;
   phone: string;
   avatar?: string;
+  /** Дополнительные рабочие функции; не заменяют основную роль доступа. */
+  job_functions?: EmployeeRole[];
+  /** Неактуальные сотрудники деактивируются, но история сохраняется. */
+  is_active?: boolean;
 }
 
 // ── Questionnaire enums ──
@@ -727,7 +735,13 @@ export interface ProjectAssignees {
 
 export type StageDeadlines = Partial<Record<KanbanColumn, string>>;
 
-export type ProjectSiteSystemKey = 'fire' | 'soue' | 'video' | 'access' | 'alarm';
+/**
+ * Ключи инженерных систем. Полный справочник и подписи — в
+ * `@/lib/system-catalog`; новый ключ добавляется там и в этом типе.
+ */
+export type ProjectSiteSystemKey =
+  | 'fire' | 'soue' | 'video' | 'access' | 'alarm'
+  | 'rspi' | 'channels' | 'apu';
 
 export interface ProjectSite {
   id: string;
@@ -764,6 +778,8 @@ export interface Project {
   sites?: ProjectSite[];
   /** Основной паспорт объекта (первый из выбранных) */
   object_id?: string;
+  /** Ссылка или сетевой путь к папке проекта на сервере организации */
+  project_folder_url?: string;
   priority: ProjectPriority;
   column: KanbanColumn;
   created_at: string;

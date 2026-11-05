@@ -75,7 +75,9 @@ export function KanbanBoard() {
         setProjectsError(error instanceof Error ? error.message : 'Не удалось загрузить проекты.');
       })
       .finally(() => setProjectsLoading(false));
-    employeesApi.getAll().then(setEmployees).catch(() => {});
+    employeesApi.getAll()
+      .then(list => setEmployees(list.filter(e => e.is_active !== false)))
+      .catch(() => {});
   }, []);
 
   // Для агента: подгрузить его лиды и собрать project_ids
@@ -182,19 +184,17 @@ export function KanbanBoard() {
             employees={employees}
             projects={projects}
             onCreated={async (project) => {
-              setProjects(prev => [...prev, project]);
-              try {
-                const saved = await projectsApi.create(project);
-                setProjects(prev => prev.map(p => p.id === project.id ? saved : p));
-                timelineApi.create({
-                  project_id: Number(saved.id),
-                  action: 'Заявка создана',
-                  to_column: 'incoming',
-                  user_name: 'Система',
-                }).catch(() => {});
-              } catch (e) {
-                console.warn('[KanbanBoard] Failed to persist project', e);
-              }
+              // Persist first: the card must appear once, with the server id,
+              // so edits right after creation hit an existing project.
+              const saved = await projectsApi.create(project);
+              setProjects(prev => [...prev.filter(p => p.id !== saved.id), saved]);
+              timelineApi.create({
+                project_id: Number(saved.id),
+                action: 'Заявка создана',
+                to_column: 'incoming',
+                user_name: 'Система',
+              }).catch(() => {});
+              return saved;
             }}
           />
         )}

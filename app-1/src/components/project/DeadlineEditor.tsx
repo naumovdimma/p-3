@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { format, isPast, isToday, differenceInDays, parseISO } from 'date-fns';
 import { ru } from 'date-fns/locale';
-import { CalendarIcon, ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react';
+import { CalendarIcon, ChevronDown, ChevronUp, AlertTriangle, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -38,38 +38,53 @@ function DatePicker({ value, onChange, placeholder }: { value?: string; onChange
   const date = value ? parseISO(value) : undefined;
 
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className={cn(
-            'h-8 justify-start text-left font-normal gap-1.5 min-w-0',
-            !date && 'text-muted-foreground',
-            date && isPast(date) && !isToday(date) && 'border-status-error/50 text-status-error',
+    <div className="flex items-center gap-1 min-w-0">
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            className={cn(
+              'h-8 justify-start text-left font-normal gap-1.5 min-w-0',
+              !date && 'text-muted-foreground',
+              date && isPast(date) && !isToday(date) && 'border-status-error/50 text-status-error',
+            )}
+          >
+            <CalendarIcon size={13} className="shrink-0" />
+            {date ? format(date, 'd MMM yyyy', { locale: ru }) : <span className="truncate">{placeholder}</span>}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-auto p-0" align="start">
+          <Calendar
+            mode="single"
+            selected={date}
+            onSelect={(d) => onChange(d ? format(d, 'yyyy-MM-dd') : undefined)}
+            initialFocus
+            className="p-3 pointer-events-auto"
+          />
+          {date && (
+            <div className="px-3 pb-2">
+              <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => onChange(undefined)}>
+                Очистить
+              </Button>
+            </div>
           )}
+        </PopoverContent>
+      </Popover>
+      {date && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+          aria-label="Очистить дату"
+          title="Очистить дату"
+          onClick={() => onChange(undefined)}
         >
-          <CalendarIcon size={13} className="shrink-0" />
-          {date ? format(date, 'd MMM yyyy', { locale: ru }) : <span className="truncate">{placeholder}</span>}
+          <X size={13} />
         </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start">
-        <Calendar
-          mode="single"
-          selected={date}
-          onSelect={(d) => onChange(d ? format(d, 'yyyy-MM-dd') : undefined)}
-          initialFocus
-          className="p-3 pointer-events-auto"
-        />
-        {date && (
-          <div className="px-3 pb-2">
-            <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => onChange(undefined)}>
-              Очистить
-            </Button>
-          </div>
-        )}
-      </PopoverContent>
-    </Popover>
+      )}
+    </div>
   );
 }
 
@@ -78,7 +93,9 @@ export function DeadlineEditor({ project, onProjectUpdate }: DeadlineEditorProps
   const stageDeadlines = project.stage_deadlines || {};
 
   const handleProjectDeadline = (v?: string) => {
-    onProjectUpdate?.({ deadline: v });
+    // Пустая строка превращается в null на сервере: иначе PATCH без поля
+    // оставит прежнюю дату проекта.
+    onProjectUpdate?.({ deadline: v ?? '' });
   };
 
   const handleStageDeadline = (column: KanbanColumn, v?: string) => {

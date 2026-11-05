@@ -59,4 +59,22 @@ class StageDeadlineController extends BaseApiController
 
         return $model;
     }
+
+    /**
+     * Remove an explicitly cleared stage deadline so the stage returns to the
+     * original "—" state instead of keeping a stale overdue date.
+     * POST /api/stage-deadline/clear
+     */
+    public function actionClear(): array
+    {
+        $projectId = (int) Yii::$app->request->post('project_id');
+        $stage = (string) Yii::$app->request->post('stage');
+
+        if (!$projectId || $stage === '') {
+            throw new \yii\web\BadRequestHttpException('project_id and stage are required');
+        }
+
+        StageDeadline::deleteAll(['project_id' => $projectId, 'stage' => $stage]);
+        return ['success' => true];
+    }
 }

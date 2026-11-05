@@ -9,6 +9,7 @@ import {
   User, Hash, Mail, Phone, MessageCircle, Send, Globe, Copy, Clock, MapPin, Pencil, Check,
 } from 'lucide-react';
 import { ProjectObjectPassportCard } from './ProjectObjectPassportCard';
+import { ProjectFolderCard } from './ProjectFolderCard';
 
 function SectionCard({ title, children, icon, actions }: { title: string; children: React.ReactNode; icon?: React.ReactNode; actions?: React.ReactNode }) {
   return (
@@ -182,6 +183,8 @@ export function ProjectRequestClientInfo({ project, onProjectUpdate, readOnly }:
       </SectionCard>
 
       {/* ── Паспорт объекта ── */}
+      <ProjectFolderCard project={project} onProjectUpdate={onProjectUpdate} readOnly={readOnly} />
+
       <ProjectObjectPassportCard project={project} />
     </div>
   );

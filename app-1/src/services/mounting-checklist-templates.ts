@@ -9,12 +9,12 @@
  */
 
 import type { Project, ProjectSiteSystemKey } from '@/types/project';
+import { systemChecklistKey } from '@/lib/system-catalog';
 import { http } from './http-client';
 
 export type ChecklistSystemKey =
   | 'base'
-  | ProjectSiteSystemKey // fire | soue | video | access | alarm
-  | 'rspi'
+  | ProjectSiteSystemKey // fire | soue | alarm | video | access | rspi | channels | apu
   | 'comms';
 
 export const CHECKLIST_SYSTEM_LABELS: Record<ChecklistSystemKey, string> = {
@@ -26,10 +26,12 @@ export const CHECKLIST_SYSTEM_LABELS: Record<ChecklistSystemKey, string> = {
   alarm: 'ОС — охранная сигнализация',
   rspi: 'РСПИ / Система-112',
   comms: 'Каналы связи',
+  channels: 'Каналы связи',
+  apu: 'АПУ — аппаратура передачи уведомлений',
 };
 
 export const CHECKLIST_SYSTEM_ORDER: ChecklistSystemKey[] = [
-  'base', 'fire', 'soue', 'alarm', 'video', 'access', 'rspi', 'comms',
+  'base', 'fire', 'soue', 'alarm', 'video', 'access', 'rspi', 'comms', 'apu',
 ];
 
 export interface ChecklistTemplateItem {
@@ -105,6 +107,14 @@ export const DEFAULT_CHECKLIST_TEMPLATES: Record<ChecklistSystemKey, ChecklistTe
     item('comms_2', 'Установка SIM / подключение проводного канала'),
     item('comms_3', 'Настройка VLAN / VPN и статических адресов'),
     item('comms_4', 'Проверка резервного канала (переключение)'),
+  ],
+  // В проектах используется ключ 'channels'; чек-лист ведётся в секции 'comms'.
+  channels: [],
+  apu: [
+    item('apu_1', 'Монтаж аппаратуры передачи уведомлений (АПУ)', { requires_serial: true }),
+    item('apu_2', 'Настройка основного и резервного каналов'),
+    item('apu_3', 'Проверка прохождения сигнала на пульт'),
+    item('apu_4', 'Проверка электропитания и резерва'),
   ],
 };
 
@@ -205,7 +215,10 @@ const EQUIPMENT_HINTS: { match: RegExp; system: ChecklistSystemKey }[] = [
 /** Определяет активные системы проекта: адреса + подсказки из спецификации. */
 export function detectProjectSystems(project: Project): ChecklistSystemKey[] {
   const found = new Set<ChecklistSystemKey>();
-  (project.sites ?? []).forEach(site => (site.systems ?? []).forEach(s => found.add(s)));
+  (project.sites ?? []).forEach(site => (site.systems ?? []).forEach(s => {
+    const key = systemChecklistKey(s) as ChecklistSystemKey;
+    if (key !== 'channels') found.add(key);
+  }));
   (project.supply?.equipment_list ?? []).forEach(e => {
     EQUIPMENT_HINTS.forEach(h => {
       if (h.match.test(e.name)) found.add(h.system);

@@ -128,7 +128,7 @@ export function ObjectPassportSheet({ object, open, onOpenChange, onOpenProject 
   useEffect(() => {
     if (!open) return;
     projectsApi.getAll().then(setProjects).catch(() => {});
-    employeesApi.getAll().then(all => setEngineers(all.filter(e => ['engineer', 'installation_team'].includes(e.role) || ['SuhovM', 'MashkovA'].includes(e.name)))).catch(() => {});
+    employeesApi.getAll().then(all => setEngineers(all.filter(e => e.is_active !== false && (['engineer', 'installation_team'].includes(e.role) || ['SuhovM', 'MashkovA'].includes(e.name))))).catch(() => {});
     getLeads().then(setLeads).catch(() => {});
     void monthlyApi.refresh();
     const unsub = subscribeMonthly(() => setMonthly(monthlyApi.list()));

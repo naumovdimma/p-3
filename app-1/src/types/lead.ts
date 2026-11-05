@@ -79,7 +79,11 @@ export interface Lead {
   request_number: string;
   client_name: string;
   client_phone?: string;
+  /** Все телефоны контактного лица; первый — основной. */
+  phones?: string[];
   client_email?: string;
+  /** Все email контактного лица; первый — основной. */
+  emails?: string[];
   client_address?: string;
   client_inn?: string;
   client_bik?: string;

@@ -5,6 +5,12 @@ import { R3_LOGO_PNG, R3_SEAL_JPG } from './assets/r3-brand';
 import type { Project, Employee, EmployeeRole } from '@/types/project';
 
 const ROLE_LABELS: Record<EmployeeRole, string> = {
+  director: 'Директор',
+  deputy_director: 'Зам. директора',
+  chief_accountant: 'Главный бухгалтер',
+  tech_director: 'Технический директор',
+  admin: 'Администратор',
+  agent: 'Агент',
   head_manager: 'Главный менеджер',
   object_manager: 'Менеджер объекта',
   engineer: 'Инженер-монтажник',

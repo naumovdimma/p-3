@@ -12,6 +12,7 @@ import type { QuestionnaireData, QuestionnaireSiteData, ObjectStatus, SurveyStag
 import type { Project } from '@/types/project';
 import { objectsApi } from '@/services/object-passports';
 import { resolveBackendAssetUrl } from '@/services/asset-url';
+import { SYSTEM_CATALOG } from '@/lib/system-catalog';
 
 interface QuestionnairePanelProps {
   open: boolean;
@@ -43,13 +44,8 @@ const TO_APU_WORKS = ['Основной канал', 'Резервный кан�
 const TO_RSPI_EQUIPMENT = ['РСПИ исп.2', 'РСПИ исп.2Т', 'БСМС-VT'];
 const TO_RSPI_WORKS = ['Пожарка', 'Тандем', 'КТСО'];
 
-const SYSTEM_OPTIONS: { key: ProjectSiteSystemKey; label: string }[] = [
-  { key: 'fire', label: 'АПС' },
-  { key: 'soue', label: 'СОУЭ' },
-  { key: 'video', label: 'Видеонаблюдение' },
-  { key: 'access', label: 'СКУД' },
-  { key: 'alarm', label: 'ОС' },
-];
+const SYSTEM_OPTIONS: { key: ProjectSiteSystemKey; label: string }[] =
+  SYSTEM_CATALOG.map(entry => ({ key: entry.key, label: entry.short }));
 
 const OBJECT_TYPE_OPTIONS = [
   { value: 'residential', label: 'Жилой' },

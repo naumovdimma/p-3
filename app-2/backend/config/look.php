@@ -82,6 +82,7 @@ return [
                 'POST api/project-stage-data/patch' => 'project-stage-data/patch',
                 'POST api/questionnaire/upsert' => 'questionnaire/upsert',
                 'POST api/stage-deadline/upsert' => 'stage-deadline/upsert',
+                'POST api/stage-deadline/clear' => 'stage-deadline/clear',
                 'POST api/project/<id:\d+>/assign-installer' => 'project/assign-installer',
                 'POST api/project/<id:\d+>/request-installer' => 'project/request-installer',
                 'POST api/project/<id:\d+>/request-designer' => 'project/request-designer',

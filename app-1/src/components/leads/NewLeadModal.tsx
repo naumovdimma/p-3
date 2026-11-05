@@ -16,15 +16,16 @@ import { Checkbox } from '@/components/ui/checkbox';
 import type { Lead, LeadChannel, LeadWorkDirection } from '@/types/lead';
 import { CHANNEL_LABELS, WORK_DIRECTION_LABELS } from '@/types/lead';
 import { formatRussianPhone } from '@/lib/phone-format';
-import { RussianPhoneInput } from './RussianPhoneInput';
+import { normalizeContactValues } from '@/lib/contact-values';
+import { ContactValuesField } from '@/components/contacts/ContactValuesField';
 
 import { createLead, findLeadDuplicates, type LeadDuplicate } from '@/services/leads-data';
 import { searchContacts, type ContactSuggestion } from '@/services/contacts-data';
 
 interface NewLeadForm {
   client_name: string;
-  client_phone: string;
-  client_email: string;
+  phones: string[];
+  emails: string[];
   client_address: string;
   client_inn: string;
   client_bik: string;
@@ -40,8 +41,8 @@ interface NewLeadForm {
 
 const emptyForm: NewLeadForm = {
   client_name: '',
-  client_phone: '',
-  client_email: '',
+  phones: [''],
+  emails: [''],
   client_address: '',
   client_inn: '',
   client_bik: '',
@@ -101,11 +102,13 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
   // Проверка на дубли по ИНН / телефону / email / названию
   useEffect(() => {
     if (!open) return;
+    const primaryPhone = normalizeContactValues(form.phones)[0] || '';
+    const primaryEmail = normalizeContactValues(form.emails)[0] || '';
     const timer = setTimeout(async () => {
       const hasSignal =
         form.client_inn.replace(/\D/g, '').length >= 10 ||
-        form.client_phone.replace(/\D/g, '').length >= 10 ||
-        form.client_email.includes('@') ||
+        primaryPhone.replace(/\D/g, '').length >= 10 ||
+        primaryEmail.includes('@') ||
         form.client_name.trim().length > 3;
       if (!hasSignal) {
         setDuplicates([]);
@@ -113,22 +116,22 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
       }
       const found = await findLeadDuplicates({
         client_inn: form.client_inn,
-        client_phone: form.client_phone,
-        client_email: form.client_email,
+        client_phone: primaryPhone,
+        client_email: primaryEmail,
         client_name: form.client_name,
       });
       setDuplicates(found);
       setDupAcknowledged(false);
     }, 500);
     return () => clearTimeout(timer);
-  }, [open, form.client_inn, form.client_phone, form.client_email, form.client_name]);
+  }, [open, form.client_inn, form.phones, form.emails, form.client_name]);
 
   const selectContact = (contact: ContactSuggestion) => {
     setForm(prev => ({
       ...prev,
       client_name: contact.name,
-      client_phone: contact.phone ? formatRussianPhone(contact.phone) : prev.client_phone,
-      client_email: contact.email || prev.client_email,
+      phones: contact.phone ? [formatRussianPhone(contact.phone)] : prev.phones,
+      emails: contact.email ? [contact.email] : prev.emails,
       client_address: contact.address || prev.client_address,
       client_inn: contact.inn || prev.client_inn,
     }));
@@ -147,8 +150,10 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
     try {
       const lead = await createLead({
         client_name: form.client_name.trim(),
-        client_phone: form.client_phone.trim() || undefined,
-        client_email: form.client_email.trim() || undefined,
+        client_phone: normalizeContactValues(form.phones)[0] || undefined,
+        phones: normalizeContactValues(form.phones),
+        client_email: normalizeContactValues(form.emails)[0] || undefined,
+        emails: normalizeContactValues(form.emails),
         client_address: form.client_address.trim() || undefined,
         client_inn: form.client_inn.trim() || undefined,
         client_bik: form.client_bik.trim() || undefined,
@@ -254,23 +259,21 @@ export function NewLeadModal({ onCreated }: NewLeadModalProps) {
           </div>
 
           {/* Phone & Email */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label className="typo-text font-medium">Телефон</Label>
-              <RussianPhoneInput
-                placeholder="+7 (999) 123-45-67"
-                value={form.client_phone}
-                onValueChange={value => update('client_phone', value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="typo-text font-medium">Email</Label>
-              <Input
-                placeholder="email@example.com"
-                value={form.client_email}
-                onChange={e => update('client_email', e.target.value)}
-              />
-            </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <ContactValuesField
+              label="Телефоны"
+              kind="phone"
+              values={form.phones}
+              onChange={values => update('phones', values)}
+              hint="Основной телефон — первый в списке."
+            />
+            <ContactValuesField
+              label="Email"
+              kind="email"
+              values={form.emails}
+              onChange={values => update('emails', values)}
+              hint="Основной email — первый в списке."
+            />
           </div>
 
           {/* Address & INN */}

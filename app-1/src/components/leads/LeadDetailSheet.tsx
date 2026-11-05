@@ -33,7 +33,9 @@ import { ru } from 'date-fns/locale';
 import { toast } from 'sonner';
 import { EntityComments } from '@/components/comments/EntityComments';
 import { formatRussianPhone } from '@/lib/phone-format';
-import { RussianPhoneInput } from './RussianPhoneInput';
+import { contactValuesList, normalizeContactValues } from '@/lib/contact-values';
+import { ContactValuesField } from '@/components/contacts/ContactValuesField';
+import { ContactValuesSummary } from '@/components/contacts/ContactValuesSummary';
 import { LeadActivityPanel } from '@/components/leads/LeadActivityPanel';
 
 const channelIcons: Record<LeadChannel, React.ReactNode> = {
@@ -130,7 +132,9 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
   const startEdit = () => {
     setForm({
       ...currentLead,
-      client_phone: formatRussianPhone(currentLead.client_phone || ''),
+      client_phone: formatRussianPhone(contactValuesList(currentLead.client_phone, currentLead.phones)[0] || ''),
+      phones: contactValuesList(currentLead.client_phone, currentLead.phones).map(value => formatRussianPhone(value)),
+      emails: contactValuesList(currentLead.client_email, currentLead.emails),
       work_directions: currentLead.work_directions?.length
         ? [...currentLead.work_directions]
         : currentLead.work_direction ? [currentLead.work_direction] : [],
@@ -155,7 +159,15 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
     }
     setSaving(true);
     try {
-      const updated = await updateLead(lead.id, form);
+      const phones = normalizeContactValues(form.phones ?? []);
+      const emails = normalizeContactValues(form.emails ?? []);
+      const updated = await updateLead(lead.id, {
+        ...form,
+        client_phone: phones[0] || '',
+        phones,
+        client_email: emails[0] || '',
+        emails,
+      });
       onLeadUpdate(updated);
       toast.success('Лид обновлён');
       setEditing(false);
@@ -344,23 +356,43 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <Label className="text-xs text-muted-foreground mb-1.5 block">Телефон</Label>
+                    <Label className="text-xs text-muted-foreground mb-1.5 block">Телефоны</Label>
                     {editing ? (
-                      <RussianPhoneInput
-                        value={form?.client_phone ?? ''}
-                        onValueChange={value => updateField('client_phone', value)}
-                        className="h-9"
+                      <ContactValuesField
+                        label="Телефон"
+                        kind="phone"
+                        compact
+                        values={form?.phones ?? ['']}
+                        onChange={values => updateField('phones', values)}
+                        hint="Первый номер — основной."
                       />
                     ) : (
-                      <p className="text-sm font-medium">{currentLead.client_phone || '—'}</p>
+                      <ContactValuesSummary
+                        kind="phone"
+                        primary={currentLead.client_phone}
+                        values={currentLead.phones}
+                        className="text-sm font-medium"
+                      />
                     )}
                   </div>
                   <div>
                     <Label className="text-xs text-muted-foreground mb-1.5 block">Email</Label>
                     {editing ? (
-                      <Input value={form?.client_email ?? ''} onChange={e => updateField('client_email', e.target.value)} className="h-9" />
+                      <ContactValuesField
+                        label="Email"
+                        kind="email"
+                        compact
+                        values={form?.emails ?? ['']}
+                        onChange={values => updateField('emails', values)}
+                        hint="Первый адрес — основной."
+                      />
                     ) : (
-                      <p className="text-sm font-medium">{currentLead.client_email || '—'}</p>
+                      <ContactValuesSummary
+                        kind="email"
+                        primary={currentLead.client_email}
+                        values={currentLead.emails}
+                        className="text-sm font-medium"
+                      />
                     )}
                   </div>
                 </div>
