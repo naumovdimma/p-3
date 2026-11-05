@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, Plus, Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
 export interface ComboboxOption {
@@ -43,15 +44,17 @@ export function EntityCombobox({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
+  const [panelWidth, setPanelWidth] = useState<number>();
   const rootRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
 
   useEffect(() => {
-    const handler = (event: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
+    if (!open) return;
+    const updateWidth = () => setPanelWidth(rootRef.current?.offsetWidth);
+    updateWidth();
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, [open]);
 
   const matches = useMemo(() => {
     const query = normalize(value);
@@ -75,7 +78,7 @@ export function EntityCombobox({
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       setOpen(true);
-      setHighlight((current) => Math.min(matches.length - 1, current + 1));
+      setHighlight((current) => Math.min(Math.max(matches.length - 1, 0), current + 1));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setOpen(true);
@@ -91,27 +94,45 @@ export function EntityCombobox({
   };
 
   return (
-    <div ref={rootRef} className="relative">
-      <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-      <Input
-        id={inputId}
-        value={value}
-        disabled={disabled}
-        autoComplete="off"
-        role="combobox"
-        aria-expanded={open}
-        aria-autocomplete="list"
-        placeholder={placeholder}
-        className="h-9 pl-8"
-        onChange={(event) => { onChange(event.target.value); setOpen(true); }}
-        onFocus={() => setOpen(true)}
-        onKeyDown={handleKeyDown}
-      />
-      {open && !disabled && (
-        <div
-          role="listbox"
-          className="absolute left-0 right-0 top-full z-50 mt-1 max-h-[260px] overflow-auto rounded-lg border border-border bg-popover shadow-lg"
-        >
+    <Popover open={open && !disabled} onOpenChange={(next) => { if (!next) setOpen(false); }}>
+      <PopoverAnchor asChild>
+        <div ref={rootRef} className="relative">
+          <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            id={inputId}
+            value={value}
+            disabled={disabled}
+            autoComplete="off"
+            role="combobox"
+            aria-expanded={open}
+            aria-autocomplete="list"
+            aria-controls={open ? listId : undefined}
+            aria-activedescendant={open && matches[highlight] ? `${listId}-option-${highlight}` : undefined}
+            placeholder={placeholder}
+            className="h-9 pl-8"
+            onChange={(event) => { onChange(event.target.value); setOpen(true); }}
+            onClick={() => setOpen(true)}
+            onFocus={() => setOpen(true)}
+            onKeyDown={handleKeyDown}
+          />
+        </div>
+      </PopoverAnchor>
+      <PopoverContent
+        id={listId}
+        role="listbox"
+        align="start"
+        side="bottom"
+        sideOffset={4}
+        collisionPadding={8}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        onPointerDownOutside={(event) => {
+          if (rootRef.current?.contains(event.target as Node)) event.preventDefault();
+        }}
+        className="z-[80] overflow-auto rounded-lg border-border p-0 shadow-lg"
+        style={{ width: panelWidth, maxHeight: 'min(260px, var(--radix-popover-content-available-height, 260px))' }}
+      >
+        <div>
           {loading && (
             <div className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground">
               <Loader2 size={14} className="animate-spin" /> Загрузка…
@@ -123,9 +144,11 @@ export function EntityCombobox({
           {matches.map((option, index) => (
             <button
               key={option.id}
+              id={`${listId}-option-${index}`}
               type="button"
               role="option"
               aria-selected={index === highlight}
+              onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => setHighlight(index)}
               onClick={() => choose(option)}
               className={cn(
@@ -146,6 +169,7 @@ export function EntityCombobox({
           {onCreate && (
             <button
               type="button"
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => { setOpen(false); onCreate(value.trim()); }}
               className="flex w-full items-center gap-2 border-t border-border px-3 py-2 text-left text-sm text-primary hover:bg-muted/60"
             >
@@ -156,7 +180,7 @@ export function EntityCombobox({
             </button>
           )}
         </div>
-      )}
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }
