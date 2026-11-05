@@ -22,7 +22,13 @@ export default defineConfig(({ mode }) => ({
         // Frontend and backend run as independent Amazi applications in dev.
         // The runtime-provided URL keeps this proxy connected without
         // hard-coding a generated preview hostname.
-        target: process.env.BACKEND_DEVELOPMENT_URL || "http://127.0.0.1:8000",
+        // BACKEND_PROXY_URL is dev-only: BACKEND_DEVELOPMENT_URL also feeds
+        // absolute download links in production builds, so it must keep
+        // pointing at the production backend there.
+        target:
+          process.env.BACKEND_PROXY_URL ||
+          process.env.BACKEND_DEVELOPMENT_URL ||
+          "http://127.0.0.1:8000",
         changeOrigin: true,
       },
     },

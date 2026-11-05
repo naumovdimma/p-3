@@ -3,6 +3,7 @@
 namespace backend\models;
 
 use yii\db\ActiveRecord;
+use yii\db\JsonExpression;
 
 class Lead extends ActiveRecord
 {
@@ -103,6 +104,9 @@ class Lead extends ActiveRecord
      */
     private static function contactList($value): array
     {
+        if ($value instanceof JsonExpression) {
+            $value = $value->getValue();
+        }
         if (is_string($value)) {
             $decoded = json_decode($value, true);
             $value = is_array($decoded) ? $decoded : ($value === '' ? [] : [$value]);
@@ -189,8 +193,11 @@ class Lead extends ActiveRecord
         }
         if (is_array($this->work_directions)) {
             $directions = array_values(array_unique($this->work_directions));
-            $this->work_directions = json_encode($directions, JSON_UNESCAPED_UNICODE);
             $this->work_direction = $directions[0] ?? null;
+            // jsonb-колонка должна получить настоящий JSON-массив, а не
+            // строку с JSON внутри: без явного приведения PostgreSQL
+            // сохраняет текстовый параметр как json-строку.
+            $this->work_directions = new JsonExpression($directions);
         }
 
         $phones = self::contactList($this->phones);
@@ -209,9 +216,24 @@ class Lead extends ActiveRecord
         }
         $this->phone = $phones[0] ?? null;
         $this->email = $emails[0] ?? null;
-        $this->phones = json_encode($phones, JSON_UNESCAPED_UNICODE);
-        $this->emails = json_encode($emails, JSON_UNESCAPED_UNICODE);
+        $this->phones = new JsonExpression($phones);
+        $this->emails = new JsonExpression($emails);
 
         return parent::beforeSave($insert);
+    }
+
+    /**
+     * После записи возвращает атрибутам обычное представление, чтобы
+     * ответы API и повторное чтение модели не зависели от объекта выражения.
+     */
+    public function afterSave($insert, $changedAttributes)
+    {
+        foreach (['work_directions', 'phones', 'emails'] as $attribute) {
+            $value = $this->$attribute;
+            if ($value instanceof JsonExpression) {
+                $this->$attribute = json_encode($value->getValue(), JSON_UNESCAPED_UNICODE);
+            }
+        }
+        parent::afterSave($insert, $changedAttributes);
     }
 }

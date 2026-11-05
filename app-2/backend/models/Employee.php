@@ -3,6 +3,7 @@
 namespace backend\models;
 
 use yii\db\ActiveRecord;
+use yii\db\JsonExpression;
 
 class Employee extends ActiveRecord
 {
@@ -52,6 +53,9 @@ class Employee extends ActiveRecord
 
     private static function functionList($value): array
     {
+        if ($value instanceof JsonExpression) {
+            $value = $value->getValue();
+        }
         if (is_string($value)) {
             $decoded = json_decode($value, true);
             $value = is_array($decoded) ? $decoded : [];
@@ -99,7 +103,16 @@ class Employee extends ActiveRecord
     {
         // Access role stays the single primary_role; functions are additional
         // working roles of the same person and never replace the access matrix.
-        $this->job_functions = json_encode(self::functionList($this->job_functions), JSON_UNESCAPED_UNICODE);
+        // JsonExpression записывает настоящий jsonb-массив вместо строки с JSON.
+        $this->job_functions = new JsonExpression(self::functionList($this->job_functions));
         return parent::beforeSave($insert);
+    }
+
+    public function afterSave($insert, $changedAttributes)
+    {
+        if ($this->job_functions instanceof JsonExpression) {
+            $this->job_functions = json_encode($this->job_functions->getValue(), JSON_UNESCAPED_UNICODE);
+        }
+        parent::afterSave($insert, $changedAttributes);
     }
 }
