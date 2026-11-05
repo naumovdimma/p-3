@@ -2,8 +2,6 @@ import type { Lead } from '@/types/lead';
 import { http, isBackendAvailable } from '@/services/http-client';
 import { contactValuesList, normalizeContactValues, normalizeEmailValue } from '@/lib/contact-values';
 
-// ── Empty mock data (fallback) ──
-const mockLeads: Lead[] = [];
 const managers: { id: string; name: string }[] = [];
 
 // ── Backend-aware API ──
@@ -119,40 +117,15 @@ function leadToBackend(lead: Partial<Lead>): Record<string, any> {
 }
 
 export async function createLead(lead: Partial<Lead>): Promise<Lead> {
-  if (await isBackendAvailable()) {
-    try {
-      const res = await http.post<any>('/lead', leadToBackend(lead));
-      return backendToLead(res);
-    } catch (e) {
-      console.warn('[createLead] Backend error, using mock', e);
-    }
-  }
-  const newLead: Lead = {
-    id: `l${Date.now()}`,
-    request_number: lead.request_number || '',
-    client_name: lead.client_name || '',
-    channel: lead.channel || 'phone',
-    status: 'new',
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-    ...lead,
-  } as Lead;
-  mockLeads.push(newLead);
-  return newLead;
+  if (!(await isBackendAvailable())) throw new Error('Сервер недоступен');
+  const res = await http.post<any>('/lead', leadToBackend(lead));
+  return backendToLead(res);
 }
 
 export async function updateLead(id: string, data: Partial<Lead>): Promise<Lead> {
-  if (await isBackendAvailable()) {
-    try {
-      const res = await http.patch<any>(`/lead/${id}`, leadToBackend(data));
-      return backendToLead(res);
-    } catch (e) {
-      console.warn('[updateLead] Backend error, using mock', e);
-    }
-  }
-  const idx = mockLeads.findIndex(l => l.id === id);
-  if (idx !== -1) Object.assign(mockLeads[idx], data, { updated_at: new Date().toISOString() });
-  return { ...mockLeads[idx] };
+  if (!(await isBackendAvailable())) throw new Error('Сервер недоступен');
+  const res = await http.patch<any>(`/lead/${id}`, leadToBackend(data));
+  return backendToLead(res);
 }
 
 export async function getManagers(): Promise<{ id: string; name: string }[]> {
