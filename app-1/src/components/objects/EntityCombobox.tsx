@@ -46,6 +46,7 @@ export function EntityCombobox({
   const [highlight, setHighlight] = useState(0);
   const [panelWidth, setPanelWidth] = useState<number>();
   const rootRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const listId = useId();
 
   useEffect(() => {
@@ -67,6 +68,20 @@ export function EntityCombobox({
   }, [options, value]);
 
   useEffect(() => { setHighlight(0); }, [value, open]);
+
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!open || !panel) return;
+    const option = panel.querySelector<HTMLElement>(`[data-option-index="${highlight}"]`);
+    if (!option) return;
+    const panelRect = panel.getBoundingClientRect();
+    const optionRect = option.getBoundingClientRect();
+    if (optionRect.bottom > panelRect.bottom) {
+      panel.scrollTop += optionRect.bottom - panelRect.bottom;
+    } else if (optionRect.top < panelRect.top) {
+      panel.scrollTop -= panelRect.top - optionRect.top;
+    }
+  }, [highlight, open, matches.length]);
 
   const choose = (option: ComboboxOption) => {
     onChange(option.label);
@@ -93,6 +108,9 @@ export function EntityCombobox({
     }
   };
 
+  // Radix Dialog блокирует прокрутку фона и иначе перехватывает колесо над списком.
+  const stopScrollPropagation = (event: React.SyntheticEvent) => event.stopPropagation();
+
   return (
     <Popover open={open && !disabled} onOpenChange={(next) => { if (!next) setOpen(false); }}>
       <PopoverAnchor asChild>
@@ -118,6 +136,7 @@ export function EntityCombobox({
         </div>
       </PopoverAnchor>
       <PopoverContent
+        ref={panelRef}
         id={listId}
         role="listbox"
         align="start"
@@ -129,7 +148,9 @@ export function EntityCombobox({
         onPointerDownOutside={(event) => {
           if (rootRef.current?.contains(event.target as Node)) event.preventDefault();
         }}
-        className="z-[80] overflow-auto rounded-lg border-border p-0 shadow-lg"
+        onWheel={stopScrollPropagation}
+        onTouchMove={stopScrollPropagation}
+        className="z-[80] overflow-auto overscroll-contain rounded-lg border-border p-0 shadow-lg"
         style={{ width: panelWidth, maxHeight: 'min(260px, var(--radix-popover-content-available-height, 260px))' }}
       >
         <div>
@@ -145,6 +166,7 @@ export function EntityCombobox({
             <button
               key={option.id}
               id={`${listId}-option-${index}`}
+              data-option-index={index}
               type="button"
               role="option"
               aria-selected={index === highlight}

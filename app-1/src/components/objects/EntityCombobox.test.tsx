@@ -70,6 +70,27 @@ describe('EntityCombobox', () => {
     expect(input).toHaveValue('ООО «Ромашка»');
   });
 
+  it('does not pass wheel scrolling to the modal scroll lock', async () => {
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Новый объект</DialogTitle>
+          <Harness />
+        </DialogContent>
+      </Dialog>,
+    );
+    const input = screen.getByRole('combobox');
+    fireEvent.click(input);
+    const listbox = await screen.findByRole('listbox');
+    const documentWheel = vi.fn();
+    document.addEventListener('wheel', documentWheel);
+
+    fireEvent.wheel(listbox, { deltaY: 120 });
+
+    document.removeEventListener('wheel', documentWheel);
+    expect(documentWheel).not.toHaveBeenCalled();
+  });
+
   it('filters options and selects a match with the keyboard', async () => {
     render(<Harness />);
     const input = screen.getByRole('combobox');
