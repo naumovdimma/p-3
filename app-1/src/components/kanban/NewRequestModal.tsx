@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { Plus, Trash2, Building2 } from 'lucide-react';
+import { Plus, Trash2, Building2, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,8 +12,9 @@ import {
 } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import type { Project, Employee, LeadSource, ProjectPriority, ProjectSite, ProjectSiteSystemKey } from '@/types/project';
+import type { Project, Employee, LeadSource, LeadChannel, ProjectPriority, ProjectSite, ProjectSiteSystemKey } from '@/types/project';
 import { searchContacts, type ContactSuggestion } from '@/services/contacts-data';
+import { createLead } from '@/services/leads-data';
 import { ObjectSearchSelect } from '@/components/objects/ObjectSearchSelect';
 import { objectsApi } from '@/services/object-passports';
 import { SYSTEM_CATALOG } from '@/lib/system-catalog';
@@ -91,6 +92,8 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
   const [contactSuggestions, setContactSuggestions] = useState<ContactSuggestion[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [contactSelected, setContactSelected] = useState(false);
+  /** Контакт не найден в базе — лид создаётся вместе с проектом. */
+  const [pendingLead, setPendingLead] = useState(false);
   const [saving, setSaving] = useState(false);
   // Синхронная защита от второго клика до перерисовки кнопки.
   const creatingRef = useRef(false);
@@ -124,6 +127,7 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
       contactAccount: contact.account || prev.contactAccount,
     }));
     setContactSelected(true);
+    setPendingLead(false);
     setShowSuggestions(false);
   };
 
@@ -144,7 +148,19 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
       [key]: value,
       ...(key === 'contactName' ? { selectedLeadId: undefined } : {}),
     }));
-    if (key === 'contactName') setContactSelected(false);
+    if (key === 'contactName') {
+      setContactSelected(false);
+      setPendingLead(false);
+    }
+  };
+
+  const createLeadFromContact = () => {
+    const name = form.contactName.trim();
+    if (!name) return;
+    setForm(prev => ({ ...prev, contactName: name, selectedLeadId: undefined }));
+    setPendingLead(true);
+    setContactSelected(true);
+    setShowSuggestions(false);
   };
 
   const toggleSystem = (siteId: string, key: ProjectSiteSystemKey) => {
@@ -196,11 +212,33 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
 
     const primaryAddress = sites[0].address;
 
+    // Контактное лицо не найдено в базе — создаём лид вместе с проектом,
+    // чтобы в карточке осталась ссылка, а не только текст.
+    let leadId = form.selectedLeadId;
+    if (pendingLead) {
+      const createdLead = await createLead({
+        client_name: form.contactName.trim(),
+        client_phone: form.contactPhone.trim() || undefined,
+        client_email: form.contactEmail.trim() || undefined,
+        client_inn: form.contactInn.trim() || undefined,
+        client_bik: form.contactBik.trim() || undefined,
+        client_account: form.contactAccount.trim() || undefined,
+        channel: form.source as LeadChannel,
+        status: 'new',
+        object_id: sites[0].object_id,
+      });
+      leadId = createdLead.id;
+      // Если проект не сохранится, повторная попытка использует уже
+      // созданный лид, а не создаст второй.
+      setForm(prev => ({ ...prev, selectedLeadId: createdLead.id }));
+      setPendingLead(false);
+    }
+
     const newProject: Project = {
       // Временный идентификатор нужен только типу Project; на сервер он не
       // отправляется, а после сохранения карточка получает реальный id.
       id: '',
-      lead_id: form.selectedLeadId,
+      lead_id: leadId,
       request_number: `ЗВ-${String(Date.now()).slice(-7)}`,
       title: form.title.trim(),
       client_name: form.contactName.trim(),
@@ -209,7 +247,7 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
       client_inn: form.contactInn.trim() || undefined,
       client_bik: form.contactBik.trim() || undefined,
       client_account: form.contactAccount.trim() || undefined,
-      lead_channel: form.source as any,
+      lead_channel: form.source as LeadChannel,
       address: primaryAddress,
       sites,
       object_id: sites[0].object_id,
@@ -304,8 +342,9 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
     try {
       await onCreated(newProject);
       setForm(emptyForm());
+      setPendingLead(false);
       setOpen(false);
-      toast.success('Проект создан');
+      toast.success(pendingLead ? 'Проект создан, лид добавлен' : 'Проект создан');
     } catch (error) {
       console.error('[NewRequestModal] Project create failed', error);
       toast.error('Проект не создан', {
@@ -452,7 +491,22 @@ export function NewRequestModal({ employees, projects, onCreated }: NewRequestMo
                       Контакт не найден в базе
                     </div>
                   )}
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 border-t border-border px-3 py-2 text-left text-sm text-primary transition-colors hover:bg-accent"
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={createLeadFromContact}
+                  >
+                    <Plus size={14} className="shrink-0" />
+                    <span className="truncate">Создать лид: «{form.contactName.trim()}»</span>
+                  </button>
                 </div>
+              )}
+              {pendingLead && (
+                <p className="text-xs text-muted-foreground flex items-start gap-1.5">
+                  <Info size={12} className="mt-0.5 shrink-0" />
+                  Новый лид будет создан вместе с проектом.
+                </p>
               )}
             </div>
             <div className="space-y-1.5">
