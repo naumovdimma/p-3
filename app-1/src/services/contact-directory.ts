@@ -15,6 +15,11 @@ export interface ContactDirectory {
 
 const key = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
 
+const CUSTOMER_SOURCE_LABEL: Record<string, string> = {
+  lead: 'Заказчик · лид',
+  object: 'Заказчик · объект',
+};
+
 export async function loadContactDirectory(): Promise<ContactDirectory> {
   const [leads, objects] = await Promise.all([
     getLeads().catch(() => []),
@@ -24,6 +29,21 @@ export async function loadContactDirectory(): Promise<ContactDirectory> {
   const customers = new Map<string, ComboboxOption>();
   const contacts = new Map<string, ComboboxOption>();
 
+  /** Ссылка на карточку важнее текстовой копии: лид приоритетнее паспорта объекта. */
+  const applySource = (
+    entry: ComboboxOption,
+    kind?: ComboboxOption['kind'],
+    sourceId?: string,
+  ) => {
+    if (kind === 'lead' && sourceId) {
+      entry.kind = 'lead';
+      entry.sourceId = sourceId;
+    } else if (!entry.sourceId) {
+      entry.kind = 'object';
+    }
+    entry.description = CUSTOMER_SOURCE_LABEL[entry.kind ?? 'object'] ?? 'Заказчик';
+  };
+
   const addCustomer = (
     name: string | undefined,
     inn?: string,
@@ -31,29 +51,42 @@ export async function loadContactDirectory(): Promise<ContactDirectory> {
     kind?: ComboboxOption['kind'],
     sourceId?: string,
   ) => {
-    const value = (name || '').trim();
-    if (!value) return;
-    const id = `${key(value)}|${(inn || '').trim()}`;
-    const existing = customers.get(id);
+    const label = (name || '').trim();
+    if (!label) return;
+    const cleanInn = (inn || '').trim();
+    const nameKey = key(label);
+    const conflictKey = cleanInn ? `${nameKey}|${key(cleanInn)}` : '';
+
+    // Одна организация встречается и с ИНН, и без него — объединяем по
+    // названию. Разные ИНН при одинаковом названии оставляем раздельно,
+    // чтобы не склеить две разные компании.
+    let existing = customers.get(nameKey);
+    if (existing?.inn && cleanInn && key(existing.inn) !== key(cleanInn)) {
+      existing = customers.get(conflictKey);
+    }
+
     if (!existing) {
-      customers.set(id, {
+      const id = conflictKey || nameKey;
+      const created: ComboboxOption = {
         id,
-        label: value,
-        inn: (inn || '').trim() || undefined,
+        label,
+        inn: cleanInn || undefined,
         address: (address || '').trim() || undefined,
-        description: 'Заказчик',
         kind,
         sourceId,
-      });
-    } else if (!existing.sourceId && sourceId) {
-      // Ссылка на существующую запись важнее текстовой копии: сохраняем её,
-      // если заказчик встретился и в паспорте объекта, и в лидах.
-      Object.assign(existing, { kind, sourceId });
+      };
+      applySource(created, kind, sourceId);
+      customers.set(id, created);
+      return;
     }
+
+    if (cleanInn && !existing.inn) existing.inn = cleanInn;
+    if (!existing.address && address?.trim()) existing.address = address.trim();
+    applySource(existing, kind, sourceId);
   };
 
   objects.forEach((object) => {
-    addCustomer(object.client_name, object.client_inn, object.address);
+    addCustomer(object.client_name, object.client_inn, object.address, 'object');
     (object.contacts_on_site || []).forEach((contact, index) => {
       const name = (contact.name || '').trim();
       if (!name) return;

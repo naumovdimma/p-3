@@ -236,7 +236,7 @@ function QuickCreateObjectDialog({
   const pickCustomer = (option: ComboboxOption) => {
     setCustomer(option);
     setClientName(option.label);
-    if (option.inn) setClientInn(option.inn);
+    setClientInn(option.inn || '');
   };
 
   const pickContact = (key: string, option: ComboboxOption) => {

@@ -120,7 +120,7 @@ export function NewObjectModal({ open, onOpenChange, onCreated }: Props) {
                 onSelect={(option) => {
                   setCustomer(option);
                   setClientName(option.label);
-                  if (option.inn) setClientInn(option.inn);
+                  setClientInn(option.inn || '');
                 }}
                 options={directory.customers}
                 loading={directoryLoading}
