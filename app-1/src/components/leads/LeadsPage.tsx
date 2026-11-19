@@ -394,7 +394,22 @@ export function LeadsPage() {
               )}
               {filtered.map(lead => (
                 <TableRow key={lead.id} className="group cursor-pointer" onClick={() => setSelectedLead(lead)}>
-                  <TableCell className="font-mono text-xs">{lead.request_number}</TableCell>
+                  <TableCell className="font-mono text-xs">
+                    <div>{lead.request_number}</div>
+                    {lead.project_id && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleOpenProject(String(lead.project_id));
+                        }}
+                        className="mt-1 inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                      >
+                        <ExternalLink size={10} />
+                        Проект
+                      </button>
+                    )}
+                  </TableCell>
                   <TableCell>
                     <div>
                       <div className="font-medium text-sm">{lead.client_name}</div>
@@ -466,7 +481,7 @@ export function LeadsPage() {
                           {lead.assigned_manager_name ? 'Перераспределить' : 'Назначить менеджера'}
                         </DropdownMenuItem>
                         {lead.project_id && (
-                          <DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => void handleOpenProject(String(lead.project_id))}>
                             <ExternalLink size={14} className="mr-2" />
                             Открыть проект
                           </DropdownMenuItem>

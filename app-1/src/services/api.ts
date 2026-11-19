@@ -168,7 +168,7 @@ function toBackendDate(value: unknown): string | null | undefined {
 // Transform backend → frontend Project
 // =====================================================
 
-function backendToProject(raw: any): Project {
+export function backendToProject(raw: any): Project {
   // Parse stage data from expanded relation
   const stageDataMap: Record<string, any> = {};
   if (Array.isArray(raw.stageData)) {

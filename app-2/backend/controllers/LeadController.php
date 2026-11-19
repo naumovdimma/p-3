@@ -4,7 +4,10 @@ namespace backend\controllers;
 
 use backend\models\Employee;
 use backend\models\Lead;
+use backend\services\LeadConversionService;
 use Yii;
+use yii\web\BadRequestHttpException;
+use yii\web\NotFoundHttpException;
 
 class LeadController extends BaseApiController
 {
@@ -61,6 +64,35 @@ class LeadController extends BaseApiController
         }
         Yii::$app->response->statusCode = 422;
         return ['errors' => $model->errors];
+    }
+
+    /**
+     * POST /lead/<id>/convert
+     * Body: { project_id?: number }
+     *
+     * Converts the lead into a new project (default) or links an existing one.
+     * The response contains both updated records so the UI does not need a
+     * second round-trip to show the connection.
+     */
+    public function actionConvert(int $id): array
+    {
+        $lead = Lead::findOne($id);
+        if (!$lead) {
+            throw new NotFoundHttpException('Лид не найден');
+        }
+
+        $body = Yii::$app->request->getBodyParams();
+        $projectId = null;
+        if (isset($body['project_id']) && $body['project_id'] !== '' && $body['project_id'] !== null) {
+            $projectId = (int) $body['project_id'];
+            if ($projectId < 1) {
+                throw new BadRequestHttpException('Некорректный проект');
+            }
+        }
+
+        $result = LeadConversionService::convert($lead, $projectId);
+        Yii::$app->response->statusCode = 200;
+        return $result;
     }
 
     public function prepareDataProvider(): \yii\data\ActiveDataProvider

@@ -89,7 +89,7 @@ final class AuthorizationService
     {
         return [
             'project' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'assign-installer' => ['director', 'deputy_director', 'tech_director'], 'request-installer' => ['head_manager', 'object_manager'], 'assign-designer' => ['director', 'deputy_director', 'tech_director'], 'request-designer' => ['head_manager', 'object_manager'], 'unassign-designer' => ['director', 'deputy_director', 'tech_director'], 'assign-survey' => ['director', 'deputy_director', 'tech_director'], 'request-survey' => ['head_manager', 'object_manager'], 'unassign-survey' => ['director', 'deputy_director', 'tech_director'], 'delete' => self::FULL],
-            'lead' => ['read' => self::LEADS, 'create' => self::LEADS, 'update' => self::FULL, 'delete' => self::FULL],
+            'lead' => ['read' => self::LEADS, 'create' => self::LEADS, 'update' => self::FULL, 'convert' => self::FULL, 'delete' => self::FULL],
             'lead-activity' => ['read' => self::LEADS, 'create' => self::LEADS, 'update' => self::LEADS],
             'task' => ['read' => self::TASKS, 'create' => self::FULL, 'update' => self::TASKS, 'delete' => self::FULL],
             'comment' => ['read' => array_merge(self::PROJECT_READ, self::TASKS, self::LEADS, self::MONTHLY, self::OBJECTS), 'create' => array_merge(self::PROJECT_READ, self::TASKS, self::LEADS, self::MONTHLY, self::OBJECTS), 'update' => self::FULL, 'delete' => self::FULL],

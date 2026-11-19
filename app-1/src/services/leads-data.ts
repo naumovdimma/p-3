@@ -1,5 +1,7 @@
 import type { Lead } from '@/types/lead';
+import type { Project } from '@/types/project';
 import { http, isBackendAvailable } from '@/services/http-client';
+import { backendToProject } from '@/services/api';
 import { contactValuesList, normalizeContactValues, normalizeEmailValue } from '@/lib/contact-values';
 
 const managers: { id: string; name: string }[] = [];
@@ -126,6 +128,25 @@ export async function updateLead(id: string, data: Partial<Lead>): Promise<Lead>
   if (!(await isBackendAvailable())) throw new Error('Сервер недоступен');
   const res = await http.patch<any>(`/lead/${id}`, leadToBackend(data));
   return backendToLead(res);
+}
+
+export interface LeadConversionResult {
+  lead: Lead;
+  project: Project;
+}
+
+/**
+ * Переводит лид в проект. Без projectId создаётся новый проект из данных
+ * клиента; с projectId лид привязывается к уже существующему проекту.
+ */
+export async function convertLead(leadId: string, projectId?: string): Promise<LeadConversionResult> {
+  if (!(await isBackendAvailable())) throw new Error('Сервер недоступен');
+  const payload = projectId ? { project_id: Number(projectId) } : {};
+  const res = await http.post<{ lead: unknown; project: unknown }>(`/lead/${leadId}/convert`, payload);
+  return {
+    lead: backendToLead(res.lead),
+    project: backendToProject(res.project),
+  };
 }
 
 export async function getManagers(): Promise<{ id: string; name: string }[]> {

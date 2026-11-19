@@ -43,6 +43,8 @@ import { apiErrorMessage } from '@/lib/api-error';
 import { ContactValuesField } from '@/components/contacts/ContactValuesField';
 import { ContactValuesSummary } from '@/components/contacts/ContactValuesSummary';
 import { LeadActivityPanel } from '@/components/leads/LeadActivityPanel';
+import { getExplicitLeadProject, isProjectLinkedToLead } from '@/lib/lead-project-links';
+import { ConvertLeadDialog } from './ConvertLeadDialog';
 
 const channelIcons: Record<LeadChannel, React.ReactNode> = {
   email: <Mail size={16} />,
@@ -60,40 +62,6 @@ const statusColors = LEAD_STATUS_COLORS;
 const normText = (value?: string) => (value || '').toLowerCase().replace(/[«»"'.,]/g, '').replace(/\s+/g, ' ').trim();
 const normDigits = (value?: string) => (value || '').replace(/\D/g, '');
 
-const isProjectLinkedToLead = (project: Project, lead: Lead): boolean => {
-  if (lead.project_id && String(lead.project_id) === String(project.id)) return true;
-  if (project.lead_id && String(project.lead_id) === String(lead.id)) return true;
-
-  const leadObjectId = lead.object_id ? String(lead.object_id) : '';
-  if (leadObjectId) {
-    if (project.object_id && String(project.object_id) === leadObjectId) return true;
-    if ((project.sites ?? []).some(site => site.object_id && String(site.object_id) === leadObjectId)) return true;
-  }
-
-  const leadRequest = normText(lead.request_number);
-  if (leadRequest && normText(project.request_number) === leadRequest) return true;
-
-  const leadInn = normDigits(lead.client_inn);
-  const projectInn = normDigits(project.client_inn);
-  if (leadInn && projectInn && leadInn === projectInn) return true;
-
-  const leadEmail = normText(lead.client_email);
-  const projectEmail = normText(project.client_email);
-  if (leadEmail && projectEmail && leadEmail === projectEmail) return true;
-
-  const leadPhone = normDigits(lead.client_phone).slice(-10);
-  const projectPhone = normDigits(project.client_phone).slice(-10);
-  if (leadPhone.length === 10 && projectPhone.length === 10 && leadPhone === projectPhone) return true;
-
-  const leadAddress = normText(lead.client_address);
-  const projectAddresses = [project.address, ...(project.sites ?? []).map(site => site.address)].map(normText).filter(Boolean);
-  if (leadAddress && projectAddresses.includes(leadAddress)) return true;
-
-  const leadName = normText(lead.client_name);
-  const projectClient = normText(project.client_name);
-  return leadName.length > 2 && projectClient.length > 2 && leadName === projectClient;
-};
-
 interface LeadDetailSheetProps {
   lead: Lead | null;
   open: boolean;
@@ -109,6 +77,7 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
   const [statusSaving, setStatusSaving] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState<LeadRejectReason | undefined>(undefined);
+  const [convertOpen, setConvertOpen] = useState(false);
   const [form, setForm] = useState<Lead | null>(null);
   const [allProjects, setAllProjects] = useState<Project[]>([]);
   const [objects, setObjects] = useState<ObjectPassport[]>(() => objectsApi.list());
@@ -127,7 +96,11 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
 
   if (!currentLead) return null;
 
+  const explicitProject = getExplicitLeadProject(currentLead, allProjects);
   const linkedProjects = allProjects.filter(project => isProjectLinkedToLead(project, currentLead));
+  const relatedProjects = linkedProjects.filter(project =>
+    project.id !== explicitProject?.id
+    && !(project.lead_id && String(project.lead_id) === String(currentLead.id)));
   const linkedObjects = objects.filter(o => {
     if (currentLead.object_id && String(currentLead.object_id) === String(o.id)) return true;
     if (currentLead.client_inn && o.client_inn && normDigits(currentLead.client_inn) === normDigits(o.client_inn)) return true;
@@ -200,6 +173,13 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
   /** Быстрая смена статуса без входа в режим редактирования. */
   const changeStatus = async (status: LeadStatus, rejectReason?: LeadRejectReason) => {
     if (!lead || status === lead.status) return;
+    // "Сконвертирован" is not just a label: it must create or attach a
+    // project. Show the conversion confirmation instead of silently patching
+    // the status.
+    if (status === 'converted') {
+      setConvertOpen(true);
+      return;
+    }
     if (status === 'rejected' && !rejectReason && !lead.reject_reason) {
       setRejectOpen(true);
       return;
@@ -222,6 +202,12 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
     }
   };
 
+  const handleConverted = (updatedLead: Lead, project: Project) => {
+    onLeadUpdate(updatedLead);
+    setAllProjects(prev => [project, ...prev.filter(item => item.id !== project.id)]);
+    if (form) setForm({ ...form, ...updatedLead });
+  };
+
   const nextStage = (() => {
     const idx = PIPELINE_STAGES.indexOf(currentLead.status);
     if (idx < 0 || idx >= PIPELINE_STAGES.length - 1) return null;
@@ -240,7 +226,19 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
               </div>
               <div>
                 <h2 className="text-lg font-semibold text-foreground">{currentLead.client_name}</h2>
-                <span className="text-sm text-muted-foreground font-mono">{currentLead.request_number}</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-muted-foreground font-mono">{currentLead.request_number}</span>
+                  {currentLead.project_id && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenProject?.(String(currentLead.project_id))}
+                      className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                    >
+                      <ExternalLink size={11} />
+                      Проект
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -301,8 +299,8 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
                 </Button>
                 {nextStage && (
                   <Button size="sm" className="gap-1.5" disabled={statusSaving} onClick={() => changeStatus(nextStage)}>
-                    <ArrowRight size={14} />
-                    {STATUS_LABELS[nextStage]}
+                    {nextStage === 'converted' ? <Building2 size={14} /> : <ArrowRight size={14} />}
+                    {nextStage === 'converted' ? 'Сконвертировать в проект' : STATUS_LABELS[nextStage]}
                   </Button>
                 )}
                 {currentLead.status !== 'rejected' && (
@@ -649,41 +647,81 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
             <LeadActivityPanel leadId={currentLead.id} open={open} onChanged={onActivitiesChanged} />
 
 
-            {/* Linked projects card */}
+            {/* Lead → project connection */}
             <div className="rounded-xl border border-border bg-card overflow-hidden">
               <div className="px-4 py-3 border-b border-border bg-muted/30">
                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                   <Hash size={16} className="text-muted-foreground" />
-                  Связанные проекты
+                  Проект
                 </h3>
               </div>
-              <div className="p-4">
-                {linkedProjects.length === 0 ? (
-                  <div className="py-6 text-sm text-muted-foreground text-center">
-                    Нет связанных проектов
-                  </div>
+              <div className="p-4 space-y-3">
+                {explicitProject ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenProject?.(explicitProject.id)}
+                    className="w-full flex items-center justify-between p-3 rounded-lg border border-border hover:bg-muted/50 transition-colors text-left group"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium truncate">{explicitProject.title}</div>
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        {explicitProject.request_number} · {explicitProject.client_name}
+                      </div>
+                      <div className="mt-1 text-[11px] text-[hsl(var(--status-success))]">
+                        Связан с лидом
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 ml-3">
+                      <Badge variant="outline" className="text-xs">
+                        {COLUMN_LABELS[explicitProject.column]}
+                      </Badge>
+                      <ExternalLink size={14} className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                    </div>
+                  </button>
+                ) : currentLead.project_id ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5"
+                    onClick={() => onOpenProject?.(String(currentLead.project_id))}
+                  >
+                    <ExternalLink size={14} />
+                    Открыть привязанный проект
+                  </Button>
                 ) : (
-                  <div className="space-y-2">
-                    {linkedProjects.map(project => (
-                      <button
-                        key={project.id}
-                        onClick={() => onOpenProject?.(project.id)}
-                        className="w-full flex items-center justify-between p-3 rounded-lg border border-border hover:bg-muted/50 transition-colors text-left group"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-sm font-medium truncate">{project.title}</div>
-                          <div className="text-xs text-muted-foreground mt-0.5">
-                            {project.request_number} · {project.client_name}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0 ml-3">
-                          <Badge variant="outline" className="text-xs">
-                            {COLUMN_LABELS[project.column]}
-                          </Badge>
-                          <ExternalLink size={14} className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                        </div>
-                      </button>
-                    ))}
+                  <div className="rounded-lg border border-dashed border-border p-3">
+                    <p className="text-sm">
+                      {currentLead.status === 'converted'
+                        ? 'Лид отмечен как сконвертированный, но проект ещё не привязан.'
+                        : 'Проект ещё не создан. Конвертация переведёт лид в проект и свяжет их.'}
+                    </p>
+                    <Button size="sm" className="mt-2 gap-1.5" onClick={() => setConvertOpen(true)}>
+                      <Building2 size={14} />
+                      {currentLead.status === 'converted' ? 'Привязать проект' : 'Конвертировать в проект'}
+                    </Button>
+                  </div>
+                )}
+
+                {relatedProjects.length > 0 && (
+                  <div className="border-t border-border pt-3">
+                    <p className="mb-2 text-xs text-muted-foreground">
+                      Похожие проекты по контактам — не привязаны к лиду
+                    </p>
+                    <div className="space-y-1.5">
+                      {relatedProjects.map(project => (
+                        <button
+                          key={project.id}
+                          type="button"
+                          onClick={() => onOpenProject?.(project.id)}
+                          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted/50"
+                        >
+                          <span className="min-w-0 truncate">
+                            {project.title} · {project.request_number}
+                          </span>
+                          <ExternalLink size={12} className="shrink-0 text-muted-foreground" />
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -731,6 +769,14 @@ export function LeadDetailSheet({ lead, open, onOpenChange, onLeadUpdate, onActi
           </div>
 
         </div>
+
+        <ConvertLeadDialog
+          lead={lead}
+          projects={allProjects}
+          open={convertOpen}
+          onOpenChange={setConvertOpen}
+          onConverted={handleConverted}
+        />
 
         <Dialog open={rejectOpen} onOpenChange={(v) => { setRejectOpen(v); if (!v) setRejectReason(undefined); }}>
           <DialogContent className="sm:max-w-[420px]">
