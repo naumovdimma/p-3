@@ -253,7 +253,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
     setFocusKey(line.key);
   };
 
-  const persistLineToPrice = async (line: CpLine, mode: 'create' | 'update') => {
+  const persistLineToPrice = async (line: CpLine, mode: 'create' | 'update', note = '') => {
     setSavingLineKey(line.key);
     try {
       const result = await catalogPriceApi.saveFromCp({
@@ -263,6 +263,8 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
         unit: line.unit.trim() || 'комплект',
         price: normalizePrice(line.price),
         is_monthly: line.isMonthly,
+        // The note belongs to a brand-new position; updating a shared row keeps its existing note.
+        ...(mode === 'create' && note.trim() ? { vat_note: note.trim() } : {}),
       });
       const saved: CatalogPriceItem = { ...result.item, price: Number(result.item.price) };
       setCatalog((prev) => {
@@ -490,8 +492,8 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
         source={promptSource ? { name: promptSource.name, unit: promptSource.unit, price: Number(promptSource.price) } : undefined}
         saving={Boolean(savingLineKey)}
         onOpenChange={(next) => { if (!next) setPricePromptLine(null); }}
-        onChoose={(mode) => {
-          if (pricePromptLine) void persistLineToPrice(pricePromptLine, mode);
+        onChoose={(mode, note) => {
+          if (pricePromptLine) void persistLineToPrice(pricePromptLine, mode, note);
         }}
         formatPrice={fmt}
       />

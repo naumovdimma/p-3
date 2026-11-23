@@ -1,8 +1,11 @@
+import { useEffect, useState } from 'react';
 import { Loader2, PackagePlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import type { CpLine } from '@/lib/cp-constructor';
 
 interface Props {
@@ -11,7 +14,8 @@ interface Props {
   source?: { name: string; unit: string; price: number };
   saving: boolean;
   onOpenChange: (open: boolean) => void;
-  onChoose: (mode: 'create' | 'update') => void;
+  /** `note` is only used when a new price position is created. */
+  onChoose: (mode: 'create' | 'update', note?: string) => void;
   formatPrice: (value: number) => string;
 }
 
@@ -21,6 +25,13 @@ interface Props {
  * and keeping it while storing the corrected position as a new one.
  */
 export function CpSaveToPriceDialog({ line, source, saving, onOpenChange, onChoose, formatPrice }: Props) {
+  const [note, setNote] = useState('');
+
+  // Every position starts with an empty note, so text never leaks between lines.
+  useEffect(() => {
+    setNote('');
+  }, [line?.key]);
+
   return (
     <Dialog open={Boolean(line)} onOpenChange={(open) => { if (!saving) onOpenChange(open); }}>
       <DialogContent className="max-w-xl">
@@ -54,10 +65,28 @@ export function CpSaveToPriceDialog({ line, source, saving, onOpenChange, onChoo
           </div>
         )}
 
+        {line && (
+          <div className="space-y-1.5">
+            <Label htmlFor="cp-save-note" className="typo-descriptor text-xs">Примечание</Label>
+            <Textarea
+              id="cp-save-note"
+              rows={2}
+              maxLength={255}
+              disabled={saving}
+              placeholder="Например: цена действует при заказе от 5 камер"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+            />
+            <p className="typo-descriptor text-muted-foreground">
+              Сохранится в прайсе у новой позиции. При обновлении существующей строки примечание не меняется.
+            </p>
+          </div>
+        )}
+
         <DialogFooter className="gap-2 sm:justify-between sm:space-x-0">
           <Button variant="ghost" disabled={saving} onClick={() => onOpenChange(false)}>Отмена</Button>
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" disabled={saving} onClick={() => onChoose('create')}>
+            <Button variant="outline" disabled={saving} onClick={() => onChoose('create', note.trim())}>
               {saving ? <Loader2 size={14} className="animate-spin" /> : null} Создать новую
             </Button>
             <Button disabled={saving || !source} onClick={() => onChoose('update')}>
