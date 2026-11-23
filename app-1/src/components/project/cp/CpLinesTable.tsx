@@ -3,7 +3,6 @@ import { Check, Loader2, MapPin, Minus, Package, Pencil, Plus, Trash2, Upload, X
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
@@ -69,7 +68,7 @@ interface RowProps {
   onSaveToPrice: (line: CpLine) => void;
 }
 
-/** Display row plus an optional inline editor underneath it. */
+/** A CP line that turns into the editor in place, without adding a second row. */
 function LineRow({
   line,
   catalog,
@@ -86,10 +85,49 @@ function LineRow({
   onSaveToPrice,
 }: RowProps) {
   const needsUpdate = lineNeedsPriceUpdate(line, catalog);
+  const draftTotal = draft ? normalizePrice(draft.price) * line.qty : line.total;
   return (
-    <>
-      <TableRow>
-        <TableCell className="py-2 px-3">
+    <TableRow className={editing ? 'bg-muted/20' : undefined}>
+      <TableCell className="py-2 px-3">
+        {editing && draft ? (
+          <div className="space-y-1.5">
+            <Input
+              autoFocus
+              aria-label="Наименование"
+              className="h-8 text-sm"
+              value={draft.name}
+              placeholder="Название позиции"
+              onChange={(event) => onDraftChange({ ...draft, name: event.target.value })}
+            />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Input
+                aria-label="Ед. изм."
+                className="h-7 w-24 text-xs"
+                value={draft.unit}
+                onChange={(event) => onDraftChange({ ...draft, unit: event.target.value })}
+              />
+              <Input
+                aria-label="Цена, ₽"
+                className="h-7 w-28 text-xs"
+                type="number"
+                min={0}
+                step="0.01"
+                value={draft.price}
+                onChange={(event) => onDraftChange({ ...draft, price: event.target.value })}
+              />
+              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Switch
+                  checked={draft.isMonthly}
+                  onCheckedChange={(checked) => onDraftChange({ ...draft, isMonthly: checked })}
+                />
+                Ежемесячная
+              </label>
+            </div>
+            <p className="typo-descriptor text-muted-foreground">
+              Правки сохраняются в КП. В прайс — отдельной кнопкой после сохранения.
+            </p>
+          </div>
+        ) : (
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="typo-text text-sm">{line.name}</p>
@@ -101,30 +139,54 @@ function LineRow({
               <LineStatus line={line} catalog={catalog} />
             </div>
           </div>
-        </TableCell>
-        <TableCell className="py-2 px-3">
-          <div className="flex items-center justify-center gap-1">
+        )}
+      </TableCell>
+      <TableCell className="py-2 px-3">
+        <div className="flex items-center justify-center gap-1">
+          <button
+            type="button"
+            aria-label={`Уменьшить количество «${line.name}»`}
+            onClick={() => onQtyChange(line.key, -1)}
+            className="p-0.5 rounded hover:bg-accent"
+          >
+            <Minus size={12} />
+          </button>
+          <span className="w-8 text-center font-mono text-sm">{line.qty}</span>
+          <button
+            type="button"
+            aria-label={`Увеличить количество «${line.name}»`}
+            onClick={() => onQtyChange(line.key, 1)}
+            className="p-0.5 rounded hover:bg-accent"
+          >
+            <Plus size={12} />
+          </button>
+        </div>
+      </TableCell>
+      <TableCell className="py-2 px-3 text-right font-mono font-medium">{formatPrice(draftTotal)}</TableCell>
+      <TableCell className="py-2 pr-2">
+        {editing ? (
+          <div className="flex items-center justify-end gap-0.5">
             <button
               type="button"
-              aria-label={`Уменьшить количество «${line.name}»`}
-              onClick={() => onQtyChange(line.key, -1)}
-              className="p-0.5 rounded hover:bg-accent"
+              aria-label="Сохранить изменения позиции"
+              title="Готово"
+              disabled={!draft?.name.trim()}
+              onClick={onCommitEdit}
+              className="p-1 rounded text-emerald-600 hover:bg-emerald-50 disabled:opacity-40"
             >
-              <Minus size={12} />
+              <Check size={15} />
             </button>
-            <span className="w-8 text-center font-mono text-sm">{line.qty}</span>
             <button
               type="button"
-              aria-label={`Увеличить количество «${line.name}»`}
-              onClick={() => onQtyChange(line.key, 1)}
-              className="p-0.5 rounded hover:bg-accent"
+              aria-label="Отменить изменения позиции"
+              title="Отмена"
+              onClick={onCancelEdit}
+              className="p-1 rounded text-muted-foreground hover:bg-accent"
             >
-              <Plus size={12} />
+              <X size={15} />
             </button>
           </div>
-        </TableCell>
-        <TableCell className="py-2 px-3 text-right font-mono font-medium">{formatPrice(line.total)}</TableCell>
-        <TableCell className="py-2 pr-2">
+        ) : (
           <div className="flex items-center justify-end gap-0.5">
             {needsUpdate && (
               <button
@@ -156,70 +218,9 @@ function LineRow({
               <Trash2 size={13} />
             </button>
           </div>
-        </TableCell>
-      </TableRow>
-      {editing && draft && (
-        <TableRow className="bg-muted/20">
-          <TableCell colSpan={4} className="p-3">
-            <div className="space-y-2">
-              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_110px_130px]">
-                <div className="space-y-1">
-                  <Label className="typo-descriptor" htmlFor={`cp-name-${line.key}`}>Наименование</Label>
-                  <Input
-                    id={`cp-name-${line.key}`}
-                    className="h-8 text-sm"
-                    value={draft.name}
-                    placeholder="Название позиции"
-                    onChange={(event) => onDraftChange({ ...draft, name: event.target.value })}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="typo-descriptor" htmlFor={`cp-unit-${line.key}`}>Ед. изм.</Label>
-                  <Input
-                    id={`cp-unit-${line.key}`}
-                    className="h-8 text-sm"
-                    value={draft.unit}
-                    onChange={(event) => onDraftChange({ ...draft, unit: event.target.value })}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="typo-descriptor" htmlFor={`cp-price-${line.key}`}>Цена, ₽</Label>
-                  <Input
-                    id={`cp-price-${line.key}`}
-                    className="h-8 text-sm"
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={draft.price}
-                    onChange={(event) => onDraftChange({ ...draft, price: event.target.value })}
-                  />
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="flex items-center gap-2 typo-descriptor">
-                  <Switch
-                    checked={draft.isMonthly}
-                    onCheckedChange={(checked) => onDraftChange({ ...draft, isMonthly: checked })}
-                  />
-                  Ежемесячная услуга
-                </label>
-                <div className="flex gap-1.5">
-                  <Button size="sm" variant="ghost" onClick={onCancelEdit} className="gap-1">
-                    <X size={13} /> Отмена
-                  </Button>
-                  <Button size="sm" onClick={onCommitEdit} disabled={!draft.name.trim()} className="gap-1">
-                    <Check size={13} /> Готово
-                  </Button>
-                </div>
-              </div>
-              <p className="typo-descriptor text-muted-foreground">
-                Изменения сохраняются в КП. Чтобы попасть в общий прайс, нажмите «Сохранить в прайс».
-              </p>
-            </div>
-          </TableCell>
-        </TableRow>
-      )}
-    </>
+        )}
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -255,6 +256,14 @@ export function CpLinesTable({
       price: normalizePrice(draft.price),
       isMonthly: draft.isMonthly,
     });
+    setEditingKey(null);
+    setDraft(null);
+  };
+
+  const cancelEdit = () => {
+    const current = lines.find((line) => line.key === editingKey);
+    // A cancelled new position has nothing to keep: remove the empty row.
+    if (current && !current.name.trim()) onRemove(current.key);
     setEditingKey(null);
     setDraft(null);
   };
@@ -298,7 +307,7 @@ export function CpLinesTable({
               formatPrice={formatPrice}
               onDraftChange={setDraft}
               onStartEdit={() => startEdit(line)}
-              onCancelEdit={() => { setEditingKey(null); setDraft(null); }}
+              onCancelEdit={cancelEdit}
               onCommitEdit={commitEdit}
               onQtyChange={onQtyChange}
               onRemove={onRemove}
