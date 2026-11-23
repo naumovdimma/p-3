@@ -68,10 +68,29 @@ export function useCpGeneration({
       for (const entity of selectedEntities) {
         const pricing = getEntityPricing(entity);
         const template = getEntityTemplate(entity);
-        const blob = generateProjectCpByTemplate(template, project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
+        const blob = generateProjectCpByTemplate(
+          template,
+          project,
+          oneTimeItems,
+          monthlyItems,
+          pricing.final_price,
+          finalMonthly,
+          undefined,
+          toPdfCompany(entity),
+          sales.cp_section_titles,
+        );
         const safeLabel = entity.name.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 40);
         const fileName = `КП_${project.request_number}_${safeLabel}_v${pricing.version + 1}_${dateStr}.pdf`;
-        const xlsxBlob = await generateCPXlsx(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
+        const xlsxBlob = await generateCPXlsx(
+          project,
+          oneTimeItems,
+          monthlyItems,
+          pricing.final_price,
+          finalMonthly,
+          undefined,
+          toPdfCompany(entity),
+          sales.cp_section_titles,
+        );
         const xlsxName = fileName.replace(/\.pdf$/i, '.xlsx');
         generated.push({ blob, fileName, mime: 'application/pdf' });
         generated.push({ blob: xlsxBlob, fileName: xlsxName, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

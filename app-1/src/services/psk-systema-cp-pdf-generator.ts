@@ -10,6 +10,8 @@ export interface PskSystemaCpLine {
   quantity: number;
   unit: string;
   price: number;
+  /** Раздел КП (блок по системе); печатается заголовком над позициями. */
+  section?: string;
 }
 
 export interface PskSystemaCpData {
@@ -53,14 +55,28 @@ export function generatePskSystemaCpPdf(data: PskSystemaCpData): Blob {
   doc.setFont('Roboto', 'normal'); doc.setFontSize(10);
   doc.text('Направляем вам Коммерческое предложение на выполнение работ:', 15, 87);
 
-  const rows: RowInput[] = data.lines.map((line, index) => [
-    { content: String(index + 1), styles: { halign: 'center' } },
-    { content: line.address || data.addresses, styles: { halign: 'center' } },
-    { content: line.name, styles: { halign: 'center' } },
-    { content: line.term, styles: { halign: 'center' } },
-    { content: `${line.quantity}/${line.unit}`, styles: { halign: 'center' } },
-    { content: fmtMoney(line.quantity * line.price), styles: { halign: 'right' } },
-  ]);
+  // Позиции идут блоками: заголовок блока печатается один раз перед своими
+  // строками, нумерация остаётся сквозной по всему предложению.
+  const rows: RowInput[] = [];
+  let position = 0;
+  let currentSection: string | undefined;
+  data.lines.forEach((line) => {
+    if (line.section && line.section !== currentSection) {
+      currentSection = line.section;
+      rows.push([
+        { content: line.section, colSpan: 6, styles: { fontStyle: 'bold', halign: 'center' } },
+      ]);
+    }
+    position += 1;
+    rows.push([
+      { content: String(position), styles: { halign: 'center' } },
+      { content: line.address || data.addresses, styles: { halign: 'center' } },
+      { content: line.name, styles: { halign: 'center' } },
+      { content: line.term, styles: { halign: 'center' } },
+      { content: `${line.quantity}/${line.unit}`, styles: { halign: 'center' } },
+      { content: fmtMoney(line.quantity * line.price), styles: { halign: 'right' } },
+    ]);
+  });
   const total = data.lines.reduce((sum, line) => sum + line.quantity * line.price, 0);
   rows.push([
     { content: '', styles: { fillColor: [220, 220, 220] } },

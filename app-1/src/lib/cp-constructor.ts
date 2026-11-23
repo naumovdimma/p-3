@@ -1,3 +1,9 @@
+import {
+  DEFAULT_CP_SECTION,
+  normalizeCpSection,
+  sectionForCategory,
+  type CpSectionKey,
+} from '@/lib/cp-sections';
 import type { CPVersionItem } from '@/types/project';
 import type { CatalogPriceItem } from '@/services/catalog-price';
 
@@ -23,6 +29,8 @@ export interface CpLine {
   price: number;
   qty: number;
   isMonthly: boolean;
+  /** Раздел КП (блок по системе), по умолчанию — «прочее». */
+  section?: CpSectionKey;
 }
 
 export interface CpLineView extends CpLine {
@@ -82,6 +90,7 @@ export function lineFromCatalogItem(
   siteId: string,
   qty = 1,
   key: string = nextLineKey(),
+  section?: CpSectionKey,
 ): CpLine {
   return {
     key,
@@ -92,6 +101,7 @@ export function lineFromCatalogItem(
     price: normalizePrice(item.price),
     qty: normalizeQty(qty),
     isMonthly: isMonthlyItem(item),
+    section: section ?? sectionForCategory(item.category),
   };
 }
 
@@ -99,8 +109,9 @@ export function createManualLine(
   siteId: string,
   isMonthly = false,
   key: string = nextLineKey(),
+  section: CpSectionKey = DEFAULT_CP_SECTION,
 ): CpLine {
-  return { key, priceId: null, siteId, name: '', unit: 'комплект', price: 0, qty: 1, isMonthly };
+  return { key, priceId: null, siteId, name: '', unit: 'комплект', price: 0, qty: 1, isMonthly, section };
 }
 
 export function findCatalogSource(line: CpLine, catalog: CatalogPriceItem[]): CatalogPriceItem | undefined {
@@ -198,6 +209,7 @@ export function versionItemsFromLines(lines: CpLine[]): CPVersionItem[] {
   return lines.map((line) => ({
     priceId: line.priceId ?? undefined,
     siteId: line.siteId,
+    section: line.section,
     name: line.name.trim(),
     unit: line.unit.trim() || 'комплект',
     qty: normalizeQty(line.qty),
@@ -267,6 +279,9 @@ export function restoreLinesFromVersion(
       key: nextLineKey(),
       priceId: source ? String(source.id) : null,
       siteId: resolveScopeId(saved, context.scopes, context.fallbackSiteId),
+      section: saved.section
+        ? normalizeCpSection(saved.section)
+        : sectionForCategory(source?.category),
       name,
       unit: String(saved.unit ?? '').trim() || source?.unit || 'комплект',
       price,

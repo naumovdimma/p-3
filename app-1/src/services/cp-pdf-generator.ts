@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable, { type CellDef, type RowInput } from 'jspdf-autotable';
 import type { Project } from '@/types/project';
 import type { PdfCompany } from './legal-entities';
+import { groupLinesBySection } from '@/lib/cp-sections';
 import {
   R3_MARGIN,
   R3_GREY_FILL,
@@ -11,13 +12,14 @@ import {
   registerR3Fonts,
 } from './pdf/r3-cp-layout';
 
-interface EnrichedItem {
-  priceId: string;
+/** Минимальные данные позиции, которые нужны печатной форме КП. */
+export interface CpDocumentItem {
   qty: number;
-  item: { name: string; unit: string; price: number; note: string };
-  isMonthly: boolean;
+  item: { name: string; unit: string };
   total: number;
   siteId: string;
+  /** Раздел КП (блок по системе); старые КП приходят без него. */
+  section?: string;
 }
 
 const NOTES = [
@@ -67,12 +69,13 @@ function totalRow(label: string, value: number, grey = false): RowInput {
 
 export function generateCPPdf(
   project: Project,
-  oneTimeItems: EnrichedItem[],
-  monthlyItems: EnrichedItem[],
+  oneTimeItems: CpDocumentItem[],
+  monthlyItems: CpDocumentItem[],
   finalOneTime: number,
   finalMonthly: number,
   siteLabel?: string,
   company?: PdfCompany,
+  sectionTitles?: Record<string, string>,
 ): Blob {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   registerR3Fonts(doc);
@@ -95,35 +98,39 @@ export function generateCPPdf(
 
   const body: RowInput[] = [];
 
-  if (oneTimeItems.length > 0) {
-    body.push(sectionRow('Раздел I.  Организация сопряжения'));
-    oneTimeItems.forEach((e, i) => {
-      body.push([
-        { content: String(i + 1), styles: { halign: 'center' } },
-        { content: addressFor(e.siteId), styles: { halign: 'center' } },
-        { content: e.item.name, styles: { halign: 'center' } },
-        { content: period, styles: { halign: 'center' } },
-        { content: `${e.qty}/${e.item.unit}`, styles: { halign: 'center' } },
-        { content: fmtMoney(e.total), styles: { halign: 'right' } },
-      ]);
-    });
-    body.push(totalRow('Итого единоразово за объект', finalOneTime));
-  }
+  // Блоки КП идут в фиксированном порядке, нумерация позиций — сквозная по
+  // всему предложению, а суммы блоков повторяются в подытогах.
+  const groups = groupLinesBySection(
+    [
+      ...oneTimeItems.map((entry) => ({ ...entry, isMonthly: false })),
+      ...monthlyItems.map((entry) => ({ ...entry, isMonthly: true })),
+    ],
+    sectionTitles,
+  );
+  let position = 0;
+  const lineRow = (e: CpDocumentItem, periodLabel: string): RowInput => {
+    position += 1;
+    return [
+      { content: String(position), styles: { halign: 'center' } },
+      { content: addressFor(e.siteId), styles: { halign: 'center' } },
+      { content: e.item.name, styles: { halign: 'center' } },
+      { content: periodLabel, styles: { halign: 'center' } },
+      { content: `${e.qty}/${e.item.unit}`, styles: { halign: 'center' } },
+      { content: fmtMoney(e.total), styles: { halign: 'right' } },
+    ];
+  };
 
-  if (monthlyItems.length > 0) {
-    body.push(sectionRow('Раздел II.  Ежемесячная абонентская плата и техническое обслуживание'));
-    monthlyItems.forEach((e, i) => {
-      body.push([
-        { content: String(i + 1), styles: { halign: 'center' } },
-        { content: addressFor(e.siteId), styles: { halign: 'center' } },
-        { content: e.item.name, styles: { halign: 'center' } },
-        { content: '1 мес', styles: { halign: 'center' } },
-        { content: `${e.qty}/${e.item.unit}`, styles: { halign: 'center' } },
-        { content: fmtMoney(e.total), styles: { halign: 'right' } },
-      ]);
-    });
-    body.push(totalRow('Итого, ежемесячно за объект', finalMonthly));
-  }
+  groups.forEach((group) => {
+    body.push(sectionRow(group.title));
+    group.oneTime.forEach((e) => body.push(lineRow(e, period)));
+    group.monthly.forEach((e) => body.push(lineRow(e, '1 мес')));
+    if (group.oneTimeTotal > 0) {
+      body.push(totalRow(`Итого по разделу «${group.title}», единоразово`, group.oneTimeTotal));
+    }
+    if (group.monthlyTotal > 0) {
+      body.push(totalRow(`Итого по разделу «${group.title}», ежемесячно`, group.monthlyTotal));
+    }
+  });
 
   if (oneTimeItems.length > 0) {
     body.push(

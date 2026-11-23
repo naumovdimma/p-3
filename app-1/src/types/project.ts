@@ -23,6 +23,8 @@ export interface CPVersionItem {
   /** Stable catalog/scope references added in v2; optional for historic snapshots. */
   priceId?: string;
   siteId?: string;
+  /** Раздел КП (система); у исторических снимков отсутствует. */
+  section?: string;
   name: string;
   unit: string;
   qty: number;
@@ -248,6 +250,8 @@ export interface SalesStage {
   /** ── Версионность КП (процессы 1.3-1.5) ── */
   cp_kind?: CPKind;
   cp_versions?: CPVersion[];
+  /** Переименованные заголовки разделов КП: ключ раздела → заголовок. */
+  cp_section_titles?: Record<string, string>;
   /** Selected directory entities and their per-entity versioned pricing. */
   cp_legal_entity_ids?: string[];
   cp_entity_pricing?: Record<string, CPEntityPricing>;

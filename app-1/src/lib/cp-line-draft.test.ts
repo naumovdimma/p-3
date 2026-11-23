@@ -15,6 +15,7 @@ const baseDraft = (overrides: Partial<CpLineDraft> = {}): CpLineDraft => ({
   qty: '2',
   total: '10000',
   isMonthly: false,
+  section: 'other',
   ...overrides,
 });
 
@@ -67,6 +68,7 @@ describe('CP line draft commit', () => {
       qty: '3',
       total: '3601.5',
       isMonthly: true,
+      section: 'other',
     });
   });
 
@@ -78,6 +80,7 @@ describe('CP line draft commit', () => {
       price: 5000,
       qty: 1,
       isMonthly: false,
+      section: 'other',
     });
   });
 });

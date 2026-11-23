@@ -1,4 +1,5 @@
 import { lineTotal, normalizePrice, normalizeQty, type CpLine } from '@/lib/cp-constructor';
+import { normalizeCpSection, type CpSectionKey } from '@/lib/cp-sections';
 
 /** Raw editor state: every number stays as typed text until the row is committed. */
 export interface CpLineDraft {
@@ -8,9 +9,11 @@ export interface CpLineDraft {
   qty: string;
   total: string;
   isMonthly: boolean;
+  /** Раздел КП, в который попадёт позиция после сохранения. */
+  section: CpSectionKey;
 }
 
-export type CpLineDraftPatch = Pick<CpLine, 'name' | 'unit' | 'price' | 'qty' | 'isMonthly'>;
+export type CpLineDraftPatch = Pick<CpLine, 'name' | 'unit' | 'price' | 'qty' | 'isMonthly' | 'section'>;
 
 /** Numbers are shown without locale separators so they stay valid input values. */
 export function formatDraftNumber(value: number): string {
@@ -25,6 +28,7 @@ export function toLineDraft(line: CpLine): CpLineDraft {
     qty: String(normalizeQty(line.qty)),
     total: formatDraftNumber(lineTotal(line)),
     isMonthly: line.isMonthly,
+    section: normalizeCpSection(line.section),
   };
 }
 
@@ -60,5 +64,6 @@ export function draftToPatch(draft: CpLineDraft): CpLineDraftPatch {
     price: normalizePrice(draft.price),
     qty: normalizeQty(draft.qty),
     isMonthly: draft.isMonthly,
+    section: draft.section,
   };
 }

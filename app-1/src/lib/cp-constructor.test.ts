@@ -62,6 +62,7 @@ describe('editable lines', () => {
       price: 1234.57,
       qty: 2,
       isMonthly: false,
+      section: 'other',
     });
   });
 
@@ -118,8 +119,8 @@ describe('saved versions', () => {
     const edited = { ...lineFromCatalogItem(catalogItem(), 'site-1'), name: 'РСПИ с доработкой', price: 110000 };
     const manual = { ...createManualLine('site-2', true), name: 'Своя услуга', price: 5000, qty: 2 };
     expect(versionItemsFromLines([edited, manual])).toEqual<CPVersionItem[]>([
-      { priceId: '1', siteId: 'site-1', name: 'РСПИ с доработкой', unit: 'комплект', qty: 1, price: 110000, is_monthly: false },
-      { priceId: undefined, siteId: 'site-2', name: 'Своя услуга', unit: 'комплект', qty: 2, price: 5000, is_monthly: true },
+      { priceId: '1', siteId: 'site-1', name: 'РСПИ с доработкой', unit: 'комплект', qty: 1, price: 110000, is_monthly: false, section: 'other' },
+      { priceId: undefined, siteId: 'site-2', name: 'Своя услуга', unit: 'комплект', qty: 2, price: 5000, is_monthly: true, section: 'other' },
     ]);
   });
 

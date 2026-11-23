@@ -2,12 +2,28 @@ import type ExcelJS from 'exceljs';
 import type { Project } from '@/types/project';
 import type { PdfCompany } from './legal-entities';
 import { R3_LOGO_PNG, R3_SEAL_JPG } from './assets/r3-brand';
+import { groupLinesBySection } from '@/lib/cp-sections';
 
-interface CPItem { item: { name: string; unit: string }; qty: number; total: number; siteId: string }
+interface CPItem {
+  item: { name: string; unit: string };
+  qty: number;
+  total: number;
+  siteId: string;
+  /** Раздел КП (блок по системе); старые КП приходят без него. */
+  section?: string;
+}
 const BORDER = { style: 'thin' as const, color: { argb: 'FF000000' } };
 const BORDERS = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER };
 const CURRENCY = '#,##0.00 [$₽-ru-RU]';
 const BLUE = '1F4E78';
+
+// exceljs implements these print properties at runtime, but older bundled
+// typings omit them; keep the access typed instead of casting the whole sheet.
+type PrintableSheet = ExcelJS.Worksheet & {
+  pageMargins: Record<string, number>;
+  printOptions: Record<string, boolean>;
+  printArea: string;
+};
 
 function styleRow(row: ExcelJS.Row, options: Partial<ExcelJS.Style> = {}) {
   row.eachCell({ includeEmpty: true }, (cell) => {
@@ -27,6 +43,7 @@ function mergeText(sheet: ExcelJS.Worksheet, row: number, value: string, end = '
 export async function generateCPXlsx(
   project: Project, oneTimeItems: CPItem[], monthlyItems: CPItem[], finalOneTime: number,
   finalMonthly: number, siteLabel?: string, company?: PdfCompany,
+  sectionTitles?: Record<string, string>,
 ): Promise<Blob> {
   // Keep the heavy XLSX writer out of the initial application chunk. It is
   // loaded only when a user actually generates an Excel КП.
@@ -45,8 +62,9 @@ export async function generateCPXlsx(
   ];
   sheet.views = [{ showGridLines: false }];
   sheet.pageSetup = { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
-  sheet.pageMargins = { left: 0.2, right: 0.2, top: 0.35, bottom: 0.35, header: 0.1, footer: 0.1 };
-  sheet.printOptions = { horizontalCentered: true, verticalCentered: false };
+  const printableSheet = sheet as PrintableSheet;
+  printableSheet.pageMargins = { left: 0.2, right: 0.2, top: 0.35, bottom: 0.35, header: 0.1, footer: 0.1 };
+  printableSheet.printOptions = { horizontalCentered: true, verticalCentered: false };
   const logoId = book.addImage({ base64: R3_LOGO_PNG, extension: 'png' });
   sheet.addImage(logoId, { tl: { col: 0.65, row: 0.15 }, ext: { width: 120, height: 78 } });
 
@@ -63,14 +81,45 @@ export async function generateCPXlsx(
   const header = sheet.addRow(['№пп', 'Адрес предоставления услуг', '', 'Наименование услуг', '', 'Период предоставления', 'Кол-во/ед. изм.', '', 'Сумма']);
   styleRow(header, { font: { bold: true, size: 9 }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7E6E6' } }, alignment: { horizontal: 'center' } }); header.height = 36;
 
-  const appendSection = (title: string, items: CPItem[], period: string, total: number) => {
-    if (!items.length) return;
-    const section = sheet.addRow([title]); sheet.mergeCells(`A${section.number}:I${section.number}`); styleRow(section, { font: { bold: true }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } }, alignment: { horizontal: 'center' } });
-    items.forEach((entry, index) => { const row = sheet.addRow([index + 1, addressFor(entry.siteId), '', entry.item.name, '', period, `${entry.qty}/${entry.item.unit}`, '', entry.total]); styleRow(row, { alignment: { horizontal: 'center' } }); row.getCell(9).numFmt = CURRENCY; row.getCell(9).alignment = { horizontal: 'right', vertical: 'middle' }; row.height = entry.item.name.length > 65 ? 40 : 27; });
-    const totalRow = sheet.addRow(['', `Итого${period === '1 мес' ? ', ежемесячно' : ' единоразово'} за объект`, '', '', '', '', '', '', total]); sheet.mergeCells(`B${totalRow.number}:H${totalRow.number}`); styleRow(totalRow, { font: { bold: true }, alignment: { horizontal: 'right' } }); totalRow.getCell(9).numFmt = CURRENCY;
+  // Блоки КП: фиксированный порядок, сквозная нумерация позиций и подытог
+  // по каждому блоку; общие итоги остаются в конце предложения.
+  type SectionRow = CPItem & { isMonthly: boolean };
+  const sections = groupLinesBySection<SectionRow>(
+    [
+      ...oneTimeItems.map((entry) => ({ ...entry, isMonthly: false })),
+      ...monthlyItems.map((entry) => ({ ...entry, isMonthly: true })),
+    ],
+    sectionTitles,
+  );
+  const period = project.sales.cp_deadline
+    ? new Date(project.sales.cp_deadline).toLocaleDateString('ru-RU')
+    : '40 р.дн.';
+  let position = 0;
+  const appendItems = (items: SectionRow[], periodLabel: string) => {
+    items.forEach((entry) => {
+      position += 1;
+      const row = sheet.addRow([position, addressFor(entry.siteId), '', entry.item.name, '', periodLabel, `${entry.qty}/${entry.item.unit}`, '', entry.total]);
+      styleRow(row, { alignment: { horizontal: 'center' } });
+      row.getCell(9).numFmt = CURRENCY;
+      row.getCell(9).alignment = { horizontal: 'right', vertical: 'middle' };
+      row.height = entry.item.name.length > 65 ? 40 : 27;
+    });
   };
-  appendSection('Раздел I. Организация сопряжения', oneTimeItems, project.sales.cp_deadline ? new Date(project.sales.cp_deadline).toLocaleDateString('ru-RU') : '40 р.дн.', finalOneTime);
-  appendSection('Раздел II. VPN-канал, ежемесячная абонентская плата', monthlyItems, '1 мес', finalMonthly);
+  const appendSubtotal = (label: string, total: number) => {
+    const row = sheet.addRow(['', label, '', '', '', '', '', '', total]);
+    sheet.mergeCells(`B${row.number}:H${row.number}`);
+    styleRow(row, { font: { bold: true }, alignment: { horizontal: 'right' } });
+    row.getCell(9).numFmt = CURRENCY;
+  };
+  sections.forEach((group) => {
+    const heading = sheet.addRow([group.title]);
+    sheet.mergeCells(`A${heading.number}:I${heading.number}`);
+    styleRow(heading, { font: { bold: true }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } }, alignment: { horizontal: 'center' } });
+    appendItems(group.oneTime, period);
+    appendItems(group.monthly, '1 мес');
+    if (group.oneTimeTotal > 0) appendSubtotal(`Итого по разделу «${group.title}», единоразово`, group.oneTimeTotal);
+    if (group.monthlyTotal > 0) appendSubtotal(`Итого по разделу «${group.title}», ежемесячно`, group.monthlyTotal);
+  });
   const addGrand = (label: string, value: number) => { const row = sheet.addRow(['', label, '', '', '', '', '', '', value]); sheet.mergeCells(`B${row.number}:H${row.number}`); styleRow(row, { font: { bold: true }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } }, alignment: { horizontal: 'right' } }); row.getCell(9).numFmt = CURRENCY; };
   if (oneTimeItems.length) addGrand('ВСЕГО, единоразово за АПУ РСО + организация VPN-канала за 1 объект, в т.ч. НДС 5%', finalOneTime);
   if (monthlyItems.length) addGrand('ВСЕГО, ежемесячно за ТО АПУ + предоставление каналов связи за 1 объект, в т.ч. НДС 5%', finalMonthly);
@@ -80,7 +129,7 @@ export async function generateCPXlsx(
   const phone = sheet.addRow([`тел. ${company?.phone || ''}`]); sheet.mergeCells(`A${phone.number}:C${phone.number}`); styleRow(phone, { font: { bold: true } });
   const signature = sheet.addRow([company?.signerTitle || 'Управляющий']); sheet.mergeCells(`A${signature.number}:C${signature.number}`); styleRow(signature, { font: { bold: true }, alignment: { horizontal: 'center' } }); sheet.getCell(`I${signature.number}`).value = company?.signerName?.join(' ') || '';
   if (R3_SEAL_JPG) { const sealId = book.addImage({ base64: R3_SEAL_JPG, extension: 'jpeg' }); sheet.addImage(sealId, { tl: { col: 3.8, row: signature.number - 1 }, ext: { width: 120, height: 120 } }); }
-  sheet.printArea = `A1:I${sheet.lastRow?.number || 1}`;
+  printableSheet.printArea = `A1:I${sheet.lastRow?.number || 1}`;
   const buffer = await book.xlsx.writeBuffer();
   return new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }

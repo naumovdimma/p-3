@@ -29,6 +29,13 @@ import {
   summarizeLines,
   type CpLine,
 } from '@/lib/cp-constructor';
+import {
+  CP_SECTIONS,
+  DEFAULT_CP_SECTION,
+  cpSectionTitle,
+  normalizeCpSection,
+  type CpSectionKey,
+} from '@/lib/cp-sections';
 import { CpEntitiesSection } from './cp/CpEntitiesSection';
 import { CpLinesTable } from './cp/CpLinesTable';
 import { CpPricePicker, type CatalogState } from './cp/CpPricePicker';
@@ -87,6 +94,8 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [savingLineKey, setSavingLineKey] = useState<string | null>(null);
   const [pricePromptLine, setPricePromptLine] = useState<CpLine | null>(null);
+  /** Раздел КП для новых позиций: "auto" — по категории прайса. */
+  const [activeSection, setActiveSection] = useState<string>('auto');
   const hydratedForOpen = useRef(false);
 
   // Fallback: legacy projects created before multi-address support still need a
@@ -228,7 +237,13 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
       const id = String(item.id);
       if (!checked) return prev.filter((line) => !(line.priceId === id && line.siteId === siteScope));
       if (prev.some((line) => line.priceId === id && line.siteId === siteScope)) return prev;
-      return [...prev, lineFromCatalogItem(item, siteScope)];
+      return [...prev, lineFromCatalogItem(
+        item,
+        siteScope,
+        1,
+        undefined,
+        activeSection === 'auto' ? undefined : normalizeCpSection(activeSection),
+      )];
     });
   };
 
@@ -238,7 +253,10 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
     )));
   };
 
-  const updateLine = (key: string, patch: Pick<CpLine, 'name' | 'unit' | 'price' | 'qty' | 'isMonthly'>) => {
+  const updateLine = (
+    key: string,
+    patch: Pick<CpLine, 'name' | 'unit' | 'price' | 'qty' | 'isMonthly' | 'section'>,
+  ) => {
     setLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
   };
 
@@ -248,9 +266,16 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
   };
 
   const addManualLine = () => {
-    const line = createManualLine(siteScope);
+    const section = activeSection === 'auto' ? DEFAULT_CP_SECTION : normalizeCpSection(activeSection);
+    const line = createManualLine(siteScope, false, undefined, section);
     setLines((prev) => [...prev, line]);
     setFocusKey(line.key);
+  };
+
+  const renameSection = (key: CpSectionKey, title: string) => {
+    void updateSales({
+      cp_section_titles: { ...(sales.cp_section_titles ?? {}), [key]: title },
+    });
   };
 
   const persistLineToPrice = async (line: CpLine, mode: 'create' | 'update', note = '') => {
@@ -405,6 +430,12 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
               scopes={scopeTabs}
               scopeId={siteScope}
               onScopeChange={setSiteScope}
+              sections={CP_SECTIONS.map((section) => ({
+                key: section.key,
+                label: cpSectionTitle(section.key, sales.cp_section_titles),
+              }))}
+              sectionValue={activeSection}
+              onSectionValueChange={setActiveSection}
               selectedPriceIds={selectedPriceIds}
               onToggle={toggleCatalogItem}
               formatPrice={fmt}
@@ -424,6 +455,8 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
               onUpdate={updateLine}
               onSaveToPrice={handleSaveToPrice}
               onAddManual={addManualLine}
+              sectionTitles={sales.cp_section_titles ?? {}}
+              onRenameSection={renameSection}
               formatPrice={fmt}
             />
 

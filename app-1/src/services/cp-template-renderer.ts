@@ -4,12 +4,15 @@ import { generateCommercialProposalTemplatePdf } from './cp-pdf-generator';
 import { generatePskSystemaCpPdf, type PskSystemaCpLine } from './psk-systema-cp-pdf-generator';
 import { generateMonthlyCPPdf, type MonthlyCPSiteSummary } from './monthly-cp-pdf-generator';
 import type { PdfCompany } from './legal-entities';
+import { groupLinesBySection } from '@/lib/cp-sections';
 
 interface ProjectProposalItem {
   item: { name: string; unit: string };
   qty: number;
   total: number;
   siteId: string;
+  /** Раздел КП (блок по системе); старые КП приходят без него. */
+  section?: string;
 }
 
 function pskProjectLines(
@@ -18,6 +21,7 @@ function pskProjectLines(
   monthlyItems: ProjectProposalItem[],
   finalOneTime: number,
   finalMonthly: number,
+  sectionTitles?: Record<string, string>,
 ): PskSystemaCpLine[] {
   const sites = project.sites ?? [];
   const addressFor = (siteId: string) => siteId === '__common__'
@@ -38,10 +42,17 @@ function pskProjectLines(
       price: entry.qty > 0 ? total / entry.qty : total,
     };
   };
-  return [
-    ...oneTimeItems.map((entry) => toLine(entry, false)),
-    ...monthlyItems.map((entry) => toLine(entry, true)),
-  ];
+  const groups = groupLinesBySection(
+    [
+      ...oneTimeItems.map((entry) => ({ ...entry, isMonthly: false })),
+      ...monthlyItems.map((entry) => ({ ...entry, isMonthly: true })),
+    ],
+    sectionTitles,
+  );
+  return groups.flatMap((group) => [
+    ...group.oneTime.map((entry) => ({ ...toLine(entry, false), section: group.title })),
+    ...group.monthly.map((entry) => ({ ...toLine(entry, true), section: group.title })),
+  ]);
 }
 
 /** Keeps the existing generators behind the directory template contract. */
@@ -54,7 +65,9 @@ export function generateProjectCpByTemplate(
   finalMonthly: number,
   siteLabel?: string,
   company?: PdfCompany,
+  sectionTitles?: Record<string, string>,
 ): Blob {
+  const titles = sectionTitles ?? project.sales.cp_section_titles;
   if (template.template_key === 'cp_psk_systema') {
     return generatePskSystemaCpPdf({
       outgoingNumber: String(project.request_number || '').replace(/^\D+/, '') || String(project.request_number || ''),
@@ -63,11 +76,20 @@ export function generateProjectCpByTemplate(
       incomingDate: '',
       addresses: project.address || project.sales.questionnaire_data?.object_address || '',
       section: 'Работы и услуги',
-      lines: pskProjectLines(project, oneTimeItems, monthlyItems, finalOneTime, finalMonthly),
+      lines: pskProjectLines(project, oneTimeItems, monthlyItems, finalOneTime, finalMonthly, titles),
       validityMonths: 1,
     });
   }
-  return generateCommercialProposalTemplatePdf(project, oneTimeItems, monthlyItems, finalOneTime, finalMonthly, siteLabel, company);
+  return generateCommercialProposalTemplatePdf(
+    project,
+    oneTimeItems,
+    monthlyItems,
+    finalOneTime,
+    finalMonthly,
+    siteLabel,
+    company,
+    titles,
+  );
 }
 
 /** Monthly service has the same linked-template choice as a regular project. */
