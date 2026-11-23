@@ -14,7 +14,7 @@ vi.mock('@/services/http-client', () => ({
   },
 }));
 
-import { updateLead } from './leads-data';
+import { convertLead, updateLead } from './leads-data';
 
 describe('updateLead', () => {
   beforeEach(() => {
@@ -53,5 +53,45 @@ describe('updateLead', () => {
     await expect(updateLead('7', { client_name: 'Лид' }))
       .rejects.toThrow('Сервер недоступен');
     expect(mocks.patch).not.toHaveBeenCalled();
+  });
+});
+
+describe('convertLead', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.available.mockResolvedValue(true);
+  });
+
+  it('returns the project with the transferred systems, stage and questionnaire', async () => {
+    mocks.post.mockResolvedValue({
+      lead: { id: 24, name: 'Тестовая организация', status: 'converted', project_id: 222 },
+      project: {
+        id: 222,
+        request_number: 'ЗВ-000001',
+        title: 'Тестовая организация',
+        client_name: 'Тестовая организация',
+        address: 'Москва, Тестовая улица, 1',
+        column: 'cp_approval',
+        lead_channel: 'phone',
+        sites: [{ id: 'lead-24', address: 'Москва, Тестовая улица, 1', systems: ['fire', 'soue'] }],
+        stageData: [],
+        questionnaire: { project_id: 222, data: { needs_survey: true, survey_stage: 'before_cp' } },
+      },
+      conversion: {
+        created: true,
+        column: 'cp_approval',
+        systems: ['fire', 'soue'],
+        questionnaire_prefilled: true,
+        service_directions: ['maintenance'],
+      },
+    });
+
+    const result = await convertLead('24');
+
+    expect(mocks.post).toHaveBeenCalledWith('/lead/24/convert', {});
+    expect(result.project.column).toBe('cp_approval');
+    expect(result.project.sites?.[0]?.systems).toEqual(['fire', 'soue']);
+    expect(result.project.sales.questionnaire_filled).toBe(true);
+    expect(result.conversion).toMatchObject({ created: true, systems: ['fire', 'soue'] });
   });
 });

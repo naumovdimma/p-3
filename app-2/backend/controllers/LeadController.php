@@ -92,7 +92,13 @@ class LeadController extends BaseApiController
 
         $result = LeadConversionService::convert($lead, $projectId);
         Yii::$app->response->statusCode = 200;
-        return $result;
+        return [
+            'lead' => $result['lead'],
+            // The card is opened right after conversion, so return the expanded
+            // relations instead of an extra round-trip for the questionnaire.
+            'project' => $result['project']->toArray([], ['stageData', 'questionnaire']),
+            'conversion' => $result['conversion'],
+        ];
     }
 
     public function prepareDataProvider(): \yii\data\ActiveDataProvider

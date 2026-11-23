@@ -1,5 +1,5 @@
 import type { Lead } from '@/types/lead';
-import type { Project } from '@/types/project';
+import type { KanbanColumn, Project } from '@/types/project';
 import { http, isBackendAvailable } from '@/services/http-client';
 import { backendToProject } from '@/services/api';
 import { contactValuesList, normalizeContactValues, normalizeEmailValue } from '@/lib/contact-values';
@@ -130,9 +130,21 @@ export async function updateLead(id: string, data: Partial<Lead>): Promise<Lead>
   return backendToLead(res);
 }
 
+export interface LeadConversionSummary {
+  /** true — создан новый проект, false — привязан существующий. */
+  created: boolean;
+  column?: KanbanColumn | null;
+  /** Системы, фактически записанные площадке нового проекта. */
+  systems?: string[];
+  questionnaire_prefilled?: boolean;
+  /** Направления-услуги (например, ТО), не ставшие системой. */
+  service_directions?: string[];
+}
+
 export interface LeadConversionResult {
   lead: Lead;
   project: Project;
+  conversion?: LeadConversionSummary;
 }
 
 /**
@@ -142,10 +154,14 @@ export interface LeadConversionResult {
 export async function convertLead(leadId: string, projectId?: string): Promise<LeadConversionResult> {
   if (!(await isBackendAvailable())) throw new Error('Сервер недоступен');
   const payload = projectId ? { project_id: Number(projectId) } : {};
-  const res = await http.post<{ lead: unknown; project: unknown }>(`/lead/${leadId}/convert`, payload);
+  const res = await http.post<{ lead: unknown; project: unknown; conversion?: LeadConversionSummary }>(
+    `/lead/${leadId}/convert`,
+    payload,
+  );
   return {
     lead: backendToLead(res.lead),
     project: backendToProject(res.project),
+    conversion: res.conversion,
   };
 }
 

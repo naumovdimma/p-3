@@ -9,6 +9,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { apiErrorMessage } from '@/lib/api-error';
+import { leadConversionPlan } from '@/lib/lead-conversion';
+import { systemShortLabel } from '@/lib/system-catalog';
 import {
   getExplicitLeadProject,
   isProjectLinkedToAnotherLead,
@@ -49,6 +51,11 @@ export function ConvertLeadDialog({
   const linkedProject = useMemo(
     () => (lead ? getExplicitLeadProject(lead, projects) : undefined),
     [lead, projects],
+  );
+
+  const conversionPlan = useMemo(
+    () => (lead ? leadConversionPlan(lead) : null),
+    [lead],
   );
 
   const candidateProjects = useMemo(() => {
@@ -117,7 +124,9 @@ export function ConvertLeadDialog({
           : mode === 'existing'
             ? 'Лид привязан к проекту'
             : 'Лид сконвертирован в проект',
-        { description: `${result.project.request_number} · ${result.project.title}` },
+        {
+          description: `${result.project.request_number} · ${result.project.title} · ${COLUMN_LABELS[result.project.column]}`,
+        },
       );
       onOpenChange(false);
     } catch (e) {
@@ -138,8 +147,9 @@ export function ConvertLeadDialog({
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
           <p className="text-sm text-muted-foreground">
-            Конвертация — это перевод лида в проект. Данные клиента переносятся в карточку проекта,
-            лид получает статус «Сконвертирован» и остаётся связанным с проектом.
+            Конвертация — это перевод лида в проект. При создании проекта контакты, адрес и
+            направления работ переносятся в карточку и анкету, а КП формируется уже в проекте.
+            Лид остаётся связанным с проектом со статусом «Сконвертирован».
           </p>
 
           {hasLinkedProject ? (
@@ -206,12 +216,12 @@ export function ConvertLeadDialog({
               </div>
 
               {mode === 'new' ? (
-                <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+                <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <div className="truncate text-sm font-medium">{lead.client_name}</div>
                       <div className="text-xs text-muted-foreground">
-                        Новый проект в колонке «Входящие»
+                        Новый проект на этапе «{conversionPlan?.columnLabel ?? 'Заявка'}»
                       </div>
                     </div>
                     <Badge variant="outline" className="shrink-0">
@@ -225,8 +235,31 @@ export function ConvertLeadDialog({
                     {lead.client_address
                       ? <div>Адрес: {lead.client_address}</div>
                       : <div>Адрес не указан — его можно будет добавить в карточке проекта.</div>}
-                    <div>Номер заявки присвоится автоматически.</div>
                   </div>
+                  <dl className="space-y-1 border-t border-border pt-2 text-xs">
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="shrink-0 text-muted-foreground">Системы на объекте</dt>
+                      <dd className="text-right font-medium">
+                        {conversionPlan && conversionPlan.systems.length > 0
+                          ? conversionPlan.systems.map(systemShortLabel).join(', ')
+                          : 'не выбраны — добавим в проекте'}
+                      </dd>
+                    </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="shrink-0 text-muted-foreground">Анкета проекта</dt>
+                      <dd className="text-right font-medium">
+                        {conversionPlan?.needsSurvey
+                          ? 'контакты, адрес, обследование'
+                          : 'контакты и адрес'}
+                      </dd>
+                    </div>
+                  </dl>
+                  {conversionPlan?.serviceDirections.includes('maintenance') && (
+                    <p className="text-xs text-muted-foreground">
+                      Техническое обслуживание — услуга, отдельной системой не переносится:
+                      её оформляют в проекте.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-2">
