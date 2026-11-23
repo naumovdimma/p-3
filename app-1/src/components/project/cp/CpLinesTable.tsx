@@ -91,11 +91,12 @@ function LineRow({
       onCancelEdit();
     }
   };
+
   return (
-    <TableRow className={editing ? 'bg-muted/20' : undefined}>
-      <TableCell className="py-2 px-3">
-        {editing && draft ? (
-          <div className="space-y-1.5">
+    <>
+      <TableRow className={editing ? 'bg-muted/20' : undefined}>
+        <TableCell className="py-2 px-3">
+          {editing && draft ? (
             <Input
               autoFocus
               aria-label="Наименование"
@@ -105,14 +106,155 @@ function LineRow({
               onKeyDown={handleEditorKeyDown}
               onChange={(event) => onDraftChange({ ...draft, name: event.target.value })}
             />
-            <div className="flex flex-wrap items-end gap-3">
+          ) : (
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="typo-text text-sm">{line.name}</p>
+                <p className="typo-descriptor text-xs">
+                  {line.unit}{line.isMonthly ? ' · в месяц' : ''}
+                </p>
+              </div>
+              <div className="shrink-0 pt-0.5">
+                <LineStatus line={line} catalog={catalog} />
+              </div>
+            </div>
+          )}
+        </TableCell>
+        <TableCell className="py-2 px-3">
+          {editing && draft ? (
+            <Input
+              aria-label="Кол-во"
+              className="mx-auto h-8 w-16 text-center font-mono text-xs"
+              type="number"
+              min={1}
+              step={1}
+              value={draft.qty}
+              onKeyDown={handleEditorKeyDown}
+              onChange={(event) => onDraftChange(draftWithQty(draft, event.target.value))}
+            />
+          ) : (
+            <div className="flex items-center justify-center gap-1">
+              <button
+                type="button"
+                aria-label={`Уменьшить количество «${line.name}»`}
+                onClick={() => onQtyChange(line.key, -1)}
+                className="p-0.5 rounded hover:bg-accent"
+              >
+                <Minus size={12} />
+              </button>
+              <span className="w-8 text-center font-mono text-sm">{line.qty}</span>
+              <button
+                type="button"
+                aria-label={`Увеличить количество «${line.name}»`}
+                onClick={() => onQtyChange(line.key, 1)}
+                className="p-0.5 rounded hover:bg-accent"
+              >
+                <Plus size={12} />
+              </button>
+            </div>
+          )}
+        </TableCell>
+        <TableCell className="py-2 px-3 text-right font-mono">
+          {editing && draft ? (
+            <Input
+              aria-label="Цена за единицу, ₽"
+              className="ml-auto h-8 w-28 text-right font-mono text-xs"
+              type="number"
+              min={0}
+              step="0.01"
+              value={draft.price}
+              onKeyDown={handleEditorKeyDown}
+              onChange={(event) => onDraftChange(draftWithPrice(draft, event.target.value))}
+            />
+          ) : (
+            formatPrice(line.price)
+          )}
+        </TableCell>
+        <TableCell className="py-2 px-3 text-right font-mono font-medium">
+          {editing && draft ? (
+            <Input
+              aria-label="Сумма, ₽"
+              className="ml-auto h-8 w-28 text-right font-mono text-xs"
+              type="number"
+              min={0}
+              step="0.01"
+              value={draft.total}
+              onKeyDown={handleEditorKeyDown}
+              onChange={(event) => onDraftChange(draftWithTotal(draft, event.target.value))}
+            />
+          ) : (
+            formatPrice(line.total)
+          )}
+        </TableCell>
+        <TableCell className="py-2 pr-2">
+          {editing ? (
+            <div className="flex items-center justify-end gap-0.5">
+              <button
+                type="button"
+                aria-label="Сохранить изменения позиции"
+                title="Готово"
+                disabled={!draft?.name.trim()}
+                onClick={onCommitEdit}
+                className="p-1 rounded text-emerald-600 hover:bg-emerald-50 disabled:opacity-40"
+              >
+                <Check size={15} />
+              </button>
+              <button
+                type="button"
+                aria-label="Отменить изменения позиции"
+                title="Отмена"
+                onClick={onCancelEdit}
+                className="p-1 rounded text-muted-foreground hover:bg-accent"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-end gap-0.5">
+              {needsUpdate && (
+                <button
+                  type="button"
+                  aria-label={`Сохранить «${line.name}» в прайс`}
+                  title="Сохранить в прайс"
+                  disabled={savingKey === line.key}
+                  onClick={() => onSaveToPrice(line)}
+                  className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground disabled:opacity-50"
+                >
+                  {savingKey === line.key ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label={`Изменить «${line.name}»`}
+                title="Изменить название, количество, цену или сумму"
+                onClick={onStartEdit}
+                className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground"
+              >
+                <Pencil size={13} />
+              </button>
+              <button
+                type="button"
+                aria-label={`Удалить «${line.name}»`}
+                onClick={() => onRemove(line.key)}
+                className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+          )}
+        </TableCell>
+      </TableRow>
+      {editing && draft && (
+        <TableRow className="bg-muted/20 hover:bg-muted/20">
+          <TableCell colSpan={5} className="px-3 pb-3 pt-0">
+            <div className="flex flex-wrap items-end justify-between gap-3">
               <label className="flex flex-col gap-0.5">
                 <span className="typo-descriptor text-[10px] text-muted-foreground">Ед. изм.</span>
                 <Input
                   aria-label="Ед. изм."
-                  className="h-7 w-24 text-xs"
+                  className="h-7 w-28 text-xs"
                   value={draft.unit}
-                  placeholder="шт, м, мес"
+                  placeholder="комплект"
                   onKeyDown={handleEditorKeyDown}
                   onChange={(event) => onDraftChange({ ...draft, unit: event.target.value })}
                 />
@@ -125,148 +267,13 @@ function LineRow({
                 В месяц
               </label>
             </div>
-            <p className="typo-descriptor text-muted-foreground">
+            <p className="typo-descriptor text-muted-foreground mt-2">
               Сумма = количество × цена. Измените сумму — пересчитается цена за единицу.
             </p>
-          </div>
-        ) : (
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="typo-text text-sm">{line.name}</p>
-              <p className="typo-descriptor text-xs">
-                {line.unit}{line.isMonthly ? ' · в месяц' : ''}
-              </p>
-            </div>
-            <div className="shrink-0 pt-0.5">
-              <LineStatus line={line} catalog={catalog} />
-            </div>
-          </div>
-        )}
-      </TableCell>
-      <TableCell className="py-2 px-3">
-        {editing && draft ? (
-          <Input
-            aria-label="Кол-во"
-            className="mx-auto h-7 w-16 text-center font-mono text-xs"
-            type="number"
-            min={1}
-            step={1}
-            value={draft.qty}
-            onKeyDown={handleEditorKeyDown}
-            onChange={(event) => onDraftChange(draftWithQty(draft, event.target.value))}
-          />
-        ) : (
-          <div className="flex items-center justify-center gap-1">
-            <button
-              type="button"
-              aria-label={`Уменьшить количество «${line.name}»`}
-              onClick={() => onQtyChange(line.key, -1)}
-              className="p-0.5 rounded hover:bg-accent"
-            >
-              <Minus size={12} />
-            </button>
-            <span className="w-8 text-center font-mono text-sm">{line.qty}</span>
-            <button
-              type="button"
-              aria-label={`Увеличить количество «${line.name}»`}
-              onClick={() => onQtyChange(line.key, 1)}
-              className="p-0.5 rounded hover:bg-accent"
-            >
-              <Plus size={12} />
-            </button>
-          </div>
-        )}
-      </TableCell>
-      <TableCell className="py-2 px-3 text-right font-mono">
-        {editing && draft ? (
-          <Input
-            aria-label="Цена за единицу, ₽"
-            className="ml-auto h-7 w-28 text-right font-mono text-xs"
-            type="number"
-            min={0}
-            step="0.01"
-            value={draft.price}
-            onKeyDown={handleEditorKeyDown}
-            onChange={(event) => onDraftChange(draftWithPrice(draft, event.target.value))}
-          />
-        ) : (
-          formatPrice(line.price)
-        )}
-      </TableCell>
-      <TableCell className="py-2 px-3 text-right font-mono font-medium">
-        {editing && draft ? (
-          <Input
-            aria-label="Сумма, ₽"
-            className="ml-auto h-7 w-28 text-right font-mono text-xs"
-            type="number"
-            min={0}
-            step="0.01"
-            value={draft.total}
-            onKeyDown={handleEditorKeyDown}
-            onChange={(event) => onDraftChange(draftWithTotal(draft, event.target.value))}
-          />
-        ) : (
-          formatPrice(line.total)
-        )}
-      </TableCell>
-      <TableCell className="py-2 pr-2">
-        {editing ? (
-          <div className="flex items-center justify-end gap-0.5">
-            <button
-              type="button"
-              aria-label="Сохранить изменения позиции"
-              title="Готово"
-              disabled={!draft?.name.trim()}
-              onClick={onCommitEdit}
-              className="p-1 rounded text-emerald-600 hover:bg-emerald-50 disabled:opacity-40"
-            >
-              <Check size={15} />
-            </button>
-            <button
-              type="button"
-              aria-label="Отменить изменения позиции"
-              title="Отмена"
-              onClick={onCancelEdit}
-              className="p-1 rounded text-muted-foreground hover:bg-accent"
-            >
-              <X size={15} />
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center justify-end gap-0.5">
-            {needsUpdate && (
-              <button
-                type="button"
-                aria-label={`Сохранить «${line.name}» в прайс`}
-                title="Сохранить в прайс"
-                disabled={savingKey === line.key}
-                onClick={() => onSaveToPrice(line)}
-                className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground disabled:opacity-50"
-              >
-                {savingKey === line.key ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
-              </button>
-            )}
-            <button
-              type="button"
-              aria-label={`Изменить «${line.name}»`}
-              title="Изменить название, количество, цену или сумму"
-              onClick={onStartEdit}
-              className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground"
-            >
-              <Pencil size={13} />
-            </button>
-            <button
-              type="button"
-              aria-label={`Удалить «${line.name}»`}
-              onClick={() => onRemove(line.key)}
-              className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
-            >
-              <Trash2 size={13} />
-            </button>
-          </div>
-        )}
-      </TableCell>
-    </TableRow>
+          </TableCell>
+        </TableRow>
+      )}
+    </>
   );
 }
 
