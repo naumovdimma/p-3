@@ -100,7 +100,7 @@ function LineRow({
             <Input
               autoFocus
               aria-label="Наименование"
-              className="h-8 text-sm"
+              className="h-8 w-full text-sm"
               value={draft.name}
               placeholder="Название позиции"
               onKeyDown={handleEditorKeyDown}
@@ -124,7 +124,7 @@ function LineRow({
           {editing && draft ? (
             <Input
               aria-label="Кол-во"
-              className="mx-auto h-8 w-16 text-center font-mono text-xs"
+              className="h-8 w-full text-center font-mono text-xs"
               type="number"
               min={1}
               step={1}
@@ -158,7 +158,7 @@ function LineRow({
           {editing && draft ? (
             <Input
               aria-label="Цена за единицу, ₽"
-              className="ml-auto h-8 w-28 text-right font-mono text-xs"
+              className="h-8 w-full text-right font-mono text-xs"
               type="number"
               min={0}
               step="0.01"
@@ -174,7 +174,7 @@ function LineRow({
           {editing && draft ? (
             <Input
               aria-label="Сумма, ₽"
-              className="ml-auto h-8 w-28 text-right font-mono text-xs"
+              className="h-8 w-full text-right font-mono text-xs"
               type="number"
               min={0}
               step="0.01"
@@ -334,9 +334,9 @@ export function CpLinesTable({
           <TableRow className="bg-muted/50">
             <TableHead className="py-2 px-3 typo-descriptor font-medium">Наименование</TableHead>
             <TableHead className="py-2 px-3 typo-descriptor font-medium w-24 text-center">Кол-во</TableHead>
-            <TableHead className="py-2 px-3 typo-descriptor font-medium w-32 text-right">Цена</TableHead>
-            <TableHead className="py-2 px-3 typo-descriptor font-medium w-32 text-right">Сумма</TableHead>
-            <TableHead className="w-24" />
+            <TableHead className="py-2 px-3 typo-descriptor font-medium w-36 text-right">Цена</TableHead>
+            <TableHead className="py-2 px-3 typo-descriptor font-medium w-36 text-right">Сумма</TableHead>
+            <TableHead className="w-20" />
           </TableRow>
         </TableHeader>
         <TableBody>
