@@ -1,20 +1,19 @@
 import { useEffect, useState } from 'react';
 import { ClipboardList, Plus, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { PriceItemRow } from '@/components/references/sections/PriceItemRow';
+import { apiErrorMessage } from '@/lib/api-error';
+import {
+  priceDraftToPayload,
+  toPriceItemDraft,
+  validatePriceItemDraft,
+  type PriceItemDraft,
+} from '@/lib/catalog-price-draft';
 import { refCategories } from '@/services/references-data';
 import { catalogPriceApi, type CatalogPriceItem } from '@/services/catalog-price';
-
-function fmt(n: number) {
-  return new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 }).format(n);
-}
-
-function formatDate(value?: string | null) {
-  if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('ru-RU');
-}
 
 interface Props {
   categoryId: string;
@@ -28,6 +27,9 @@ export function PriceSection({ categoryId, search }: Props) {
   const [items, setItems] = useState<CatalogPriceItem[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [retryKey, setRetryKey] = useState(0);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [draft, setDraft] = useState<PriceItemDraft | null>(null);
+  const [savingId, setSavingId] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -51,7 +53,38 @@ export function PriceSection({ categoryId, search }: Props) {
   }, [categoryId, isCpSection, retryKey]);
 
   const filtered = items.filter((item) => !search || item.name.toLowerCase().includes(search.toLowerCase()));
-  const columnCount = isCpSection ? 6 : 5;
+  const columnCount = isCpSection ? 7 : 6;
+
+  const startEdit = (item: CatalogPriceItem) => {
+    setEditingId(item.id);
+    setDraft(toPriceItemDraft(item));
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setDraft(null);
+  };
+
+  const commitEdit = async () => {
+    if (editingId === null || !draft) return;
+    const problem = validatePriceItemDraft(draft);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    setSavingId(editingId);
+    try {
+      const updated = await catalogPriceApi.update(editingId, priceDraftToPayload(draft));
+      setItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      toast.success('Позиция прайса обновлена');
+      setEditingId(null);
+      setDraft(null);
+    } catch (error) {
+      toast.error(`Не удалось сохранить позицию: ${apiErrorMessage(error)}`);
+    } finally {
+      setSavingId(null);
+    }
+  };
 
   return (
     <div>
@@ -82,6 +115,7 @@ export function PriceSection({ categoryId, search }: Props) {
             <TableHead className="text-right">Цена, руб. с НДС</TableHead>
             {isCpSection && <TableHead>Источник</TableHead>}
             <TableHead>Примечание</TableHead>
+            <TableHead className="w-16 text-right"><span className="sr-only">Действия</span></TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -99,24 +133,19 @@ export function PriceSection({ categoryId, search }: Props) {
             </TableCell></TableRow>
           )}
           {state === 'ready' && filtered.map((item, index) => (
-            <TableRow key={item.id} className="hover:bg-accent/50">
-              <TableCell className="text-muted-foreground">{index + 1}</TableCell>
-              <TableCell className="font-medium max-w-md">{item.name}</TableCell>
-              <TableCell>
-                <Badge variant="secondary" className="font-normal">{item.unit}</Badge>
-              </TableCell>
-              <TableCell className="text-right font-medium whitespace-nowrap">
-                {fmt(Number(item.price))}
-                {item.is_monthly && <span className="typo-descriptor block text-xs">₽/мес</span>}
-              </TableCell>
-              {isCpSection && (
-                <TableCell className="text-sm">
-                  <span className="block">{item.category === 'price-from-cp' ? 'Добавлена из КП' : 'Изменена из КП'}</span>
-                  <span className="typo-descriptor text-xs">{formatDate(item.cp_saved_at)}</span>
-                </TableCell>
-              )}
-              <TableCell className="text-muted-foreground text-sm max-w-[200px]">{item.vat_note}</TableCell>
-            </TableRow>
+            <PriceItemRow
+              key={item.id}
+              item={item}
+              index={index}
+              showSource={isCpSection}
+              editing={editingId === item.id}
+              draft={editingId === item.id ? draft : null}
+              saving={savingId === item.id}
+              onStartEdit={() => startEdit(item)}
+              onCancelEdit={cancelEdit}
+              onCommitEdit={() => void commitEdit()}
+              onDraftChange={setDraft}
+            />
           ))}
         </TableBody>
       </Table>

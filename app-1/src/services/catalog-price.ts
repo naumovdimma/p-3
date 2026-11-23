@@ -36,6 +36,15 @@ export interface SaveCpPriceResult {
   created: boolean;
 }
 
+/** Fields the reference book may change on an existing price position. */
+export interface UpdateCatalogPricePayload {
+  name?: string;
+  unit?: string;
+  price?: number;
+  vat_note?: string;
+  is_monthly?: boolean;
+}
+
 /** The API is the source of truth; this client deliberately has no local fallback. */
 export const catalogPriceApi = {
   async list(options: { category?: string; origin?: CatalogPriceOrigin } = {}) {
@@ -49,5 +58,9 @@ export const catalogPriceApi = {
   async saveFromCp(payload: SaveCpPricePayload) {
     const result = await http.post<SaveCpPriceResult>('/catalog-price-item/save-from-cp', payload);
     return { ...result, item: { ...result.item, note: result.item.vat_note ?? '' } };
+  },
+  async update(id: number, payload: UpdateCatalogPricePayload) {
+    const item = await http.patch<CatalogPriceItem>(`/catalog-price-item/${id}`, payload);
+    return { ...item, price: Number(item.price), note: item.vat_note ?? '' };
   },
 };
