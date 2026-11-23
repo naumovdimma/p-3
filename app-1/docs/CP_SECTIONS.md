@@ -31,9 +31,9 @@ titles are fixed; titles can be overridden per proposal.
 
 - A new position gets its block from the price category
   (`sectionForCategory`); unknown categories fall back to `other`.
-- The price picker has a «Позиции добавляются в блок КП» selector. `Авто по
-  категории прайса` keeps the category rule; an explicit block overrides it for
-  the positions added next.
+- The price picker has a single category selector; the block of the next
+  positions follows from that category and is shown as a hint under the
+  selector, so the picker never asks for the same choice twice.
 - The row editor has a «Раздел КП» selector, which moves an existing line to
   another block without changing its price or quantity.
 - Block titles are renamed right in the table heading and stored per proposal in

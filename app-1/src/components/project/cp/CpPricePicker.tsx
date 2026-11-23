@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { cpSectionTitle, sectionForCategory } from '@/lib/cp-sections';
 import { refCategories } from '@/services/references-data';
 import type { CatalogPriceItem } from '@/services/catalog-price';
 
@@ -22,10 +23,8 @@ interface Props {
   scopes: Array<{ id: string; label: string }>;
   scopeId: string;
   onScopeChange: (scopeId: string) => void;
-  /** "auto" keeps the section derived from the price category. */
-  sections: Array<{ key: string; label: string }>;
-  sectionValue: string;
-  onSectionValueChange: (value: string) => void;
+  /** Переименованные заголовки разделов КП (ключ раздела → заголовок). */
+  sectionTitles: Record<string, string>;
   /** Catalog ids already picked for the current scope. */
   selectedPriceIds: Set<string>;
   onToggle: (item: CatalogPriceItem, checked: boolean) => void;
@@ -43,9 +42,7 @@ export function CpPricePicker({
   scopes,
   scopeId,
   onScopeChange,
-  sections,
-  sectionValue,
-  onSectionValueChange,
+  sectionTitles,
   selectedPriceIds,
   onToggle,
   formatPrice,
@@ -55,6 +52,10 @@ export function CpPricePicker({
     const matchCategory = activeCategory === 'all' || item.category === activeCategory;
     return matchSearch && matchCategory;
   }), [catalog, search, activeCategory]);
+
+  // Блок КП выводится из категории прайса; отдельный выбор блока не нужен —
+  // позицию всегда можно перенести в настройках самой строки.
+  const targetSection = activeCategory === 'all' ? null : sectionForCategory(activeCategory);
 
   return (
     <div className="space-y-3">
@@ -97,20 +98,11 @@ export function CpPricePicker({
         </SelectContent>
       </Select>
 
-      <div className="space-y-1.5">
-        <Label className="typo-descriptor">Позиции добавляются в блок КП</Label>
-        <Select value={sectionValue} onValueChange={onSectionValueChange}>
-          <SelectTrigger className="w-full h-8 text-sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="auto">Авто по категории прайса</SelectItem>
-            {sections.map((section) => (
-              <SelectItem key={section.key} value={section.key}>{section.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+      <p className="typo-descriptor text-xs text-muted-foreground -mt-1">
+        {targetSection
+          ? `Позиции попадут в блок «${cpSectionTitle(targetSection, sectionTitles)}». Блок можно поменять в настройках позиции.`
+          : 'Блок каждой позиции определится по категории прайса; поменять можно в настройках позиции.'}
+      </p>
 
       <div className="relative">
         <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
