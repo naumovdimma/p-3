@@ -238,7 +238,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
     )));
   };
 
-  const updateLine = (key: string, patch: Pick<CpLine, 'name' | 'unit' | 'price' | 'isMonthly'>) => {
+  const updateLine = (key: string, patch: Pick<CpLine, 'name' | 'unit' | 'price' | 'qty' | 'isMonthly'>) => {
     setLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
   };
 

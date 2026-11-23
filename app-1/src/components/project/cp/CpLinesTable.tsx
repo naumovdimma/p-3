@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type KeyboardEvent } from 'react';
 import { Check, Loader2, MapPin, Minus, Package, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -8,19 +8,19 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import {
   groupLinesByScope,
   lineNeedsPriceUpdate,
-  normalizePrice,
   type CpLine,
   type CpLineView,
   type CpScope,
 } from '@/lib/cp-constructor';
+import {
+  draftToPatch,
+  draftWithPrice,
+  draftWithQty,
+  draftWithTotal,
+  toLineDraft,
+  type CpLineDraft,
+} from '@/lib/cp-line-draft';
 import type { CatalogPriceItem } from '@/services/catalog-price';
-
-interface LineDraft {
-  name: string;
-  unit: string;
-  price: string;
-  isMonthly: boolean;
-}
 
 interface Props {
   lines: CpLine[];
@@ -32,14 +32,10 @@ interface Props {
   savingKey: string | null;
   onQtyChange: (key: string, delta: number) => void;
   onRemove: (key: string) => void;
-  onUpdate: (key: string, patch: Pick<CpLine, 'name' | 'unit' | 'price' | 'isMonthly'>) => void;
+  onUpdate: (key: string, patch: Pick<CpLine, 'name' | 'unit' | 'price' | 'qty' | 'isMonthly'>) => void;
   onSaveToPrice: (line: CpLine) => void;
   onAddManual: () => void;
   formatPrice: (value: number) => string;
-}
-
-function toDraft(line: CpLine): LineDraft {
-  return { name: line.name, unit: line.unit, price: String(line.price ?? ''), isMonthly: line.isMonthly };
 }
 
 function LineStatus({ line, catalog }: { line: CpLine; catalog: CatalogPriceItem[] }) {
@@ -56,10 +52,10 @@ interface RowProps {
   line: CpLineView;
   catalog: CatalogPriceItem[];
   editing: boolean;
-  draft: LineDraft | null;
+  draft: CpLineDraft | null;
   savingKey: string | null;
   formatPrice: (value: number) => string;
-  onDraftChange: (draft: LineDraft) => void;
+  onDraftChange: (draft: CpLineDraft) => void;
   onStartEdit: () => void;
   onCancelEdit: () => void;
   onCommitEdit: () => void;
@@ -85,7 +81,16 @@ function LineRow({
   onSaveToPrice,
 }: RowProps) {
   const needsUpdate = lineNeedsPriceUpdate(line, catalog);
-  const draftTotal = draft ? normalizePrice(draft.price) * line.qty : line.total;
+  /** Enter confirms the whole row, Escape drops the edits. */
+  const handleEditorKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      onCommitEdit();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      onCancelEdit();
+    }
+  };
   return (
     <TableRow className={editing ? 'bg-muted/20' : undefined}>
       <TableCell className="py-2 px-3">
@@ -97,6 +102,7 @@ function LineRow({
               className="h-8 text-sm"
               value={draft.name}
               placeholder="Название позиции"
+              onKeyDown={handleEditorKeyDown}
               onChange={(event) => onDraftChange({ ...draft, name: event.target.value })}
             />
             <div className="flex flex-wrap items-center gap-1.5">
@@ -104,16 +110,18 @@ function LineRow({
                 aria-label="Ед. изм."
                 className="h-7 w-24 text-xs"
                 value={draft.unit}
+                onKeyDown={handleEditorKeyDown}
                 onChange={(event) => onDraftChange({ ...draft, unit: event.target.value })}
               />
               <Input
-                aria-label="Цена, ₽"
+                aria-label="Цена за единицу, ₽"
                 className="h-7 w-28 text-xs"
                 type="number"
                 min={0}
                 step="0.01"
                 value={draft.price}
-                onChange={(event) => onDraftChange({ ...draft, price: event.target.value })}
+                onKeyDown={handleEditorKeyDown}
+                onChange={(event) => onDraftChange(draftWithPrice(draft, event.target.value))}
               />
               <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Switch
@@ -124,7 +132,7 @@ function LineRow({
               </label>
             </div>
             <p className="typo-descriptor text-muted-foreground">
-              Правки сохраняются в КП. В прайс — отдельной кнопкой после сохранения.
+              Правки сохраняются в КП. Сумма считается по количеству: измените сумму — пересчитается цена за единицу.
             </p>
           </div>
         ) : (
@@ -142,27 +150,55 @@ function LineRow({
         )}
       </TableCell>
       <TableCell className="py-2 px-3">
-        <div className="flex items-center justify-center gap-1">
-          <button
-            type="button"
-            aria-label={`Уменьшить количество «${line.name}»`}
-            onClick={() => onQtyChange(line.key, -1)}
-            className="p-0.5 rounded hover:bg-accent"
-          >
-            <Minus size={12} />
-          </button>
-          <span className="w-8 text-center font-mono text-sm">{line.qty}</span>
-          <button
-            type="button"
-            aria-label={`Увеличить количество «${line.name}»`}
-            onClick={() => onQtyChange(line.key, 1)}
-            className="p-0.5 rounded hover:bg-accent"
-          >
-            <Plus size={12} />
-          </button>
-        </div>
+        {editing && draft ? (
+          <Input
+            aria-label="Кол-во"
+            className="mx-auto h-7 w-16 text-center font-mono text-xs"
+            type="number"
+            min={1}
+            step={1}
+            value={draft.qty}
+            onKeyDown={handleEditorKeyDown}
+            onChange={(event) => onDraftChange(draftWithQty(draft, event.target.value))}
+          />
+        ) : (
+          <div className="flex items-center justify-center gap-1">
+            <button
+              type="button"
+              aria-label={`Уменьшить количество «${line.name}»`}
+              onClick={() => onQtyChange(line.key, -1)}
+              className="p-0.5 rounded hover:bg-accent"
+            >
+              <Minus size={12} />
+            </button>
+            <span className="w-8 text-center font-mono text-sm">{line.qty}</span>
+            <button
+              type="button"
+              aria-label={`Увеличить количество «${line.name}»`}
+              onClick={() => onQtyChange(line.key, 1)}
+              className="p-0.5 rounded hover:bg-accent"
+            >
+              <Plus size={12} />
+            </button>
+          </div>
+        )}
       </TableCell>
-      <TableCell className="py-2 px-3 text-right font-mono font-medium">{formatPrice(draftTotal)}</TableCell>
+      <TableCell className="py-2 px-3 text-right font-mono font-medium">
+        {editing && draft ? (
+          <Input
+            aria-label="Сумма, ₽"
+            className="ml-auto h-7 w-28 text-right font-mono text-xs"
+            type="number"
+            min={0}
+            step="0.01"
+            value={draft.total}
+            onKeyDown={handleEditorKeyDown}
+            onChange={(event) => onDraftChange(draftWithTotal(draft, event.target.value))}
+          />
+        ) : (
+          formatPrice(line.total)
+        )}
+      </TableCell>
       <TableCell className="py-2 pr-2">
         {editing ? (
           <div className="flex items-center justify-end gap-0.5">
@@ -203,7 +239,7 @@ function LineRow({
             <button
               type="button"
               aria-label={`Изменить «${line.name}»`}
-              title="Изменить название, единицу или цену"
+              title="Изменить название, количество, цену или сумму"
               onClick={onStartEdit}
               className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground"
             >
@@ -240,22 +276,17 @@ export function CpLinesTable({
   formatPrice,
 }: Props) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [draft, setDraft] = useState<LineDraft | null>(null);
+  const [draft, setDraft] = useState<CpLineDraft | null>(null);
   const grouped = groupLinesByScope(lines, scopes);
 
   const startEdit = (line: CpLine) => {
     setEditingKey(line.key);
-    setDraft(toDraft(line));
+    setDraft(toLineDraft(line));
   };
 
   const commitEdit = () => {
     if (!editingKey || !draft || !draft.name.trim()) return;
-    onUpdate(editingKey, {
-      name: draft.name.trim(),
-      unit: draft.unit.trim() || 'комплект',
-      price: normalizePrice(draft.price),
-      isMonthly: draft.isMonthly,
-    });
+    onUpdate(editingKey, draftToPatch(draft));
     setEditingKey(null);
     setDraft(null);
   };
@@ -273,7 +304,7 @@ export function CpLinesTable({
     const line = lines.find((item) => item.key === focusKey);
     if (line) {
       setEditingKey(line.key);
-      setDraft(toDraft(line));
+      setDraft(toLineDraft(line));
     }
     onFocusHandled();
     // eslint-disable-next-line react-hooks/exhaustive-deps
