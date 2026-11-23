@@ -115,6 +115,30 @@ Only `director` and `admin` (the existing managing roles) may inspect all
 statuses or create/update/delete rows. No publish permission was confirmed in
 the existing matrix, so no new permission was introduced.
 
+### Positions saved from the КП constructor
+
+`POST /api/catalog-price-item/save-from-cp` stores a CP line in the shared price
+list. The body is `{ mode: 'create' | 'update', id?, name, unit, price,
+is_monthly?, vat_note? }` and the response is `{ item, created }`.
+
+* `create` always writes a published row in the `price-from-cp` category with a
+  generated `cp-N` code, so the author can pick the position in the next
+  proposal immediately.
+* `update` corrects the row referenced by `id` (name, unit, price, recurrence)
+  and keeps its category, code and status.
+* Both modes stamp `cp_saved_at`, which is what the "Из КП" reference section
+  lists. `GET /api/catalog-price-item?origin=cp` returns those rows newest
+  first.
+
+`is_monthly` states whether a position is billed per calendar month; it replaces
+the former category-name heuristic for new rows while the frontend still falls
+back to `price-maintenance`/`price-channels` for older data.
+
+The write path uses the `CP_FORMERS` role set (project editors). Catalog
+managers keep their separate REST create/update/delete permissions. The CP author
+chooses between updating the source row and creating a new one; the API never
+overwrites a price row implicitly.
+
 The development migration is designed to seed the existing static XLSX-derived `mockPriceItems`
 catalog as published rows. This is a migration provenance note, not a production
 data import; production was not migrated or published. `safeDown()` drops only

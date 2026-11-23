@@ -28,6 +28,13 @@ final class AuthorizationService
     public const EMPLOYEE_READ = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin', 'tech_director', 'agent'];
     public const FINANCE = ['director', 'deputy_director', 'chief_accountant', 'accountant', 'admin'];
 
+    /**
+     * Roles that may prepare a commercial proposal. Forming a CP writes the
+     * project sales snapshot, which already requires project update rights.
+     * The same roles may store a CP position in the shared price list.
+     */
+    public const CP_FORMERS = self::FULL;
+
     private const ALL = ['director', 'deputy_director', 'chief_accountant', 'accountant', 'tech_director', 'engineer', 'head_manager', 'object_manager', 'designer', 'supply', 'tender_specialist', 'commissioning_engineer', 'service_engineer', 'installation_team', 'admin', 'agent'];
 
     public static function currentUser(): User
@@ -74,6 +81,9 @@ final class AuthorizationService
         if (in_array($action, ['index', 'view', 'counts'], true)) {
             return 'read';
         }
+        if ($action === 'save-from-cp') {
+            return 'save-from-cp';
+        }
         if (in_array($action, ['create', 'upsert', 'bulk-upsert', 'create-contract-pair'], true)) {
             return 'create';
         }
@@ -114,7 +124,7 @@ final class AuthorizationService
             'contact' => ['read' => self::LEADS],
         'employee' => ['read' => self::EMPLOYEE_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'role' => ['read' => ['director', 'admin']],
-            'catalog-price-item' => ['read' => self::ALL, 'create' => self::CATALOG_MANAGERS, 'update' => self::CATALOG_MANAGERS, 'delete' => self::CATALOG_MANAGERS],
+            'catalog-price-item' => ['read' => self::ALL, 'create' => self::CATALOG_MANAGERS, 'update' => self::CATALOG_MANAGERS, 'delete' => self::CATALOG_MANAGERS, 'save-from-cp' => self::CP_FORMERS],
             'legal-entity' => ['read' => self::ALL, 'create' => self::CATALOG_MANAGERS, 'update' => self::CATALOG_MANAGERS, 'delete' => self::CATALOG_MANAGERS],
             'checklist-template' => ['read' => self::ALL, 'create' => self::CATALOG_MANAGERS, 'update' => self::CATALOG_MANAGERS, 'delete' => self::CATALOG_MANAGERS],
             'checklist-item' => ['read' => self::ALL, 'create' => self::CATALOG_MANAGERS, 'update' => self::CATALOG_MANAGERS, 'delete' => self::CATALOG_MANAGERS],

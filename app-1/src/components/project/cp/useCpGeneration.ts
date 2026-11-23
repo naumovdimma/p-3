@@ -1,0 +1,153 @@
+import { useState } from 'react';
+import { toast } from 'sonner';
+import type { CPEntityPricing, CPVersion, Project, SalesStage } from '@/types/project';
+import type { DocumentTemplateMetadata } from '@/services/document-templates';
+import { filesApi } from '@/services/api';
+import { downloadBlob } from '@/services/docx-generators';
+import type { LegalEntity } from '@/services/legal-entities';
+import { toPdfCompany } from '@/services/legal-entities';
+import { generateCPXlsx } from '@/services/cp-xlsx-generator';
+import { generateProjectCpByTemplate } from '@/services/cp-template-renderer';
+import { isLineValid, versionItemsFromLines, type CpLine, type CpLineView } from '@/lib/cp-constructor';
+
+interface Params {
+  project: Project;
+  sales: SalesStage;
+  lines: CpLine[];
+  oneTimeItems: CpLineView[];
+  monthlyItems: CpLineView[];
+  finalOneTime: number;
+  finalMonthly: number;
+  selectedEntityIds: string[];
+  selectedEntities: LegalEntity[];
+  baseEntityPricing: Record<string, CPEntityPricing>;
+  getEntityPricing: (entity: LegalEntity) => CPEntityPricing;
+  getEntityTemplate: (entity: LegalEntity) => DocumentTemplateMetadata;
+  updateSales: (partial: Partial<SalesStage>) => Promise<void>;
+  onOpenChange: (open: boolean) => void;
+  onGenerated?: (blob: Blob, fileName: string) => void;
+}
+
+/**
+ * Generates one PDF and one Excel proposal per selected legal entity, uploads
+ * them, and stores a CP version with the effective line values.
+ */
+export function useCpGeneration({
+  project,
+  sales,
+  lines,
+  oneTimeItems,
+  monthlyItems,
+  finalOneTime,
+  finalMonthly,
+  selectedEntityIds,
+  selectedEntities,
+  baseEntityPricing,
+  getEntityPricing,
+  getEntityTemplate,
+  updateSales,
+  onOpenChange,
+  onGenerated,
+}: Params) {
+  const [generating, setGenerating] = useState(false);
+
+  const generate = async () => {
+    setGenerating(true);
+    try {
+      if (selectedEntities.length === 0) {
+        toast.error('Выберите хотя бы одно юр. лицо');
+        return;
+      }
+      if (lines.some((line) => !isLineValid(line))) {
+        toast.error('У всех позиций должно быть название');
+        return;
+      }
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const generated: Array<{ blob: Blob; fileName: string; mime: string }> = [];
+      const nextPricing: Record<string, CPEntityPricing> = { ...baseEntityPricing };
+      for (const entity of selectedEntities) {
+        const pricing = getEntityPricing(entity);
+        const template = getEntityTemplate(entity);
+        const blob = generateProjectCpByTemplate(template, project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
+        const safeLabel = entity.name.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 40);
+        const fileName = `КП_${project.request_number}_${safeLabel}_v${pricing.version + 1}_${dateStr}.pdf`;
+        const xlsxBlob = await generateCPXlsx(project, oneTimeItems, monthlyItems, pricing.final_price, finalMonthly, undefined, toPdfCompany(entity));
+        const xlsxName = fileName.replace(/\.pdf$/i, '.xlsx');
+        generated.push({ blob, fileName, mime: 'application/pdf' });
+        generated.push({ blob: xlsxBlob, fileName: xlsxName, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        nextPricing[entity.id] = {
+          ...pricing,
+          template_id: String(template.id),
+          version: pricing.version + 1,
+          files: [fileName, xlsxName],
+          updated_at: new Date().toISOString(),
+        };
+      }
+
+      if (generated.length === 0) {
+        toast.error('Нет позиций для генерации');
+        return;
+      }
+
+      for (const file of generated) {
+        if (onGenerated) {
+          onGenerated(file.blob, file.fileName);
+        } else {
+          const upload = new File([file.blob], file.fileName, { type: file.mime });
+          try {
+            await filesApi.upload(project.id, upload, 'cp');
+          } catch (error) {
+            console.error('Failed to upload CP to backend', error);
+            throw new Error(`Не удалось сохранить файл «${file.fileName}»`);
+          }
+        }
+        if (file.mime === 'application/pdf') {
+          const url = URL.createObjectURL(file.blob);
+          window.open(url, '_blank');
+        } else {
+          downloadBlob(file.blob, file.fileName);
+        }
+      }
+
+      // The versions/cards read project files through useProjectFiles. Notify
+      // that hook after the uploads finish so generated links become available
+      // immediately, without leaving stale placeholders.
+      window.dispatchEvent(new CustomEvent('project-files-changed', {
+        detail: { projectId: project.id },
+      }));
+
+      const nextVersion: CPVersion = {
+        id: `cpv-${Date.now()}`,
+        version: (sales.cp_versions?.length ?? 0) + 1,
+        created_at: new Date().toISOString(),
+        total_one_time: finalOneTime,
+        total_monthly: finalMonthly,
+        files: generated.map((file) => file.fileName),
+        items: versionItemsFromLines(lines),
+      };
+      await updateSales({
+        cp_generated: true,
+        cp_status: 'generated',
+        // Do not carry the removed user-facing КП kind into new snapshots.
+        cp_kind: undefined,
+        cp_entity_pricing: nextPricing,
+        cp_legal_entity_ids: selectedEntityIds,
+        cp_versions: [...(sales.cp_versions ?? []), nextVersion],
+        cp_outcome: sales.cp_outcome && sales.cp_outcome !== 'pending' ? 'pending' : (sales.cp_outcome ?? 'pending'),
+      });
+      toast.success(
+        generated.length > 1
+          ? `Сформировано КП: ${generated.length}`
+          : (sales.cp_generated ? 'КП переформировано' : 'КП сформировано'),
+      );
+      onOpenChange(false);
+    } catch (error) {
+      console.error('CP generation failed', error);
+      toast.error(`Ошибка генерации КП: ${error instanceof Error && error.message ? error.message : 'неизвестная ошибка'}`);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  return { generating, generate };
+}

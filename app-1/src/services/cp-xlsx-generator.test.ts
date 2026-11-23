@@ -35,4 +35,41 @@ describe('generateCPXlsx', () => {
     expect(sheet?.getCell('I19').numFmt).toContain('₽');
     expect(sheet?.getImages().length).toBeGreaterThanOrEqual(2);
   });
+
+  it('prints a position added in the CP constructor with its own price', async () => {
+    const project = {
+      request_number: '43',
+      client_name: 'ООО Заказчик',
+      address: 'г. Москва',
+      sites: [{ id: 'site-1', address: 'г. Москва, ул. Тестовая, 1' }],
+      sales: { questionnaire_data: { full_name: 'ООО Заказчик' } },
+    } as unknown as Project;
+    // Shape produced by enrichLines() for a line that has no price list row.
+    const manualLine = [{
+      key: 'cp-line-1',
+      priceId: null,
+      siteId: 'site-1',
+      name: 'Авторская позиция',
+      unit: 'услуга',
+      price: 9999,
+      qty: 2,
+      isMonthly: false,
+      item: { name: 'Авторская позиция', unit: 'услуга', price: 9999 },
+      total: 19998,
+    }];
+
+    const blob = await generateCPXlsx(project, manualLine, [], 19998, 0);
+    const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(blob);
+    });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(bytes);
+    const sheet = workbook.getWorksheet('КП');
+    expect(sheet?.getCell('D19').value).toBe('Авторская позиция');
+    expect(sheet?.getCell('G19').value).toBe('2/услуга');
+    expect(sheet?.getCell('I19').value).toBe(19998);
+  });
 });

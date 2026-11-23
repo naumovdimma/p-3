@@ -1,11 +1,11 @@
 import {
-  Package, Cable, Hammer, PenTool, Wrench, Radio, Shield, ListChecks, ClipboardCheck, Receipt, Building2, Repeat,
+  Package, Cable, Hammer, PenTool, Wrench, Radio, Shield, ListChecks, ClipboardCheck, ClipboardList, Receipt, Building2, Repeat,
 } from 'lucide-react';
 import { refCategories } from '@/services/references-data';
 import { cn } from '@/lib/utils';
 
 const iconMap: Record<string, React.ElementType> = {
-  Package, Cable, Hammer, PenTool, Wrench, Radio, Shield, ListChecks, ClipboardCheck, Receipt, Building2, Repeat,
+  Package, Cable, Hammer, PenTool, Wrench, Radio, Shield, ListChecks, ClipboardCheck, ClipboardList, Receipt, Building2, Repeat,
 };
 
 interface Props {

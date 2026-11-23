@@ -12,12 +12,42 @@ export interface CatalogPriceItem {
   note: string;
   status: 'draft' | 'published' | 'archived';
   sort_order: number;
+  /** True when the position is billed for a calendar month. */
+  is_monthly?: boolean;
+  /** Set when the position was added or changed in the КП constructor. */
+  cp_saved_at?: string | null;
+}
+
+export type CatalogPriceOrigin = 'cp';
+
+export interface SaveCpPricePayload {
+  /** Update the catalog row the КП line came from, or create a separate position. */
+  mode: 'create' | 'update';
+  id?: number;
+  name: string;
+  unit: string;
+  price: number;
+  is_monthly?: boolean;
+  vat_note?: string;
+}
+
+export interface SaveCpPriceResult {
+  item: CatalogPriceItem;
+  created: boolean;
 }
 
 /** The API is the source of truth; this client deliberately has no local fallback. */
 export const catalogPriceApi = {
-  async list(category?: string) {
-    const items = await http.get<CatalogPriceItem[]>('/catalog-price-item', { category });
+  async list(options: { category?: string; origin?: CatalogPriceOrigin } = {}) {
+    const items = await http.get<CatalogPriceItem[]>('/catalog-price-item', {
+      category: options.category,
+      origin: options.origin,
+    });
     return items.map((item) => ({ ...item, note: item.vat_note ?? '' }));
+  },
+  /** Store a CP line in the shared price list (create a position or update its source). */
+  async saveFromCp(payload: SaveCpPricePayload) {
+    const result = await http.post<SaveCpPriceResult>('/catalog-price-item/save-from-cp', payload);
+    return { ...result, item: { ...result.item, note: result.item.vat_note ?? '' } };
   },
 };

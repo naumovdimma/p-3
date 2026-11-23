@@ -24,6 +24,7 @@ export const refCategories: RefCategory[] = [
   { id: 'price-design', group: 'Прайс', label: 'Проектирование', icon: 'PenTool' },
   { id: 'price-maintenance', group: 'Прайс', label: 'Техобслуживание', icon: 'Wrench' },
   { id: 'price-channels', group: 'Прайс', label: 'Каналы связи', icon: 'Radio' },
+  { id: 'price-from-cp', group: 'Прайс', label: 'Из КП', icon: 'ClipboardList' },
   { id: 'roles', group: 'Система', label: 'Роли', icon: 'Shield' },
   { id: 'task-patterns', group: 'Задачи', label: 'Паттерны задач проектов', icon: 'ListChecks' },
   { id: 'monthly-task-patterns', group: 'Задачи', label: 'Паттерны задач ТО', icon: 'Repeat' },
