@@ -23,7 +23,7 @@ interface Props {
 export function CpSaveToPriceDialog({ line, source, saving, onOpenChange, onChoose, formatPrice }: Props) {
   return (
     <Dialog open={Boolean(line)} onOpenChange={(open) => { if (!saving) onOpenChange(open); }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <PackagePlus size={18} /> Сохранить позицию в прайс
@@ -34,17 +34,17 @@ export function CpSaveToPriceDialog({ line, source, saving, onOpenChange, onChoo
         </DialogHeader>
 
         {line && (
-          <div className="space-y-2 text-sm">
-            <div className="rounded-lg border border-border p-3 space-y-1">
+          <div className="min-w-0 space-y-2 text-sm">
+            <div className="min-w-0 rounded-lg border border-border p-3 space-y-1">
               <p className="typo-descriptor">В прайсе</p>
-              <p className="font-medium">{source?.name ?? '—'}</p>
+              <p className="font-medium break-words">{source?.name ?? '—'}</p>
               <p className="typo-descriptor">
                 {source ? `${formatPrice(source.price)} / ${source.unit}` : 'Строка прайса недоступна'}
               </p>
             </div>
-            <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-1">
+            <div className="min-w-0 rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-1">
               <p className="typo-descriptor">В этом КП</p>
-              <p className="font-medium">{line.name}</p>
+              <p className="font-medium break-words">{line.name}</p>
               <p className="typo-descriptor">{formatPrice(line.price)} / {line.unit}</p>
             </div>
             <p className="typo-descriptor text-muted-foreground">
@@ -54,9 +54,9 @@ export function CpSaveToPriceDialog({ line, source, saving, onOpenChange, onChoo
           </div>
         )}
 
-        <DialogFooter className="gap-2 sm:justify-between">
+        <DialogFooter className="gap-2 sm:justify-between sm:space-x-0">
           <Button variant="ghost" disabled={saving} onClick={() => onOpenChange(false)}>Отмена</Button>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" disabled={saving} onClick={() => onChoose('create')}>
               {saving ? <Loader2 size={14} className="animate-spin" /> : null} Создать новую
             </Button>
