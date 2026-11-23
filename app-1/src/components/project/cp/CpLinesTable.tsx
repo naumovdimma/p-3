@@ -105,34 +105,28 @@ function LineRow({
               onKeyDown={handleEditorKeyDown}
               onChange={(event) => onDraftChange({ ...draft, name: event.target.value })}
             />
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Input
-                aria-label="Ед. изм."
-                className="h-7 w-24 text-xs"
-                value={draft.unit}
-                onKeyDown={handleEditorKeyDown}
-                onChange={(event) => onDraftChange({ ...draft, unit: event.target.value })}
-              />
-              <Input
-                aria-label="Цена за единицу, ₽"
-                className="h-7 w-28 text-xs"
-                type="number"
-                min={0}
-                step="0.01"
-                value={draft.price}
-                onKeyDown={handleEditorKeyDown}
-                onChange={(event) => onDraftChange(draftWithPrice(draft, event.target.value))}
-              />
-              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="flex flex-col gap-0.5">
+                <span className="typo-descriptor text-[10px] text-muted-foreground">Ед. изм.</span>
+                <Input
+                  aria-label="Ед. изм."
+                  className="h-7 w-24 text-xs"
+                  value={draft.unit}
+                  placeholder="шт, м, мес"
+                  onKeyDown={handleEditorKeyDown}
+                  onChange={(event) => onDraftChange({ ...draft, unit: event.target.value })}
+                />
+              </label>
+              <label className="flex items-center gap-1.5 pb-1 text-xs text-muted-foreground">
                 <Switch
                   checked={draft.isMonthly}
                   onCheckedChange={(checked) => onDraftChange({ ...draft, isMonthly: checked })}
                 />
-                Ежемесячная
+                В месяц
               </label>
             </div>
             <p className="typo-descriptor text-muted-foreground">
-              Правки сохраняются в КП. Сумма считается по количеству: измените сумму — пересчитается цена за единицу.
+              Сумма = количество × цена. Измените сумму — пересчитается цена за единицу.
             </p>
           </div>
         ) : (
@@ -140,7 +134,7 @@ function LineRow({
             <div className="min-w-0">
               <p className="typo-text text-sm">{line.name}</p>
               <p className="typo-descriptor text-xs">
-                {formatPrice(line.price)} / {line.unit}{line.isMonthly ? ' · в месяц' : ''}
+                {line.unit}{line.isMonthly ? ' · в месяц' : ''}
               </p>
             </div>
             <div className="shrink-0 pt-0.5">
@@ -181,6 +175,22 @@ function LineRow({
               <Plus size={12} />
             </button>
           </div>
+        )}
+      </TableCell>
+      <TableCell className="py-2 px-3 text-right font-mono">
+        {editing && draft ? (
+          <Input
+            aria-label="Цена за единицу, ₽"
+            className="ml-auto h-7 w-28 text-right font-mono text-xs"
+            type="number"
+            min={0}
+            step="0.01"
+            value={draft.price}
+            onKeyDown={handleEditorKeyDown}
+            onChange={(event) => onDraftChange(draftWithPrice(draft, event.target.value))}
+          />
+        ) : (
+          formatPrice(line.price)
         )}
       </TableCell>
       <TableCell className="py-2 px-3 text-right font-mono font-medium">
@@ -311,20 +321,21 @@ export function CpLinesTable({
   }, [focusKey]);
 
   const renderTable = (rows: CpLineView[], emptyLabel: string) => (
-    <div className="rounded-md border border-border overflow-hidden">
+    <div className="rounded-md border border-border overflow-x-auto">
       <Table>
         <TableHeader>
           <TableRow className="bg-muted/50">
             <TableHead className="py-2 px-3 typo-descriptor font-medium">Наименование</TableHead>
             <TableHead className="py-2 px-3 typo-descriptor font-medium w-24 text-center">Кол-во</TableHead>
-            <TableHead className="py-2 px-3 typo-descriptor font-medium text-right">Сумма</TableHead>
+            <TableHead className="py-2 px-3 typo-descriptor font-medium w-32 text-right">Цена</TableHead>
+            <TableHead className="py-2 px-3 typo-descriptor font-medium w-32 text-right">Сумма</TableHead>
             <TableHead className="w-24" />
           </TableRow>
         </TableHeader>
         <TableBody>
           {rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={4} className="text-center typo-descriptor py-4">{emptyLabel}</TableCell>
+              <TableCell colSpan={5} className="text-center typo-descriptor py-4">{emptyLabel}</TableCell>
             </TableRow>
           )}
           {rows.map((line) => (
