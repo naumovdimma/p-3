@@ -44,10 +44,10 @@ function BlockRow({
         )}
         <Textarea
           aria-label="Текст фразы"
-          className="min-h-[54px] flex-1 text-sm"
+          className="min-h-[110px] flex-1 text-sm"
           value={block.text}
           placeholder="Текст фразы"
-          rows={2}
+          rows={4}
           onChange={(event) => onChange({ text: event.target.value })}
         />
         {onRemove && (
@@ -62,7 +62,7 @@ function BlockRow({
           </button>
         )}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         {block.custom ? (
           <Select
             value={block.system ?? 'common'}
@@ -119,7 +119,7 @@ export function CpTextBlocksEditor({ blocks, systems, onChange }: Props) {
         </p>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="space-y-4">
         <div className="space-y-2">
           <p className="typo-descriptor text-xs font-semibold">Верхняя надпись</p>
           {docTitle.map((block) => (
@@ -175,8 +175,10 @@ export function CpTextBlocksEditor({ blocks, systems, onChange }: Props) {
           <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => addBlock('note')}>
             <Plus size={13} /> Добавить примечание
           </Button>
+        </div>
 
-          <p className="typo-descriptor text-xs font-semibold pt-1">Итоговые строки</p>
+        <div className="space-y-2">
+          <p className="typo-descriptor text-xs font-semibold">Итоговые строки</p>
           {totals.map((block) => (
             <BlockRow
               key={block.id}
