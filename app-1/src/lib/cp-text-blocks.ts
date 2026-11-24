@@ -16,8 +16,8 @@ const RSO_INTRO =
 const GENERIC_INTRO =
   'Компания готова выполнить работы по монтажу, настройке и техническому обслуживанию систем на объекте Заказчика в соответствии с перечнем позиций ниже.';
 
-const RSO_TITLE = 'СОПРЯЖЕНИЕ через АПУ РСО (VPN канал основной + резервный) — {client}';
-const GENERIC_TITLE = 'Коммерческое предложение на работы и оборудование — {client}';
+const RSO_TITLE = 'СОПРЯЖЕНИЕ через АПУ РСО (VPN канал основной + резервный)';
+const GENERIC_TITLE = 'Коммерческое предложение на работы и оборудование';
 
 const NOTE_RSO_CONTRACT =
   'При выполнении работ по сопряжению с РСО в соответствии с регламентом ГБУ "Система 112" следует учитывать, что при подаче заявки на подключение объекта к РСО г. Москвы необходимо предоставить копию договора на тех.обслуживание системы сопряжения и предоставление канала связи.';
@@ -123,9 +123,12 @@ export function resolveCpTextBlocks(saved: unknown, systems: ProjectSiteSystemKe
   const merged = defaults.map((block) => {
     const override = savedById.get(block.id);
     if (!override) return block;
+    const overrideText = block.kind === 'tableTitle'
+      ? stripTableTitleRecipient(override.text)
+      : override.text;
     return {
       ...block,
-      text: override.text.trim() ? override.text : block.text,
+      text: overrideText.trim() ? overrideText : block.text,
       enabled: override.enabled,
       system: override.system ?? block.system,
     };
@@ -156,14 +159,30 @@ export function createCustomTextBlock(kind: Extract<CPTextBlockKind, 'intro' | '
 
 export interface CpTextValues {
   client?: string;
+  contact?: string;
+  contactPhone?: string;
+  contactEmail?: string;
 }
 
 /** Подставляет реквизиты в шаблон фразы; пустой клиент убирает хвост «—». */
 export function applyCpTextPlaceholders(text: string, values: CpTextValues = {}): string {
   const client = (values.client ?? '').trim();
-  let out = text.replace(/\{client\}/g, client).trim();
+  const contact = (values.contact ?? '').trim();
+  let out = text
+    .replace(/\{client\}/g, client)
+    .replace(/\{contactPhone\}/g, (values.contactPhone ?? '').trim())
+    .replace(/\{contactEmail\}/g, (values.contactEmail ?? '').trim())
+    .replace(/\{contact\}/g, contact)
+    .trim();
   if (!client) out = out.replace(/\s*[—-]\s*$/, '').trim();
   return out;
+}
+
+/** Убирает хвост «— {client}» из сохранённого заголовка таблицы. */
+export function stripTableTitleRecipient(text: string): string {
+  return text
+    .replace(/\s*[—–-]\s*\{\s*(?:client|contact|contactPhone|contactEmail)\s*\}\s*$/i, '')
+    .trim();
 }
 
 function enabledBlocks(blocks: CPTextBlock[], kind: CPTextBlockKind): CPTextBlock[] {

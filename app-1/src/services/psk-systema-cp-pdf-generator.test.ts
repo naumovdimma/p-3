@@ -46,3 +46,22 @@ describe('generatePskSystemaCpPdf', () => {
     expect(PSK_SYSTEMA_SIGNATURE_STAMP_JPG).toMatch(/^data:image\/jpeg;base64,/);
   });
 });
+
+describe('generatePskSystemaCpPdf recipient block', () => {
+  it('adds the customer and contact person lines to the page', async () => {
+    const withoutRecipient = await readBlob(generatePskSystemaCpPdf(sampleData));
+    const withRecipient = await readBlob(generatePskSystemaCpPdf({
+      ...sampleData,
+      recipient: {
+        organization: 'ООО «Ромашка»',
+        contactName: 'Иванов Иван',
+        contactPosition: 'Директор',
+        contactPhone: '+7 900 111-11-11',
+        contactEmail: 'ivan@romashka.ru',
+      },
+    }));
+
+    // Тот же документ с блоком получателя содержит больше отрисованного текста.
+    expect(withRecipient.byteLength).toBeGreaterThan(withoutRecipient.byteLength);
+  });
+});

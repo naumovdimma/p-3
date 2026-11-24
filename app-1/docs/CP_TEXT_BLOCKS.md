@@ -44,17 +44,29 @@ The default intro and table heading also depend on the systems: a project with
   a short debounce, and are also stored when a CP version is generated.
 - «Добавить абзац» and «Добавить примечание» create custom phrases; a custom
   phrase can be bound to a system or left common, and can be deleted.
-- `{client}` in a phrase is replaced with the client name; the placeholder and
-  the trailing dash are removed when the client is empty.
+- Placeholders in a phrase: `{client}` — organization, `{contact}` — contact
+  person, `{contactPhone}` and `{contactEmail}` — their phone and e-mail. An
+  empty value removes the placeholder together with a trailing dash, so a
+  phrase never ends with «—».
+- A saved table heading keeps the client tail from earlier versions; it is
+  stripped on read (`stripTableTitleRecipient`), because the customer is
+  printed in the top-right corner instead.
 
 ## Documents
+
+The customer and their contact person are printed as a separate block in the
+top-right corner of the first page, not inside the table heading. The data
+comes from the CRM card (`src/lib/cp-recipient.ts`): the organization from the
+project, the person from the first filled contact in the questionnaire, with
+position, phone and e-mail when they are present.
 
 `generateCPPdf` and `generateCPXlsx` accept the block list as the trailing
 `textBlocks` argument. When it is omitted, the blocks are read from the project
 (`cpTextBlocksForProject`). PDF prints the intro above the table, the table
 heading, enabled notes in the footer and the edited total labels; Excel uses
 the same texts in rows 14–16, its notes list and grand-total rows. The ПСК
-template keeps its own supplier form and is not affected.
+template keeps its own supplier form and prints the same customer block on the
+right.
 
 Snapshots/versions keep their own line items; the generated files store the
 texts as printed, so regenerating an old version is not required.

@@ -12,6 +12,7 @@ import {
   cpTextBlocksForProject,
   cpTotalLabel,
 } from '@/lib/cp-text-blocks';
+import { cpRecipient, cpRecipientLines } from '@/lib/cp-recipient';
 import {
   R3_MARGIN,
   R3_GREY_FILL,
@@ -86,12 +87,19 @@ export function generateCPPdf(
     ? project.sites
     : [{ id: 'legacy', address: qd?.object_address || project.address || 'г. Москва' }];
   const addressFor = (siteId: string) => siteLabel || (siteId === '__common__' ? 'Все адреса проекта' : sites.find((site) => site.id === siteId)?.address || 'Адрес не указан');
-  const client = qd?.full_name || project.client_name || '';
+  const recipient = cpRecipient(project);
+  const client = recipient.organization;
+  const textValues = {
+    client,
+    contact: recipient.contactName,
+    contactPhone: recipient.contactPhone,
+    contactEmail: recipient.contactEmail,
+  };
   const blocks = textBlocks ?? cpTextBlocksForProject(project);
-  const intro = composeCpIntro(blocks, { client });
-  const docTitle = composeCpDocTitle(blocks, { client });
-  const tableTitle = composeCpTableTitle(blocks, { client }) || TABLE_TITLE_FALLBACK;
-  const notes = composeCpNotes(blocks, { client });
+  const intro = composeCpIntro(blocks, textValues);
+  const docTitle = composeCpDocTitle(blocks, textValues);
+  const tableTitle = composeCpTableTitle(blocks, textValues) || TABLE_TITLE_FALLBACK;
+  const notes = composeCpNotes(blocks, textValues);
   const period = project.sales.cp_deadline
     ? new Date(project.sales.cp_deadline).toLocaleDateString('ru-RU')
     : '40 р.дн.';
@@ -100,6 +108,7 @@ export function generateCPPdf(
     docNumber: String(project.request_number || '').replace(/^\D+/, '') || String(project.request_number || ''),
     title: docTitle,
     intro,
+    customerLines: cpRecipientLines(recipient),
     company,
   });
 
@@ -142,7 +151,7 @@ export function generateCPPdf(
   if (oneTimeItems.length > 0) {
     body.push(
       totalRow(
-        cpTotalLabel(blocks, 'total-one-time', CP_TOTAL_FALLBACKS.oneTime, { client }),
+        cpTotalLabel(blocks, 'total-one-time', CP_TOTAL_FALLBACKS.oneTime, textValues),
         finalOneTime,
         true,
       ),
@@ -151,7 +160,7 @@ export function generateCPPdf(
   if (monthlyItems.length > 0) {
     body.push(
       totalRow(
-        cpTotalLabel(blocks, 'total-monthly', CP_TOTAL_FALLBACKS.monthly, { client }),
+        cpTotalLabel(blocks, 'total-monthly', CP_TOTAL_FALLBACKS.monthly, textValues),
         finalMonthly,
         true,
       ),

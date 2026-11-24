@@ -117,6 +117,10 @@ export function CpTextBlocksEditor({ blocks, systems, onChange }: Props) {
           Верхняя надпись, примечания и итоговые строки печатаются в PDF и Excel.
           Состав фраз зависит от выбранных систем: {systemsLabel}.
         </p>
+        <p className="typo-descriptor text-xs text-muted-foreground">
+          Подстановки: {'{client}'} — заказчик, {'{contact}'} — контактное лицо,
+          {'{contactPhone}'} и {'{contactEmail}'} — телефон и почта контакта.
+        </p>
       </div>
 
       <div className="space-y-4">

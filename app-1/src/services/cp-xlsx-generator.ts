@@ -13,6 +13,7 @@ import {
   cpTextBlocksForProject,
   cpTotalLabel,
 } from '@/lib/cp-text-blocks';
+import { cpRecipient, cpRecipientLines } from '@/lib/cp-recipient';
 
 interface CPItem {
   item: { name: string; unit: string };
@@ -63,12 +64,19 @@ export async function generateCPXlsx(
   const qd = project.sales.questionnaire_data;
   const sites = project.sites?.length ? project.sites : [{ id: 'legacy', address: qd?.object_address || project.address || 'г. Москва' }];
   const addressFor = (id: string) => siteLabel || (id === '__common__' ? 'Все адреса проекта' : sites.find((s) => s.id === id)?.address || 'Адрес не указан');
-  const client = qd?.full_name || project.client_name || '';
+  const recipient = cpRecipient(project);
+  const client = recipient.organization;
+  const textValues = {
+    client,
+    contact: recipient.contactName,
+    contactPhone: recipient.contactPhone,
+    contactEmail: recipient.contactEmail,
+  };
   const blocks = textBlocks ?? cpTextBlocksForProject(project);
-  const intro = composeCpIntro(blocks, { client });
-  const docTitle = composeCpDocTitle(blocks, { client });
-  const scopeLine = composeCpScope(blocks, { client });
-  const tableTitle = composeCpTableTitle(blocks, { client });
+  const intro = composeCpIntro(blocks, textValues);
+  const docTitle = composeCpDocTitle(blocks, textValues);
+  const scopeLine = composeCpScope(blocks, textValues);
+  const tableTitle = composeCpTableTitle(blocks, textValues);
   const book = new ExcelJSRuntime.Workbook();
   book.creator = 'R3 ERP'; book.created = new Date();
   const sheet = book.addWorksheet('КП', { properties: { defaultRowHeight: 18 } });
@@ -92,6 +100,19 @@ export async function generateCPXlsx(
   mergeText(sheet, 10, `${new Date().toLocaleDateString('ru-RU')}  № ${project.request_number || '—'}`, 'C');
   for (let i = 4; i <= 10; i += 1) { styleRow(sheet.getRow(i), { alignment: { horizontal: 'center' } }); sheet.getRow(i).height = 17; }
   sheet.getRow(4).font = { name: 'Arial', size: 10, bold: true };
+
+  // Получатель — в правом верхнем углу, а не в заголовке таблицы.
+  cpRecipientLines(recipient).slice(0, 5).forEach((line, index) => {
+    const rowNumber = 4 + index;
+    sheet.mergeCells(`F${rowNumber}:I${rowNumber}`);
+    const cell = sheet.getCell(`F${rowNumber}`);
+    cell.value = line;
+    cell.font = { name: 'Arial', size: 8, bold: index === 0 };
+    cell.alignment = { horizontal: 'right', vertical: 'middle', wrapText: true };
+    cell.border = BORDERS;
+    sheet.getRow(rowNumber).height = 20;
+  });
+
   mergeText(sheet, 13, docTitle || 'КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ'); sheet.getCell('A13').font = { name: 'Arial', size: 18, bold: true, color: { argb: `FF${BLUE}` } }; sheet.getCell('A13').alignment = { horizontal: 'center', vertical: 'middle' }; sheet.getRow(13).height = 30;
   mergeText(sheet, 14, intro); styleRow(sheet.getRow(14)); sheet.getRow(14).height = intro ? 42 : 18;
   mergeText(sheet, 15, scopeLine); mergeText(sheet, 16, tableTitle); styleRow(sheet.getRow(15)); styleRow(sheet.getRow(16));
@@ -138,9 +159,9 @@ export async function generateCPXlsx(
     if (group.monthlyTotal > 0) appendSubtotal(`Итого по разделу «${group.title}», ежемесячно`, group.monthlyTotal);
   });
   const addGrand = (label: string, value: number) => { const row = sheet.addRow(['', label, '', '', '', '', '', '', value]); sheet.mergeCells(`B${row.number}:H${row.number}`); styleRow(row, { font: { bold: true }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } }, alignment: { horizontal: 'right' } }); row.getCell(9).numFmt = CURRENCY; };
-  if (oneTimeItems.length) addGrand(cpTotalLabel(blocks, 'total-one-time', CP_TOTAL_FALLBACKS.oneTime, { client }), finalOneTime);
-  if (monthlyItems.length) addGrand(cpTotalLabel(blocks, 'total-monthly', CP_TOTAL_FALLBACKS.monthly, { client }), finalMonthly);
-  const notes = composeCpNotes(blocks, { client });
+  if (oneTimeItems.length) addGrand(cpTotalLabel(blocks, 'total-one-time', CP_TOTAL_FALLBACKS.oneTime, textValues), finalOneTime);
+  if (monthlyItems.length) addGrand(cpTotalLabel(blocks, 'total-monthly', CP_TOTAL_FALLBACKS.monthly, textValues), finalMonthly);
+  const notes = composeCpNotes(blocks, textValues);
   const noteTitle = sheet.addRow(['Примечания:']); sheet.mergeCells(`A${noteTitle.number}:I${noteTitle.number}`); styleRow(noteTitle, { font: { bold: true } });
   notes.forEach((note, i) => { const row = sheet.addRow([`${i + 1}. ${note}`]); sheet.mergeCells(`A${row.number}:I${row.number}`); styleRow(row); row.height = 25; });
   const phone = sheet.addRow([`тел. ${company?.phone || ''}`]); sheet.mergeCells(`A${phone.number}:C${phone.number}`); styleRow(phone, { font: { bold: true } });

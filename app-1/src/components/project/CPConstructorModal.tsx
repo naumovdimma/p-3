@@ -31,6 +31,7 @@ import {
 } from '@/lib/cp-constructor';
 import { type CpSectionKey } from '@/lib/cp-sections';
 import { projectSystemKeys } from '@/lib/cp-text-blocks';
+import { cpRecipient } from '@/lib/cp-recipient';
 import { CpEntitiesSection } from './cp/CpEntitiesSection';
 import { CpLinesTable } from './cp/CpLinesTable';
 import { CpPricePicker, type CatalogState } from './cp/CpPricePicker';
@@ -79,6 +80,7 @@ function InfoRow({ label, value, icon }: { label: string; value: React.ReactNode
 export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdate, onGenerated }: Props) {
   const sales = project.sales;
   const qd = sales.questionnaire_data;
+  const recipient = cpRecipient(project);
 
   const [lines, setLines] = useState<CpLine[]>([]);
   const [catalog, setCatalog] = useState<CatalogPriceItem[]>([]);
@@ -384,7 +386,12 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                   {qd?.inn && <Badge variant="outline" className="text-[10px] h-5">авто</Badge>}
                 </div>
               } icon={<Hash size={12} />} />
-              <InfoRow label="Организация" value={qd?.full_name || project.client_name} icon={<User size={12} />} />
+              <InfoRow label="Заказчик" value={recipient.organization} icon={<User size={12} />} />
+              <InfoRow
+                label="Контактное лицо"
+                value={[recipient.contactName, recipient.contactPosition].filter(Boolean).join(', ')}
+                icon={<User size={12} />}
+              />
               <div className="pt-1">
                 <div className="flex items-start gap-1.5 typo-descriptor">
                   <MapPin size={12} className="mt-0.5 shrink-0" />
@@ -397,8 +404,8 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
                   </div>
                 </div>
               </div>
-              <InfoRow label="Телефон" value={qd?.contact_phone || project.client_phone} icon={<Phone size={12} />} />
-              <InfoRow label="Почта" value={qd?.contact_email || project.client_email} icon={<Mail size={12} />} />
+              <InfoRow label="Телефон" value={recipient.contactPhone} icon={<Phone size={12} />} />
+              <InfoRow label="Почта" value={recipient.contactEmail} icon={<Mail size={12} />} />
             </div>
 
             <Separator />

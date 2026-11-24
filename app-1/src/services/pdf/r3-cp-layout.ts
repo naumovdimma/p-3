@@ -55,6 +55,8 @@ export function drawR3Header(
     docNumber: string;
     date?: string;
     intro: string;
+    /** Заказчик и его контактное лицо — печатаются в правом верхнем углу. */
+    customerLines?: string[];
     /** Крупный заголовок документа; по умолчанию «КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ». */
     title?: string;
     copyIndex?: number;
@@ -89,6 +91,23 @@ export function drawR3Header(
   for (const line of info) {
     doc.text(line, blockCenter, y, { align: 'center' });
     y += 4.6;
+  }
+
+  // Получатель — справа сверху, чтобы не попадать в заголовок таблицы.
+  if (opts.customerLines?.length) {
+    const rightX = pageW - R3_MARGIN;
+    let rightY = 18;
+    doc.setTextColor(0, 0, 0);
+    doc.setFontSize(8);
+    opts.customerLines.forEach((line, index) => {
+      doc.setFont('Roboto', index === 0 ? 'bold' : 'normal');
+      doc.splitTextToSize(line, 78).forEach((part: string) => {
+        doc.text(part, rightX, rightY, { align: 'right' });
+        rightY += 3.6;
+      });
+    });
+    doc.setFont('Roboto', 'normal');
+    doc.setFontSize(9);
   }
 
   // Дата и номер с подчёркиванием

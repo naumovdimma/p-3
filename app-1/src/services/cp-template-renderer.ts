@@ -5,6 +5,7 @@ import { generatePskSystemaCpPdf, type PskSystemaCpLine } from './psk-systema-cp
 import { generateMonthlyCPPdf, type MonthlyCPSiteSummary } from './monthly-cp-pdf-generator';
 import type { PdfCompany } from './legal-entities';
 import { groupLinesBySection } from '@/lib/cp-sections';
+import { cpRecipient } from '@/lib/cp-recipient';
 
 interface ProjectProposalItem {
   item: { name: string; unit: string };
@@ -79,6 +80,7 @@ export function generateProjectCpByTemplate(
       section: 'Работы и услуги',
       lines: pskProjectLines(project, oneTimeItems, monthlyItems, finalOneTime, finalMonthly, titles),
       validityMonths: 1,
+      recipient: cpRecipient(project),
     });
   }
   return generateCommercialProposalTemplatePdf(

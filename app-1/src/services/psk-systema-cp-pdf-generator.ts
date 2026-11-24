@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable, { type RowInput } from 'jspdf-autotable';
 import { fmtMoney, registerR3Fonts } from './pdf/r3-cp-layout';
 import { PSK_SYSTEMA_LOGO_JPG, PSK_SYSTEMA_SIGNATURE_STAMP_JPG } from './assets/psk-systema-cp-brand';
+import { cpRecipientLines, type CpRecipient } from '@/lib/cp-recipient';
 
 export interface PskSystemaCpLine {
   address: string;
@@ -23,6 +24,8 @@ export interface PskSystemaCpData {
   section: string;
   lines: PskSystemaCpLine[];
   validityMonths: number;
+  /** Заказчик и контактное лицо — печатаются в правом верхнем углу. */
+  recipient?: CpRecipient;
 }
 
 const COMPANY = {
@@ -51,6 +54,22 @@ export function generatePskSystemaCpPdf(data: PskSystemaCpData): Blob {
   doc.text(`от ${data.date}`, 25, 58);
   doc.line(25, 60, 67, 60);
   doc.text(`На вх.№ ${data.incomingNumber || '—'} от ${data.incomingDate || '—'}`, 25, 65);
+
+  if (data.recipient) {
+    let rightY = 51;
+    doc.setFontSize(8);
+    cpRecipientLines(data.recipient).forEach((line, index) => {
+      if (rightY > 74) return;
+      doc.setFont('Roboto', index === 0 ? 'bold' : 'normal');
+      doc.splitTextToSize(line, 82).forEach((part) => {
+        if (rightY > 74) return;
+        doc.text(part, 195, rightY, { align: 'right' });
+        rightY += 3.6;
+      });
+    });
+    doc.setFont('Roboto', 'normal');
+  }
+
   doc.setFont('Roboto', 'bold'); doc.setFontSize(14); doc.text('Коммерческое предложение', 105, 78, { align: 'center' });
   doc.setFont('Roboto', 'normal'); doc.setFontSize(10);
   doc.text('Направляем вам Коммерческое предложение на выполнение работ:', 15, 87);

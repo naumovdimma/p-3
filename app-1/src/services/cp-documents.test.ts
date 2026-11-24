@@ -12,6 +12,12 @@ const project = {
   sales: {
     cp_deadline: '2026-01-31',
     cp_section_titles: { rso: 'Сопряжение с РСО' },
+    questionnaire_data: {
+      full_name: 'ООО «Тест»',
+      contacts: [
+        { full_name: 'Иванов Иван', position: 'Директор', phone: '+7 900 111-11-11', email: 'ivan@test.ru' },
+      ],
+    },
   },
 } as unknown as Project;
 
@@ -68,5 +74,11 @@ describe('CP documents with sections', () => {
     expect(values).toContain('Заголовок заказчика');
     expect(values).toContain('1. Своё примечание');
     expect(values).not.toContain('Скрытое примечание');
+    expect(values).toContain('Заказчик: ООО «Тест»');
+    expect(values).toContain('Контактное лицо: Иванов Иван');
+    expect(values).toContain('Должность: Директор');
+    expect(values).toContain('Тел.: +7 900 111-11-11');
+    expect(values).toContain('E-mail: ivan@test.ru');
+    expect(values).not.toContain('Заголовок заказчика — ООО «Тест»');
   });
 });

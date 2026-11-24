@@ -28,7 +28,7 @@ describe('defaultCpTextBlocks', () => {
     expect(find(blocks, 'note-rso-contract')?.enabled).toBe(false);
     expect(find(blocks, 'note-visit')?.enabled).toBe(false);
     expect(find(blocks, 'intro-main')?.text).toContain('монтажу');
-    expect(find(blocks, 'table-title')?.text).toContain('{client}');
+    expect(find(blocks, 'table-title')?.text).toBe('Коммерческое предложение на работы и оборудование');
   });
 
   it('keeps all typical phrases while project systems are unknown', () => {
@@ -49,6 +49,15 @@ describe('resolveCpTextBlocks', () => {
     expect(find(blocks, 'intro-main')).toMatchObject({ text: 'Свой текст вступления', enabled: false });
     expect(find(blocks, 'note-validity')?.text).toBe('Срок действия — 2 месяца');
     expect(find(blocks, 'note-rso-contract')).toBeDefined();
+  });
+
+  it('removes the recipient tail from a saved table title', () => {
+    const blocks = resolveCpTextBlocks(
+      [{ id: 'table-title', kind: 'tableTitle', text: 'СОПРЯЖЕНИЕ через АПУ РСО — {client}', enabled: true }],
+      ['rspi'],
+    );
+
+    expect(composeCpTableTitle(blocks)).toBe('СОПРЯЖЕНИЕ через АПУ РСО');
   });
 
   it('keeps user phrases and ignores broken entries', () => {
@@ -100,6 +109,16 @@ describe('document text composition', () => {
     expect(applyCpTextPlaceholders('Заголовок — {client}', { client: 'ООО «Ромашка»' })).toBe(
       'Заголовок — ООО «Ромашка»',
     );
+  });
+
+  it('substitutes the contact person details', () => {
+    expect(
+      applyCpTextPlaceholders('Контакт: {contact}, тел. {contactPhone}, {contactEmail}', {
+        contact: 'Иванов Иван',
+        contactPhone: '+7 900 111-11-11',
+        contactEmail: 'ivan@romashka.ru',
+      }),
+    ).toBe('Контакт: Иванов Иван, тел. +7 900 111-11-11, ivan@romashka.ru');
   });
 });
 
