@@ -60,28 +60,34 @@ final class LeadConversionService
      * @return array{
      *     lead: Lead,
      *     project: Project,
-     *     conversion: array{created: bool, column: ?string, systems: string[], questionnaire_prefilled: bool, service_directions: string[]}
+     *     conversion: array{created: bool, column: ?string, systems: string[], questionnaire_prefilled: bool, service_directions: string[], object: array{id: ?int, address: string, created: bool, matched: bool}}
      * }
      */
-    public static function convert(Lead $lead, ?int $projectId = null): array
+    public static function convert(Lead $lead, ?int $projectId = null, ?int $objectId = null): array
     {
         $transaction = Yii::$app->db->beginTransaction();
 
         try {
             $project = self::resolveProject($lead, $projectId);
+            // Паспорт объекта обязателен для обслуживания проекта, поэтому
+            // объект подбирается или создаётся до сохранения карточки.
+            // Уже привязанный к проекту объект не подменяем.
+            $linkedObjectId = $project && $project->object_id ? (int) $project->object_id : null;
+            $object = ObjectPassportLinkService::forLead($lead, $objectId ?? $linkedObjectId);
             $conversion = [
                 'created' => false,
                 'column' => $project?->column,
                 'systems' => [],
                 'questionnaire_prefilled' => false,
                 'service_directions' => [],
+                'object' => $object,
             ];
 
             if ($project === null) {
                 $plan = self::conversionPlan($lead);
-                $project = self::createProjectFromLead($lead, $plan);
+                $project = self::createProjectFromLead($lead, $plan, $object['id']);
                 self::saveQuestionnaire($project, $lead, $plan);
-                self::recordCreation($project, $lead, $plan);
+                self::recordCreation($project, $lead, $plan, $object);
 
                 $conversion = [
                     'created' => true,
@@ -89,7 +95,12 @@ final class LeadConversionService
                     'systems' => $plan['systems'],
                     'questionnaire_prefilled' => true,
                     'service_directions' => $plan['service_directions'],
+                    'object' => $object,
                 ];
+            } elseif ($object['id'] !== null) {
+                // Проект уже есть, но мог быть создан без объекта.
+                ObjectPassportLinkService::attachToProject($project, $object['id']);
+                $project->save(false);
             }
 
             self::link($lead, $project);
@@ -138,11 +149,10 @@ final class LeadConversionService
         }
     }
 
-    private static function createProjectFromLead(Lead $lead, array $plan): Project
+    private static function createProjectFromLead(Lead $lead, array $plan, ?int $objectId): Project
     {
         $clientName = self::clientName($lead);
         $address = trim((string) $lead->address);
-        $objectId = $lead->object_id ? (int) $lead->object_id : null;
 
         $project = new Project();
         $project->title = $clientName;
@@ -273,9 +283,15 @@ final class LeadConversionService
      * Проект должен объяснять, откуда он взялся и что уже перенесено, —
      * иначе менеджер снова видит «пустую» карточку без контекста.
      */
-    private static function recordCreation(Project $project, Lead $lead, array $plan): void
+    private static function recordCreation(Project $project, Lead $lead, array $plan, array $object = []): void
     {
         $parts = ['Проект создан из лида ' . self::leadNumber($lead)];
+
+        if (!empty($object['address'])) {
+            $parts[] = !empty($object['created'])
+                ? 'создан объект по адресу: ' . $object['address']
+                : 'объект привязан: ' . $object['address'];
+        }
 
         $labels = array_values(array_filter(array_map(
             static fn(string $system): ?string => self::SYSTEM_LABELS[$system] ?? null,

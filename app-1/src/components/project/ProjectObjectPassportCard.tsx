@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Building2, ExternalLink, MapPin, Users, Wifi, ShieldCheck, CalendarClock } from 'lucide-react';
 import type { Project } from '@/types/project';
 import type { ObjectPassport } from '@/types/object-passport';
 import { OBJECT_STATUS_LABELS, SYSTEM_112_LABELS, daysUntil, TU_WARNING_DAYS } from '@/types/object-passport';
 import { objectsApi, subscribeObjects, openObjectPassport } from '@/services/object-passports';
+import { ObjectSearchSelect } from '@/components/objects/ObjectSearchSelect';
+import { apiErrorMessage } from '@/lib/api-error';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
 interface Props {
   project: Project;
+  onProjectUpdate?: (updates: Partial<Project>) => void;
+  readOnly?: boolean;
 }
 
 /** Обобщённая привязка сущности (проект / договор ТО) к паспортам объектов. */
@@ -92,7 +98,9 @@ function PassportRow({ object }: { object: ObjectPassport }) {
 }
 
 /** Карточка привязанных паспортов объекта — работает и для проектов, и для договоров ТО. */
-export function ObjectPassportLinkCard({ link, emptyHint }: { link: ObjectLinkage; emptyHint?: string }) {
+export function ObjectPassportLinkCard({
+  link, emptyHint, children,
+}: { link: ObjectLinkage; emptyHint?: string; children?: React.ReactNode }) {
   const [objects, setObjects] = useState<ObjectPassport[]>(() => objectsApi.list());
 
   useEffect(() => {
@@ -113,7 +121,10 @@ export function ObjectPassportLinkCard({ link, emptyHint }: { link: ObjectLinkag
       </div>
 
       {linked.length === 0 ? (
-        <p className="typo-descriptor">{emptyHint || 'Объект не привязан. Укажите объект в адресах проекта.'}</p>
+        <div className="space-y-2">
+          <p className="typo-descriptor">{emptyHint || 'Объект не привязан. Укажите объект в адресах проекта.'}</p>
+          {children}
+        </div>
       ) : (
         <div className="space-y-2">
           {linked.map(o => <PassportRow key={o.id} object={o} />)}
@@ -123,13 +134,83 @@ export function ObjectPassportLinkCard({ link, emptyHint }: { link: ObjectLinkag
   );
 }
 
-export function ProjectObjectPassportCard({ project }: Props) {
+export function ProjectObjectPassportCard({ project, onProjectUpdate, readOnly }: Props) {
+  const [saving, setSaving] = useState(false);
+
   const link = useMemo<ObjectLinkage>(() => ({
     objectIds: [project.object_id, ...(project.sites || []).map(s => s.object_id)],
     addresses: [project.address, ...(project.sites || []).map(s => s.address)],
     clientInn: project.client_inn,
   }), [project]);
 
-  return <ObjectPassportLinkCard link={link} />;
+  /** Сохраняет привязку: главный объект проекта и площадку с тем же адресом. */
+  const attachObject = (objectId: string, knownAddress?: string) => {
+    const objectAddress = knownAddress || objectsApi.get(objectId)?.address || '';
+    const sites = (project.sites ?? []).map(site => (
+      !site.object_id && objectAddress && norm(site.address) === norm(objectAddress)
+        ? { ...site, object_id: objectId }
+        : site
+    ));
+    onProjectUpdate?.({ object_id: objectId, sites });
+  };
+
+  const createObject = async () => {
+    const address = (project.address || '').trim();
+    if (!address) {
+      toast.error('У проекта нет адреса — добавьте его в данных клиента');
+      return;
+    }
+    setSaving(true);
+    try {
+      const created = await objectsApi.create({
+        address,
+        client_name: project.client_name || undefined,
+        client_inn: project.client_inn || undefined,
+        client_id: project.lead_id || undefined,
+      });
+      attachObject(created.id, created.address);
+      toast.success('Объект создан и привязан к проекту');
+    } catch (error) {
+      toast.error('Не удалось создать объект', {
+        description: apiErrorMessage(error, 'Проверьте адрес и повторите попытку.'),
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const canLink = Boolean(onProjectUpdate) && !readOnly;
+
+  return (
+    <ObjectPassportLinkCard
+      link={link}
+      emptyHint={project.address
+        ? 'Объект не привязан. Выберите объект из реестра или создайте его по адресу проекта.'
+        : 'Объект не привязан. Укажите адрес проекта, чтобы создать паспорт объекта.'}
+    >
+      {canLink && (
+        <div className="space-y-2">
+          <ObjectSearchSelect
+            value={[]}
+            onChange={ids => { if (ids[0]) attachObject(ids[0]); }}
+            multiple={false}
+            placeholder="Найти объект по адресу, заказчику, ИНН или ТУ"
+          />
+          {project.address && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={saving}
+              onClick={() => void createObject()}
+            >
+              <Building2 size={14} className="mr-1.5" />
+              {saving ? 'Создание…' : 'Создать объект по адресу проекта'}
+            </Button>
+          )}
+        </div>
+      )}
+    </ObjectPassportLinkCard>
+  );
 }
 

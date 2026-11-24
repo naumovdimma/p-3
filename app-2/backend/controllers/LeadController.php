@@ -90,7 +90,15 @@ class LeadController extends BaseApiController
             }
         }
 
-        $result = LeadConversionService::convert($lead, $projectId);
+        $objectId = null;
+        if (isset($body['object_id']) && $body['object_id'] !== '' && $body['object_id'] !== null) {
+            $objectId = (int) $body['object_id'];
+            if ($objectId < 1) {
+                throw new BadRequestHttpException('Некорректный объект');
+            }
+        }
+
+        $result = LeadConversionService::convert($lead, $projectId, $objectId);
         Yii::$app->response->statusCode = 200;
         return [
             'lead' => $result['lead'],

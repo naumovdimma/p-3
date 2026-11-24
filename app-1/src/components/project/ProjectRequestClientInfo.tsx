@@ -185,7 +185,11 @@ export function ProjectRequestClientInfo({ project, onProjectUpdate, readOnly }:
       {/* ── Паспорт объекта ── */}
       <ProjectFolderCard project={project} onProjectUpdate={onProjectUpdate} readOnly={readOnly} />
 
-      <ProjectObjectPassportCard project={project} />
+      <ProjectObjectPassportCard
+        project={project}
+        onProjectUpdate={onProjectUpdate}
+        readOnly={readOnly}
+      />
     </div>
   );
 }

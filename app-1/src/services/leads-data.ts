@@ -139,6 +139,14 @@ export interface LeadConversionSummary {
   questionnaire_prefilled?: boolean;
   /** Направления-услуги (например, ТО), не ставшие системой. */
   service_directions?: string[];
+  /** Паспорт объекта, к которому привязан проект после конвертации. */
+  object?: {
+    id?: number | string | null;
+    address?: string;
+    /** true — объект создан по данным лида, false — взят из реестра. */
+    created?: boolean;
+    matched?: boolean;
+  };
 }
 
 export interface LeadConversionResult {
@@ -151,9 +159,15 @@ export interface LeadConversionResult {
  * Переводит лид в проект. Без projectId создаётся новый проект из данных
  * клиента; с projectId лид привязывается к уже существующему проекту.
  */
-export async function convertLead(leadId: string, projectId?: string): Promise<LeadConversionResult> {
+export async function convertLead(
+  leadId: string,
+  projectId?: string,
+  objectId?: string,
+): Promise<LeadConversionResult> {
   if (!(await isBackendAvailable())) throw new Error('Сервер недоступен');
-  const payload = projectId ? { project_id: Number(projectId) } : {};
+  const payload: Record<string, number> = {};
+  if (projectId) payload.project_id = Number(projectId);
+  if (objectId) payload.object_id = Number(objectId);
   const res = await http.post<{ lead: unknown; project: unknown; conversion?: LeadConversionSummary }>(
     `/lead/${leadId}/convert`,
     payload,

@@ -13,6 +13,30 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+const existingObject = {
+  id: '77',
+  address: 'Москва, Тестовая улица, 1',
+  client_name: 'Тестовая организация',
+  client_inn: '7700000001',
+  status: 'lead_inspection',
+  verification_status: 'verified',
+  system_112_status: 'not_started',
+  contacts_on_site: [],
+  network_details: { ip_addresses: [], sim_numbers: [] },
+  equipment_list: [],
+  attachments: [],
+};
+
+vi.mock('@/services/object-passports', () => ({
+  objectsApi: {
+    list: () => [existingObject],
+    refresh: () => Promise.resolve([existingObject]),
+    get: (id: string) => (String(id) === existingObject.id ? existingObject : undefined),
+    create: vi.fn(),
+  },
+  subscribeObjects: () => () => {},
+}));
+
 const lead: Lead = {
   id: '24',
   request_number: 'LD-0024',
@@ -73,10 +97,19 @@ describe('ConvertLeadDialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }));
 
-    await waitFor(() => expect(convertLead).toHaveBeenCalledWith('24', undefined));
+    await waitFor(() => expect(convertLead).toHaveBeenCalledWith('24', undefined, '77'));
     await waitFor(() => expect(onConverted).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'converted' }),
       convertedProject,
     ));
+  });
+
+  it('подставляет объект из реестра по адресу лида', () => {
+    render(
+      <ConvertLeadDialog lead={lead} projects={[]} open onOpenChange={vi.fn()} onConverted={vi.fn()} />,
+    );
+
+    expect(screen.getByText('Объект проекта')).toBeInTheDocument();
+    expect(screen.getByText('Проект будет привязан к этому объекту.')).toBeInTheDocument();
   });
 });

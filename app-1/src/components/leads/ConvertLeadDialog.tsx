@@ -17,11 +17,18 @@ import {
   isProjectLinkedToLead,
 } from '@/lib/lead-project-links';
 import { convertLead } from '@/services/leads-data';
+import { ObjectSearchSelect } from '@/components/objects/ObjectSearchSelect';
+import { objectsApi, subscribeObjects } from '@/services/object-passports';
 import { COLUMN_LABELS } from '@/types/kanban-guards';
 import type { Lead } from '@/types/lead';
 import type { Project } from '@/types/project';
+import type { ObjectPassport } from '@/types/object-passport';
 
 type ConversionMode = 'new' | 'existing';
+
+const normText = (value?: string) =>
+  (value || '').toLowerCase().replace(/[«»"'.,]/g, '').replace(/\s+/g, ' ').trim();
+const normDigits = (value?: string) => (value || '').replace(/\D/g, '');
 
 interface ConvertLeadDialogProps {
   lead: Lead | null;
@@ -37,6 +44,8 @@ export function ConvertLeadDialog({
   const [mode, setMode] = useState<ConversionMode>('new');
   const [search, setSearch] = useState('');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [objects, setObjects] = useState<ObjectPassport[]>(() => objectsApi.list());
+  const [objectId, setObjectId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,8 +54,15 @@ export function ConvertLeadDialog({
     setMode('new');
     setSearch('');
     setSelectedProjectId(null);
+    setObjectId(null);
     setError(null);
   }, [open, lead?.id]);
+
+  useEffect(() => {
+    if (!open) return;
+    void objectsApi.refresh().catch(() => {});
+    return subscribeObjects(() => setObjects([...objectsApi.list()]));
+  }, [open]);
 
   const linkedProject = useMemo(
     () => (lead ? getExplicitLeadProject(lead, projects) : undefined),
@@ -57,6 +73,30 @@ export function ConvertLeadDialog({
     () => (lead ? leadConversionPlan(lead) : null),
     [lead],
   );
+
+  /** Объект из реестра, который подходит лиду по адресу, ИНН или прямой ссылке. */
+  const matchedObject = useMemo(() => {
+    if (!lead) return undefined;
+    if (lead.object_id) {
+      const linked = objects.find(object => String(object.id) === String(lead.object_id));
+      if (linked) return linked;
+    }
+    const address = normText(lead.client_address);
+    if (address) {
+      const byAddress = objects.find(object => normText(object.address) === address);
+      if (byAddress) return byAddress;
+    }
+    const inn = normDigits(lead.client_inn);
+    if (inn) {
+      return objects.find(object => object.client_inn && normDigits(object.client_inn) === inn);
+    }
+    return undefined;
+  }, [lead, objects]);
+
+  useEffect(() => {
+    if (!open || objectId) return;
+    if (matchedObject) setObjectId(matchedObject.id);
+  }, [open, matchedObject, objectId]);
 
   const candidateProjects = useMemo(() => {
     if (!lead) return [];
@@ -102,6 +142,25 @@ export function ConvertLeadDialog({
         ? 'Создать проект'
         : 'Привязать проект';
 
+  const objectHint = objectId
+    ? 'Проект будет привязан к этому объекту.'
+    : lead.client_address?.trim()
+      ? 'Подходящего объекта в реестре нет — создадим его по адресу лида и привяжем к проекту.'
+      : 'У лида нет адреса: объект можно будет привязать в карточке проекта.';
+
+  const objectPicker = (
+    <div className="space-y-1.5">
+      <div className="text-xs font-medium">Объект проекта</div>
+      <ObjectSearchSelect
+        value={objectId ? [objectId] : []}
+        onChange={ids => { setObjectId(ids[0] ?? null); setError(null); }}
+        multiple={false}
+        placeholder="Найти объект по адресу, заказчику, ИНН или ТУ"
+      />
+      <p className="text-xs text-muted-foreground">{objectHint}</p>
+    </div>
+  );
+
   const confirm = async () => {
     if (saving) return;
     if (!canSubmit) {
@@ -112,12 +171,18 @@ export function ConvertLeadDialog({
     const targetProjectId = hasLinkedProject
       ? (linkedProject?.id ?? (lead.project_id ? String(lead.project_id) : undefined))
       : (mode === 'existing' ? selectedProjectId ?? undefined : undefined);
+    // У выбранного проекта уже может быть свой объект — авто-подбор из лида его не подменяет.
+    const targetProject = targetProjectId
+      ? projects.find(project => project.id === targetProjectId) ?? linkedProject
+      : undefined;
+    const submitObjectId = targetProject?.object_id ? undefined : (objectId ?? undefined);
 
     setSaving(true);
     setError(null);
     try {
-      const result = await convertLead(lead.id, targetProjectId);
+      const result = await convertLead(lead.id, targetProjectId, submitObjectId);
       onConverted(result.lead, result.project);
+      const linkedObject = result.conversion?.object;
       toast.success(
         hasLinkedProject
           ? 'Статус лида обновлён'
@@ -125,7 +190,12 @@ export function ConvertLeadDialog({
             ? 'Лид привязан к проекту'
             : 'Лид сконвертирован в проект',
         {
-          description: `${result.project.request_number} · ${result.project.title} · ${COLUMN_LABELS[result.project.column]}`,
+          description: [
+            `${result.project.request_number} · ${result.project.title} · ${COLUMN_LABELS[result.project.column]}`,
+            linkedObject?.address
+              ? `${linkedObject.created ? 'объект создан' : 'объект'}: ${linkedObject.address}`
+              : null,
+          ].filter(Boolean).join(' · '),
         },
       );
       onOpenChange(false);
@@ -168,6 +238,11 @@ export function ConvertLeadDialog({
                 Новый проект создаваться не будет. Подтверждение только переведёт статус лида
                 в «Сконвертирован».
               </p>
+              {linkedProject && !linkedProject.object_id && (
+                <div className="rounded-lg border border-border bg-muted/20 p-3">
+                  {objectPicker}
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -235,6 +310,9 @@ export function ConvertLeadDialog({
                     {lead.client_address
                       ? <div>Адрес: {lead.client_address}</div>
                       : <div>Адрес не указан — его можно будет добавить в карточке проекта.</div>}
+                  </div>
+                  <div className="border-t border-border pt-2">
+                    {objectPicker}
                   </div>
                   <dl className="space-y-1 border-t border-border pt-2 text-xs">
                     <div className="flex items-start justify-between gap-3">
