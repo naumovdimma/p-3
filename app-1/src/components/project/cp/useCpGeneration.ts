@@ -9,6 +9,7 @@ import { toPdfCompany } from '@/services/legal-entities';
 import { generateCPXlsx } from '@/services/cp-xlsx-generator';
 import { generateProjectCpByTemplate } from '@/services/cp-template-renderer';
 import { isLineValid, versionItemsFromLines, type CpLine, type CpLineView } from '@/lib/cp-constructor';
+import { saveCpFile } from './cp-file-save';
 
 interface Params {
   project: Project;
@@ -65,7 +66,7 @@ export function useCpGeneration({
         return;
       }
       const dateStr = new Date().toISOString().slice(0, 10);
-      const generated: Array<{ blob: Blob; fileName: string; mime: string }> = [];
+      const generated: Array<{ blob: Blob; fileName: string; mime: string; entityId: string }> = [];
       const nextPricing: Record<string, CPEntityPricing> = { ...baseEntityPricing };
       for (const entity of selectedEntities) {
         const pricing = getEntityPricing(entity);
@@ -96,13 +97,18 @@ export function useCpGeneration({
           textBlocks,
         );
         const xlsxName = fileName.replace(/\.pdf$/i, '.xlsx');
-        generated.push({ blob, fileName, mime: 'application/pdf' });
-        generated.push({ blob: xlsxBlob, fileName: xlsxName, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        generated.push({ blob, fileName, mime: 'application/pdf', entityId: entity.id });
+        generated.push({
+          blob: xlsxBlob,
+          fileName: xlsxName,
+          mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          entityId: entity.id,
+        });
         nextPricing[entity.id] = {
           ...pricing,
           template_id: String(template.id),
           version: pricing.version + 1,
-          files: [fileName, xlsxName],
+          files: [],
           updated_at: new Date().toISOString(),
         };
       }
@@ -112,16 +118,39 @@ export function useCpGeneration({
         return;
       }
 
+      const savedFiles: string[] = [];
+      const unsavedFiles: string[] = [];
+      // Файлы, которые уже были в карточке до генерации: одноимённая запись
+      // от прошлой попытки не должна считаться успешным сохранением.
+      const knownFileIds = new Set(
+        onGenerated
+          ? []
+          : (await filesApi.getByProject(project.id)).map((row) => String(row?.id)),
+      );
+
       for (const file of generated) {
         if (onGenerated) {
           onGenerated(file.blob, file.fileName);
+          savedFiles.push(file.fileName);
         } else {
-          const upload = new File([file.blob], file.fileName, { type: file.mime });
           try {
-            await filesApi.upload(project.id, upload, 'cp');
+            await saveCpFile({
+              upload: () => filesApi.upload(
+                project.id,
+                new File([file.blob], file.fileName, { type: file.mime }),
+                'cp',
+              ),
+              exists: async () => {
+                const stored = await filesApi.getByProject(project.id);
+                return stored.some(
+                  (row) => row?.original_name === file.fileName && !knownFileIds.has(String(row?.id)),
+                );
+              },
+            });
+            savedFiles.push(file.fileName);
           } catch (error) {
             console.error('Failed to upload CP to backend', error);
-            throw new Error(`Не удалось сохранить файл «${file.fileName}»`);
+            unsavedFiles.push(file.fileName);
           }
         }
         if (file.mime === 'application/pdf') {
@@ -130,6 +159,21 @@ export function useCpGeneration({
         } else {
           downloadBlob(file.blob, file.fileName);
         }
+      }
+
+      if (savedFiles.length === 0) {
+        throw new Error(
+          unsavedFiles.length
+            ? `Не удалось сохранить файлы КП: ${unsavedFiles.join(', ')}. Документы скачаны на компьютер.`
+            : 'Не удалось сохранить файлы КП',
+        );
+      }
+
+      // В версию попадают только файлы, которые реально лежат в карточке.
+      for (const file of generated) {
+        if (!savedFiles.includes(file.fileName)) continue;
+        const pricing = nextPricing[file.entityId];
+        if (pricing) pricing.files = [...pricing.files, file.fileName];
       }
 
       // The versions/cards read project files through useProjectFiles. Notify
@@ -145,7 +189,7 @@ export function useCpGeneration({
         created_at: new Date().toISOString(),
         total_one_time: finalOneTime,
         total_monthly: finalMonthly,
-        files: generated.map((file) => file.fileName),
+        files: savedFiles,
         items: versionItemsFromLines(lines),
       };
       await updateSales({
@@ -160,10 +204,13 @@ export function useCpGeneration({
         cp_outcome: sales.cp_outcome && sales.cp_outcome !== 'pending' ? 'pending' : (sales.cp_outcome ?? 'pending'),
       });
       toast.success(
-        generated.length > 1
-          ? `Сформировано КП: ${generated.length}`
+        selectedEntities.length > 1
+          ? `Сформировано КП: ${selectedEntities.length}`
           : (sales.cp_generated ? 'КП переформировано' : 'КП сформировано'),
       );
+      if (unsavedFiles.length) {
+        toast.error(`Не сохранено в карточке: ${unsavedFiles.join(', ')}`);
+      }
       onOpenChange(false);
     } catch (error) {
       console.error('CP generation failed', error);
