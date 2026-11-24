@@ -46,6 +46,25 @@ export interface CPVersion {
   items?: CPVersionItem[];
 }
 
+/** Виды текстовых блоков итогового КП. */
+export type CPTextBlockKind = 'docTitle' | 'intro' | 'tableTitle' | 'scope' | 'note' | 'total';
+
+/**
+ * Настраиваемая фраза итогового КП. Типовой набор и правила отбора живут в
+ * `@/lib/cp-text-blocks`; в конкретном КП сохраняется готовый список с правками.
+ */
+export interface CPTextBlock {
+  /** Постоянный ключ типовой фразы или сгенерированный ключ своей фразы. */
+  id: string;
+  kind: CPTextBlockKind;
+  text: string;
+  /** Система проекта, к которой относится фраза; пусто — общая фраза. */
+  system?: ProjectSiteSystemKey;
+  enabled: boolean;
+  /** Фраза добавлена пользователем, а не взята из справочника. */
+  custom?: boolean;
+}
+
 /** Pricing snapshot for one directory legal entity. */
 export interface CPEntityPricing {
   legal_entity_id: string;
@@ -252,6 +271,8 @@ export interface SalesStage {
   cp_versions?: CPVersion[];
   /** Переименованные заголовки разделов КП: ключ раздела → заголовок. */
   cp_section_titles?: Record<string, string>;
+  /** Настроенные тексты итогового КП: верхняя надпись, примечания, итоги. */
+  cp_text_blocks?: CPTextBlock[];
   /** Selected directory entities and their per-entity versioned pricing. */
   cp_legal_entity_ids?: string[];
   cp_entity_pricing?: Record<string, CPEntityPricing>;

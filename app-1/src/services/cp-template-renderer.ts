@@ -1,4 +1,4 @@
-import type { Project } from '@/types/project';
+import type { CPTextBlock, Project } from '@/types/project';
 import type { DocumentTemplateMetadata } from './document-templates';
 import { generateCommercialProposalTemplatePdf } from './cp-pdf-generator';
 import { generatePskSystemaCpPdf, type PskSystemaCpLine } from './psk-systema-cp-pdf-generator';
@@ -66,6 +66,7 @@ export function generateProjectCpByTemplate(
   siteLabel?: string,
   company?: PdfCompany,
   sectionTitles?: Record<string, string>,
+  textBlocks?: CPTextBlock[],
 ): Blob {
   const titles = sectionTitles ?? project.sales.cp_section_titles;
   if (template.template_key === 'cp_psk_systema') {
@@ -89,6 +90,7 @@ export function generateProjectCpByTemplate(
     siteLabel,
     company,
     titles,
+    textBlocks,
   );
 }
 

@@ -1,8 +1,17 @@
 import jsPDF from 'jspdf';
 import autoTable, { type CellDef, type RowInput } from 'jspdf-autotable';
-import type { Project } from '@/types/project';
+import type { CPTextBlock, Project } from '@/types/project';
 import type { PdfCompany } from './legal-entities';
 import { groupLinesBySection } from '@/lib/cp-sections';
+import {
+  CP_TOTAL_FALLBACKS,
+  composeCpDocTitle,
+  composeCpIntro,
+  composeCpNotes,
+  composeCpTableTitle,
+  cpTextBlocksForProject,
+  cpTotalLabel,
+} from '@/lib/cp-text-blocks';
 import {
   R3_MARGIN,
   R3_GREY_FILL,
@@ -22,16 +31,7 @@ export interface CpDocumentItem {
   section?: string;
 }
 
-const NOTES = [
-  'При выполнении работ по сопряжению с РСО в соответствии с регламентом ГБУ "Система 112" следует учитывать, что при подаче заявки на подключение объекта к РСО г. Москвы необходимо предоставить копию договора на тех.обслуживание системы сопряжения и предоставление канала связи.',
-  'Коммерческое предложение является ориентировочным, и может быть уточнено после проведения обследования на Объекте Заказчика.',
-  'В соответствие с регламентом ГБУ "Система 112" выезд специалиста для проверки работоспособности системы оповещения населения г. Москвы оплачивает Заказчик сопряжения.',
-  'Срок действия коммерческого предложения 1 месяц.',
-  'Сумма и налоговый режим определяются реквизитами выбранного юр. лица.',
-];
-
-const INTRO =
-  'Общество с ограниченной ответственностью «Р-3 Груп» готова выполнить работы по организации сопряжения ОСО с региональной системой оповещения (РСО) для своевременного доведения информации и сигналов оповещения в автоматизированном режиме до населения города Москвы об угрозе возникновения или возникновении чрезвычайных ситуаций природного и техногенного характера.';
+const TABLE_TITLE_FALLBACK = 'Перечень работ и оборудования';
 
 const COL_WIDTHS = {
   0: { cellWidth: 12 },
@@ -76,6 +76,7 @@ export function generateCPPdf(
   siteLabel?: string,
   company?: PdfCompany,
   sectionTitles?: Record<string, string>,
+  textBlocks?: CPTextBlock[],
 ): Blob {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   registerR3Fonts(doc);
@@ -86,13 +87,19 @@ export function generateCPPdf(
     : [{ id: 'legacy', address: qd?.object_address || project.address || 'г. Москва' }];
   const addressFor = (siteId: string) => siteLabel || (siteId === '__common__' ? 'Все адреса проекта' : sites.find((site) => site.id === siteId)?.address || 'Адрес не указан');
   const client = qd?.full_name || project.client_name || '';
+  const blocks = textBlocks ?? cpTextBlocksForProject(project);
+  const intro = composeCpIntro(blocks, { client });
+  const docTitle = composeCpDocTitle(blocks, { client });
+  const tableTitle = composeCpTableTitle(blocks, { client }) || TABLE_TITLE_FALLBACK;
+  const notes = composeCpNotes(blocks, { client });
   const period = project.sales.cp_deadline
     ? new Date(project.sales.cp_deadline).toLocaleDateString('ru-RU')
     : '40 р.дн.';
 
   let y = drawR3Header(doc, {
     docNumber: String(project.request_number || '').replace(/^\D+/, '') || String(project.request_number || ''),
-    intro: INTRO,
+    title: docTitle,
+    intro,
     company,
   });
 
@@ -135,7 +142,7 @@ export function generateCPPdf(
   if (oneTimeItems.length > 0) {
     body.push(
       totalRow(
-        'ВСЕГО, единоразово за АПУ РСО+организация VPN-канала за 1 объект, в т.ч. НДС 5%',
+        cpTotalLabel(blocks, 'total-one-time', CP_TOTAL_FALLBACKS.oneTime, { client }),
         finalOneTime,
         true,
       ),
@@ -144,7 +151,7 @@ export function generateCPPdf(
   if (monthlyItems.length > 0) {
     body.push(
       totalRow(
-        'ВСЕГО, ежемесячно за ТО АПУ+предоставление каналов связи за 1 объект, в т.ч. НДС 5%',
+        cpTotalLabel(blocks, 'total-monthly', CP_TOTAL_FALLBACKS.monthly, { client }),
         finalMonthly,
         true,
       ),
@@ -157,9 +164,7 @@ export function generateCPPdf(
     head: [
       [
         {
-          content: client
-            ? `СОПРЯЖЕНИЕ через АПУ РСО (VPN канал основной + резервный) — ${client}`
-            : 'СОПРЯЖЕНИЕ через АПУ РСО (VPN канал основной + резервный)',
+          content: tableTitle,
           colSpan: 6,
           styles: { halign: 'center' as const },
         },
@@ -198,7 +203,7 @@ export function generateCPPdf(
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   y = (doc as any).lastAutoTable.finalY;
-  drawR3Footer(doc, y, NOTES);
+  drawR3Footer(doc, y, notes);
 
   return doc.output('blob');
 }

@@ -1,8 +1,18 @@
 import type ExcelJS from 'exceljs';
-import type { Project } from '@/types/project';
+import type { CPTextBlock, Project } from '@/types/project';
 import type { PdfCompany } from './legal-entities';
 import { R3_LOGO_PNG, R3_SEAL_JPG } from './assets/r3-brand';
 import { groupLinesBySection } from '@/lib/cp-sections';
+import {
+  CP_TOTAL_FALLBACKS,
+  composeCpDocTitle,
+  composeCpIntro,
+  composeCpNotes,
+  composeCpScope,
+  composeCpTableTitle,
+  cpTextBlocksForProject,
+  cpTotalLabel,
+} from '@/lib/cp-text-blocks';
 
 interface CPItem {
   item: { name: string; unit: string };
@@ -44,6 +54,7 @@ export async function generateCPXlsx(
   project: Project, oneTimeItems: CPItem[], monthlyItems: CPItem[], finalOneTime: number,
   finalMonthly: number, siteLabel?: string, company?: PdfCompany,
   sectionTitles?: Record<string, string>,
+  textBlocks?: CPTextBlock[],
 ): Promise<Blob> {
   // Keep the heavy XLSX writer out of the initial application chunk. It is
   // loaded only when a user actually generates an Excel КП.
@@ -52,6 +63,12 @@ export async function generateCPXlsx(
   const qd = project.sales.questionnaire_data;
   const sites = project.sites?.length ? project.sites : [{ id: 'legacy', address: qd?.object_address || project.address || 'г. Москва' }];
   const addressFor = (id: string) => siteLabel || (id === '__common__' ? 'Все адреса проекта' : sites.find((s) => s.id === id)?.address || 'Адрес не указан');
+  const client = qd?.full_name || project.client_name || '';
+  const blocks = textBlocks ?? cpTextBlocksForProject(project);
+  const intro = composeCpIntro(blocks, { client });
+  const docTitle = composeCpDocTitle(blocks, { client });
+  const scopeLine = composeCpScope(blocks, { client });
+  const tableTitle = composeCpTableTitle(blocks, { client });
   const book = new ExcelJSRuntime.Workbook();
   book.creator = 'R3 ERP'; book.created = new Date();
   const sheet = book.addWorksheet('КП', { properties: { defaultRowHeight: 18 } });
@@ -75,9 +92,9 @@ export async function generateCPXlsx(
   mergeText(sheet, 10, `${new Date().toLocaleDateString('ru-RU')}  № ${project.request_number || '—'}`, 'C');
   for (let i = 4; i <= 10; i += 1) { styleRow(sheet.getRow(i), { alignment: { horizontal: 'center' } }); sheet.getRow(i).height = 17; }
   sheet.getRow(4).font = { name: 'Arial', size: 10, bold: true };
-  mergeText(sheet, 13, 'КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ'); sheet.getCell('A13').font = { name: 'Arial', size: 18, bold: true, color: { argb: `FF${BLUE}` } }; sheet.getCell('A13').alignment = { horizontal: 'center', vertical: 'middle' }; sheet.getRow(13).height = 30;
-  mergeText(sheet, 14, `${qd?.full_name ? `Компания готова выполнить работы для ${qd.full_name}. ` : ''}Компания готова выполнить работы по организации сопряжения ОСО с региональной системой оповещения (РСО) для своевременного доведения информации и сигналов оповещения в автоматизированном режиме.`); styleRow(sheet.getRow(14)); sheet.getRow(14).height = 42;
-  mergeText(sheet, 15, 'Стоимость работ включает в себя:'); mergeText(sheet, 16, 'СОПРЯЖЕНИЕ через АПУ РСО (VPN канал основной + резервный)'); styleRow(sheet.getRow(15)); styleRow(sheet.getRow(16));
+  mergeText(sheet, 13, docTitle || 'КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ'); sheet.getCell('A13').font = { name: 'Arial', size: 18, bold: true, color: { argb: `FF${BLUE}` } }; sheet.getCell('A13').alignment = { horizontal: 'center', vertical: 'middle' }; sheet.getRow(13).height = 30;
+  mergeText(sheet, 14, intro); styleRow(sheet.getRow(14)); sheet.getRow(14).height = intro ? 42 : 18;
+  mergeText(sheet, 15, scopeLine); mergeText(sheet, 16, tableTitle); styleRow(sheet.getRow(15)); styleRow(sheet.getRow(16));
   const header = sheet.addRow(['№пп', 'Адрес предоставления услуг', '', 'Наименование услуг', '', 'Период предоставления', 'Кол-во/ед. изм.', '', 'Сумма']);
   styleRow(header, { font: { bold: true, size: 9 }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7E6E6' } }, alignment: { horizontal: 'center' } }); header.height = 36;
 
@@ -121,9 +138,9 @@ export async function generateCPXlsx(
     if (group.monthlyTotal > 0) appendSubtotal(`Итого по разделу «${group.title}», ежемесячно`, group.monthlyTotal);
   });
   const addGrand = (label: string, value: number) => { const row = sheet.addRow(['', label, '', '', '', '', '', '', value]); sheet.mergeCells(`B${row.number}:H${row.number}`); styleRow(row, { font: { bold: true }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } }, alignment: { horizontal: 'right' } }); row.getCell(9).numFmt = CURRENCY; };
-  if (oneTimeItems.length) addGrand('ВСЕГО, единоразово за АПУ РСО + организация VPN-канала за 1 объект, в т.ч. НДС 5%', finalOneTime);
-  if (monthlyItems.length) addGrand('ВСЕГО, ежемесячно за ТО АПУ + предоставление каналов связи за 1 объект, в т.ч. НДС 5%', finalMonthly);
-  const notes = ['Коммерческое предложение является ориентировочным и может быть уточнено после обследования объекта.', 'Срок действия коммерческого предложения — 1 месяц.', 'Сумма и налоговый режим определяются реквизитами выбранного юридического лица.'];
+  if (oneTimeItems.length) addGrand(cpTotalLabel(blocks, 'total-one-time', CP_TOTAL_FALLBACKS.oneTime, { client }), finalOneTime);
+  if (monthlyItems.length) addGrand(cpTotalLabel(blocks, 'total-monthly', CP_TOTAL_FALLBACKS.monthly, { client }), finalMonthly);
+  const notes = composeCpNotes(blocks, { client });
   const noteTitle = sheet.addRow(['Примечания:']); sheet.mergeCells(`A${noteTitle.number}:I${noteTitle.number}`); styleRow(noteTitle, { font: { bold: true } });
   notes.forEach((note, i) => { const row = sheet.addRow([`${i + 1}. ${note}`]); sheet.mergeCells(`A${row.number}:I${row.number}`); styleRow(row); row.height = 25; });
   const phone = sheet.addRow([`тел. ${company?.phone || ''}`]); sheet.mergeCells(`A${phone.number}:C${phone.number}`); styleRow(phone, { font: { bold: true } });

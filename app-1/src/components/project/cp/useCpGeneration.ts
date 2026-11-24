@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
-import type { CPEntityPricing, CPVersion, Project, SalesStage } from '@/types/project';
+import type { CPEntityPricing, CPTextBlock, CPVersion, Project, SalesStage } from '@/types/project';
 import type { DocumentTemplateMetadata } from '@/services/document-templates';
 import { filesApi } from '@/services/api';
 import { downloadBlob } from '@/services/docx-generators';
@@ -13,6 +13,7 @@ import { isLineValid, versionItemsFromLines, type CpLine, type CpLineView } from
 interface Params {
   project: Project;
   sales: SalesStage;
+  textBlocks: CPTextBlock[];
   lines: CpLine[];
   oneTimeItems: CpLineView[];
   monthlyItems: CpLineView[];
@@ -35,6 +36,7 @@ interface Params {
 export function useCpGeneration({
   project,
   sales,
+  textBlocks,
   lines,
   oneTimeItems,
   monthlyItems,
@@ -78,6 +80,7 @@ export function useCpGeneration({
           undefined,
           toPdfCompany(entity),
           sales.cp_section_titles,
+          textBlocks,
         );
         const safeLabel = entity.name.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 40);
         const fileName = `КП_${project.request_number}_${safeLabel}_v${pricing.version + 1}_${dateStr}.pdf`;
@@ -90,6 +93,7 @@ export function useCpGeneration({
           undefined,
           toPdfCompany(entity),
           sales.cp_section_titles,
+          textBlocks,
         );
         const xlsxName = fileName.replace(/\.pdf$/i, '.xlsx');
         generated.push({ blob, fileName, mime: 'application/pdf' });
@@ -150,6 +154,7 @@ export function useCpGeneration({
         // Do not carry the removed user-facing КП kind into new snapshots.
         cp_kind: undefined,
         cp_entity_pricing: nextPricing,
+        cp_text_blocks: textBlocks,
         cp_legal_entity_ids: selectedEntityIds,
         cp_versions: [...(sales.cp_versions ?? []), nextVersion],
         cp_outcome: sales.cp_outcome && sales.cp_outcome !== 'pending' ? 'pending' : (sales.cp_outcome ?? 'pending'),

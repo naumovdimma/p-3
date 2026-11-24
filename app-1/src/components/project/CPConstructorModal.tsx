@@ -30,12 +30,15 @@ import {
   type CpLine,
 } from '@/lib/cp-constructor';
 import { type CpSectionKey } from '@/lib/cp-sections';
+import { projectSystemKeys } from '@/lib/cp-text-blocks';
 import { CpEntitiesSection } from './cp/CpEntitiesSection';
 import { CpLinesTable } from './cp/CpLinesTable';
 import { CpPricePicker, type CatalogState } from './cp/CpPricePicker';
 import { CpPricingSection } from './cp/CpPricingSection';
 import { CpSaveToPriceDialog } from './cp/CpSaveToPriceDialog';
+import { CpTextBlocksEditor } from './cp/CpTextBlocksEditor';
 import { useCpGeneration } from './cp/useCpGeneration';
+import { useCpTextBlocks } from './cp/useCpTextBlocks';
 
 interface Props {
   open: boolean;
@@ -88,7 +91,6 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [savingLineKey, setSavingLineKey] = useState<string | null>(null);
   const [pricePromptLine, setPricePromptLine] = useState<CpLine | null>(null);
-  /** Раздел КП для новых позиций: "auto" — по категории прайса. */
   const hydratedForOpen = useRef(false);
 
   // Fallback: legacy projects created before multi-address support still need a
@@ -169,9 +171,16 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
       : undefined);
   }, [open, catalog, sales.cp_versions, projectSites, project.id]);
 
+  // Keep the latest sales snapshot in a ref so delayed saves (text blocks,
+  // debounced inputs) never overwrite fields changed after they were scheduled.
+  const salesRef = useRef(sales);
+  salesRef.current = sales;
+
   const updateSales = async (partial: Partial<typeof sales>) => {
-    await onProjectUpdate?.({ sales: { ...sales, ...partial } });
+    await onProjectUpdate?.({ sales: { ...salesRef.current, ...partial } });
   };
+
+  const { textBlocks, changeTextBlocks } = useCpTextBlocks({ project, open, updateSales });
 
   const selectedEntityIds = sales.cp_legal_entity_ids ?? (sales.cp_entity_pricing ? Object.keys(sales.cp_entity_pricing) : []);
   const selectedEntities = selectedEntityIds
@@ -329,6 +338,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
   const { generating, generate: handleGenerate } = useCpGeneration({
     project,
     sales,
+    textBlocks,
     lines,
     oneTimeItems,
     monthlyItems,
@@ -439,6 +449,12 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
               sectionTitles={sales.cp_section_titles ?? {}}
               onRenameSection={renameSection}
               formatPrice={fmt}
+            />
+
+            <CpTextBlocksEditor
+              blocks={textBlocks}
+              systems={projectSystemKeys(project)}
+              onChange={changeTextBlocks}
             />
 
             {totals.oneTimeCount + totals.monthlyCount > 0 && (
