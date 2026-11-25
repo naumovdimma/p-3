@@ -386,6 +386,9 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
 
   const promptSource = pricePromptLine ? findCatalogSource(pricePromptLine, catalog) : undefined;
   const hasInvalidLines = lines.some((line) => !isLineValid(line));
+  const deadlineYear = sales.cp_deadline ? Number(sales.cp_deadline.slice(0, 4)) : 0;
+  const deadlineYearInvalid =
+    Boolean(sales.cp_deadline) && (deadlineYear < 2000 || deadlineYear > 2100);
 
   return (
     <>
@@ -444,9 +447,16 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
               <Input
                 type="date"
                 className="h-9 text-sm"
+                min="2000-01-01"
+                max="2100-12-31"
                 value={sales.cp_deadline || ''}
                 onChange={(event) => void updateSales({ cp_deadline: event.target.value })}
               />
+              {deadlineYearInvalid && (
+                <p className="text-xs text-destructive">
+                  Проверьте год: он должен состоять из четырёх цифр, например 12.12.2027.
+                </p>
+              )}
             </div>
 
             <Separator />

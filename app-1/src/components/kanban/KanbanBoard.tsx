@@ -11,6 +11,7 @@ import { NewRequestModal } from './NewRequestModal';
 import { useRole } from '@/contexts/RoleContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { canCreateProject, canEditProject, getProjectAccessMode } from '@/lib/permissions';
+import { createLatestResponseGuard } from '@/lib/update-sequence';
 import { Eye, MessageSquare } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -60,6 +61,9 @@ export function KanbanBoard() {
   const [draggedProject, setDraggedProject] = useState<Project | null>(null);
   const [filters, setFilters] = useState<KanbanFilters>(emptyFilters);
   const projectUpdateQueue = useRef(Promise.resolve());
+  const projectUpdateGuard = useRef(createLatestResponseGuard());
+  const selectedProjectIdRef = useRef<string | null>(null);
+  selectedProjectIdRef.current = selectedProject?.id ?? null;
   const [sortKey, setSortKey] = useState<SortKey>('priority');
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
   // Лиды агента. null = ещё не загружено
@@ -258,6 +262,7 @@ export function KanbanBoard() {
         onProjectUpdate={async (updates) => {
           if (!selectedProject) return;
           const projectId = selectedProject.id;
+          const updateToken = projectUpdateGuard.current.next();
           const updated = {
             ...selectedProject,
             ...updates,
@@ -273,6 +278,15 @@ export function KanbanBoard() {
             const result = projectUpdateQueue.current.then(() => projectsApi.update(projectId, updates));
             projectUpdateQueue.current = result.then(() => undefined, () => undefined);
             const fresh = await result;
+            // Пока запрос был в пути, пользователь мог изменить проект ещё раз
+            // (например, добить год в поле даты). Ответ на устаревший запрос
+            // не применяем, иначе он откатит свежее значение.
+            if (
+              !projectUpdateGuard.current.isLatest(updateToken)
+              || selectedProjectIdRef.current !== projectId
+            ) {
+              return fresh;
+            }
             setSelectedProject(fresh);
             setProjects(prev => prev.map(p => p.id === fresh.id ? fresh : p));
             return fresh;
