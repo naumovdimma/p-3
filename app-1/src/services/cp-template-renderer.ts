@@ -5,7 +5,7 @@ import { generatePskSystemaCpPdf, type PskSystemaCpLine } from './psk-systema-cp
 import { generateMonthlyCPPdf, type MonthlyCPSiteSummary } from './monthly-cp-pdf-generator';
 import type { PdfCompany } from './legal-entities';
 import { groupLinesBySection } from '@/lib/cp-sections';
-import { cpRecipient } from '@/lib/cp-recipient';
+import { cpRecipient, type CpCustomerObject } from '@/lib/cp-recipient';
 
 interface ProjectProposalItem {
   item: { name: string; unit: string };
@@ -68,6 +68,8 @@ export function generateProjectCpByTemplate(
   company?: PdfCompany,
   sectionTitles?: Record<string, string>,
   textBlocks?: CPTextBlock[],
+  /** Заказчик из паспорта объекта: организация и контактные лица. */
+  customer?: CpCustomerObject,
 ): Blob {
   const titles = sectionTitles ?? project.sales.cp_section_titles;
   if (template.template_key === 'cp_psk_systema') {
@@ -80,7 +82,7 @@ export function generateProjectCpByTemplate(
       section: 'Работы и услуги',
       lines: pskProjectLines(project, oneTimeItems, monthlyItems, finalOneTime, finalMonthly, titles),
       validityMonths: 1,
-      recipient: cpRecipient(project),
+      recipient: cpRecipient(project, customer),
     });
   }
   return generateCommercialProposalTemplatePdf(
@@ -93,6 +95,7 @@ export function generateProjectCpByTemplate(
     company,
     titles,
     textBlocks,
+    customer,
   );
 }
 

@@ -13,7 +13,7 @@ import {
   cpTextBlocksForProject,
   cpTotalLabel,
 } from '@/lib/cp-text-blocks';
-import { cpRecipient, cpRecipientLines } from '@/lib/cp-recipient';
+import { cpRecipient, cpRecipientLines, type CpCustomerObject } from '@/lib/cp-recipient';
 
 interface CPItem {
   item: { name: string; unit: string };
@@ -56,6 +56,8 @@ export async function generateCPXlsx(
   finalMonthly: number, siteLabel?: string, company?: PdfCompany,
   sectionTitles?: Record<string, string>,
   textBlocks?: CPTextBlock[],
+  /** Заказчик из паспорта объекта: организация и контактные лица. */
+  customer?: CpCustomerObject,
 ): Promise<Blob> {
   // Keep the heavy XLSX writer out of the initial application chunk. It is
   // loaded only when a user actually generates an Excel КП.
@@ -64,7 +66,7 @@ export async function generateCPXlsx(
   const qd = project.sales.questionnaire_data;
   const sites = project.sites?.length ? project.sites : [{ id: 'legacy', address: qd?.object_address || project.address || 'г. Москва' }];
   const addressFor = (id: string) => siteLabel || (id === '__common__' ? 'Все адреса проекта' : sites.find((s) => s.id === id)?.address || 'Адрес не указан');
-  const recipient = cpRecipient(project);
+  const recipient = cpRecipient(project, customer);
   const client = recipient.organization;
   const textValues = {
     client,

@@ -12,7 +12,7 @@ import {
   cpTextBlocksForProject,
   cpTotalLabel,
 } from '@/lib/cp-text-blocks';
-import { cpRecipient, cpRecipientLines } from '@/lib/cp-recipient';
+import { cpRecipient, cpRecipientLines, type CpCustomerObject } from '@/lib/cp-recipient';
 import {
   R3_MARGIN,
   R3_GREY_FILL,
@@ -78,6 +78,8 @@ export function generateCPPdf(
   company?: PdfCompany,
   sectionTitles?: Record<string, string>,
   textBlocks?: CPTextBlock[],
+  /** Заказчик из паспорта объекта: организация и контактные лица. */
+  customer?: CpCustomerObject,
 ): Blob {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   registerR3Fonts(doc);
@@ -87,7 +89,7 @@ export function generateCPPdf(
     ? project.sites
     : [{ id: 'legacy', address: qd?.object_address || project.address || 'г. Москва' }];
   const addressFor = (siteId: string) => siteLabel || (siteId === '__common__' ? 'Все адреса проекта' : sites.find((site) => site.id === siteId)?.address || 'Адрес не указан');
-  const recipient = cpRecipient(project);
+  const recipient = cpRecipient(project, customer);
   const client = recipient.organization;
   const textValues = {
     client,

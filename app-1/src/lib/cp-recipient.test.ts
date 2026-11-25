@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '@/types/project';
-import { cpRecipient, cpRecipientLines } from './cp-recipient';
+import { cpCustomerFromObject, cpRecipient, cpRecipientLines } from './cp-recipient';
 
 function projectWith(overrides: {
   clientName?: string;
@@ -76,6 +76,70 @@ describe('cpRecipient', () => {
   it('falls back to the questionnaire name when the project card is empty', () => {
     const recipient = cpRecipient(projectWith({ fullName: 'ООО «Лютик»' }));
     expect(recipient.organization).toBe('ООО «Лютик»');
+  });
+
+  it('takes the organization from the linked object and the contact from the project card', () => {
+    const recipient = cpRecipient(
+      projectWith({
+        clientName: 'Иван Викторович, зам дир Алертком',
+        clientPhone: '+7 953 317-71-92',
+        clientEmail: 'alertcom@mail.ru',
+      }),
+      {
+        organization: 'ООО «Алертком»',
+        contacts: [{ name: 'Иван Викторович, зам.дир. Алертком' }],
+      },
+    );
+
+    expect(recipient).toEqual({
+      organization: 'ООО «Алертком»',
+      contactName: 'Иван Викторович, зам дир Алертком',
+      contactPosition: '',
+      contactPhone: '+7 953 317-71-92',
+      contactEmail: 'alertcom@mail.ru',
+    });
+  });
+
+  it('uses the object contact when the project card holds only the organization', () => {
+    const recipient = cpRecipient(projectWith({ clientName: 'ООО «Алертком»' }), {
+      organization: 'ООО «Алертком»',
+      contacts: [{ name: 'Иван Викторович', role: 'Заместитель директора', phone: '+7 900 333-33-33' }],
+    });
+
+    expect(recipient.organization).toBe('ООО «Алертком»');
+    expect(recipient.contactName).toBe('Иван Викторович');
+    expect(recipient.contactPosition).toBe('Заместитель директора');
+    expect(recipient.contactPhone).toBe('+7 900 333-33-33');
+  });
+
+  it('takes the position from the object card for the same person', () => {
+    const recipient = cpRecipient(
+      projectWith({ clientName: 'Петров Пётр', fullName: '' }),
+      {
+        organization: 'ООО «Ромашка»',
+        contacts: [{ name: 'Петров Петр', role: 'Главный инженер' }],
+      },
+    );
+
+    expect(recipient.contactName).toBe('Петров Пётр');
+    expect(recipient.contactPosition).toBe('Главный инженер');
+  });
+});
+
+describe('cpCustomerFromObject', () => {
+  it('maps the object organization and its site contacts', () => {
+    expect(cpCustomerFromObject({
+      client_name: 'ООО «Алертком»',
+      contacts_on_site: [{ name: 'Иван Викторович', role: 'Директор', phone: '', email: 'ivan@alertcom.ru' }],
+    })).toEqual({
+      organization: 'ООО «Алертком»',
+      contacts: [{ name: 'Иван Викторович', role: 'Директор', phone: '', email: 'ivan@alertcom.ru' }],
+    });
+  });
+
+  it('returns nothing for an empty object', () => {
+    expect(cpCustomerFromObject(undefined)).toBeUndefined();
+    expect(cpCustomerFromObject({ client_name: '', contacts_on_site: [] })).toBeUndefined();
   });
 });
 

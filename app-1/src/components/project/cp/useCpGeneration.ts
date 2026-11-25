@@ -9,6 +9,7 @@ import { toPdfCompany } from '@/services/legal-entities';
 import { generateCPXlsx } from '@/services/cp-xlsx-generator';
 import { generateProjectCpByTemplate } from '@/services/cp-template-renderer';
 import { isLineValid, versionItemsFromLines, type CpLine, type CpLineView } from '@/lib/cp-constructor';
+import type { CpCustomerObject } from '@/lib/cp-recipient';
 import { saveCpFile } from './cp-file-save';
 
 interface Params {
@@ -25,6 +26,8 @@ interface Params {
   baseEntityPricing: Record<string, CPEntityPricing>;
   getEntityPricing: (entity: LegalEntity) => CPEntityPricing;
   getEntityTemplate: (entity: LegalEntity) => DocumentTemplateMetadata;
+  /** Заказчик из паспорта объекта: организация и контактные лица. */
+  customerObject?: CpCustomerObject;
   updateSales: (partial: Partial<SalesStage>) => Promise<void>;
   onOpenChange: (open: boolean) => void;
   onGenerated?: (blob: Blob, fileName: string) => void;
@@ -48,6 +51,7 @@ export function useCpGeneration({
   baseEntityPricing,
   getEntityPricing,
   getEntityTemplate,
+  customerObject,
   updateSales,
   onOpenChange,
   onGenerated,
@@ -82,6 +86,7 @@ export function useCpGeneration({
           toPdfCompany(entity),
           sales.cp_section_titles,
           textBlocks,
+          customerObject,
         );
         const safeLabel = entity.name.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 40);
         const fileName = `КП_${project.request_number}_${safeLabel}_v${pricing.version + 1}_${dateStr}.pdf`;
@@ -95,6 +100,7 @@ export function useCpGeneration({
           toPdfCompany(entity),
           sales.cp_section_titles,
           textBlocks,
+          customerObject,
         );
         const xlsxName = fileName.replace(/\.pdf$/i, '.xlsx');
         generated.push({ blob, fileName, mime: 'application/pdf', entityId: entity.id });

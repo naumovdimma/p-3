@@ -31,7 +31,8 @@ import {
 } from '@/lib/cp-constructor';
 import { type CpSectionKey } from '@/lib/cp-sections';
 import { projectSystemKeys } from '@/lib/cp-text-blocks';
-import { cpRecipient } from '@/lib/cp-recipient';
+import { cpCustomerFromObject, cpRecipient, type CpCustomerObject } from '@/lib/cp-recipient';
+import { objectsApi, subscribeObjects } from '@/services/object-passports';
 import { CpEntitiesSection } from './cp/CpEntitiesSection';
 import { CpLinesTable } from './cp/CpLinesTable';
 import { CpPricePicker, type CatalogState } from './cp/CpPricePicker';
@@ -80,7 +81,33 @@ function InfoRow({ label, value, icon }: { label: string; value: React.ReactNode
 export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdate, onGenerated }: Props) {
   const sales = project.sales;
   const qd = sales.questionnaire_data;
-  const recipient = cpRecipient(project);
+
+  // Заказчик печатается из паспорта связанного объекта: в карточке проекта
+  // поле «Имя / Компания» может хранить контактное лицо, а не организацию.
+  const objectId = project.object_id || project.sites?.find((site) => site.object_id)?.object_id;
+  const [customerObject, setCustomerObject] = useState<CpCustomerObject | undefined>(
+    () => cpCustomerFromObject(objectId ? objectsApi.get(String(objectId)) : undefined),
+  );
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const syncFromCache = () => {
+      setCustomerObject(
+        cpCustomerFromObject(objectId ? objectsApi.get(String(objectId)) : undefined),
+      );
+    };
+    syncFromCache();
+    const unsubscribe = subscribeObjects(syncFromCache);
+    if (objectId) {
+      void objectsApi
+        .fetchById(String(objectId))
+        .then(() => syncFromCache())
+        .catch(() => {});
+    }
+    return unsubscribe;
+  }, [open, objectId]);
+
+  const recipient = cpRecipient(project, customerObject);
 
   const [lines, setLines] = useState<CpLine[]>([]);
   const [catalog, setCatalog] = useState<CatalogPriceItem[]>([]);
@@ -351,6 +378,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
     baseEntityPricing,
     getEntityPricing,
     getEntityTemplate,
+    customerObject,
     updateSales,
     onOpenChange,
     onGenerated,

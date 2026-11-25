@@ -3,6 +3,27 @@ import type { CPTextBlock, Project } from '@/types/project';
 import { generateCPPdf } from './cp-pdf-generator';
 import { generateCPXlsx } from './cp-xlsx-generator';
 
+async function sheetValues(blob: Blob): Promise<string[]> {
+  const exceljsModule = await import('exceljs');
+  const ExcelJSRuntime = exceljsModule.default ?? exceljsModule;
+  const book = new ExcelJSRuntime.Workbook();
+  // jsdom's Blob has no arrayBuffer(), so read it through FileReader.
+  const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
+  await book.xlsx.load(buffer);
+  const values: string[] = [];
+  book.getWorksheet('КП')?.eachRow((row) => {
+    row.eachCell((cell) => {
+      if (typeof cell.value === 'string') values.push(cell.value);
+    });
+  });
+  return values;
+}
+
 const project = {
   id: 1,
   request_number: '123',
@@ -45,24 +66,7 @@ describe('CP documents with sections', () => {
 
   it('writes one block per section into the Excel workbook', async () => {
     const blob = await generateCPXlsx(project, oneTimeItems, [], 1000, 0, undefined, undefined, titles, textBlocks);
-    const exceljsModule = await import('exceljs');
-    const ExcelJSRuntime = exceljsModule.default ?? exceljsModule;
-    const book = new ExcelJSRuntime.Workbook();
-    // jsdom's Blob has no arrayBuffer(), so read it through FileReader.
-    const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as ArrayBuffer);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsArrayBuffer(blob);
-    });
-    await book.xlsx.load(buffer);
-    const sheet = book.getWorksheet('КП');
-    const values: string[] = [];
-    sheet?.eachRow((row) => {
-      row.eachCell((cell) => {
-        if (typeof cell.value === 'string') values.push(cell.value);
-      });
-    });
+    const values = await sheetValues(blob);
 
     expect(values).toContain('Сопряжение с РСО');
     expect(values).toContain('Прочие работы и оборудование');
@@ -80,5 +84,39 @@ describe('CP documents with sections', () => {
     expect(values).toContain('Тел.: +7 900 111-11-11');
     expect(values).toContain('E-mail: ivan@test.ru');
     expect(values).not.toContain('Заголовок заказчика — ООО «Тест»');
+  });
+
+  it('prints the object organization and the project contact person in the recipient block', async () => {
+    const projectFromRequest = {
+      ...project,
+      client_name: 'Иванов Иван',
+      client_phone: '+7 900 444-44-44',
+      sales: {
+        ...project.sales,
+        questionnaire_data: { full_name: '', contacts: [] },
+      },
+    } as unknown as Project;
+    const blob = await generateCPXlsx(
+      projectFromRequest,
+      oneTimeItems,
+      [],
+      1000,
+      0,
+      undefined,
+      undefined,
+      titles,
+      textBlocks,
+      {
+        organization: 'ООО «Алертком»',
+        contacts: [{ name: 'Иванов Иван', role: 'Директор' }],
+      },
+    );
+    const values = await sheetValues(blob);
+
+    expect(values).toContain('Заказчик: ООО «Алертком»');
+    expect(values).toContain('Контактное лицо: Иванов Иван');
+    expect(values).toContain('Должность: Директор');
+    expect(values).toContain('Тел.: +7 900 444-44-44');
+    expect(values).not.toContain('Заказчик: Иванов Иван');
   });
 });

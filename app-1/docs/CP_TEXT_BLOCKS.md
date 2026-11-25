@@ -56,13 +56,18 @@ The default intro and table heading also depend on the systems: a project with
 
 The customer and their contact person are printed as a separate block in the
 top-right corner of the first page, not inside the table heading. The data
-comes from the CRM card (`src/lib/cp-recipient.ts`): the organization from the
-project, the person from the first filled contact in the questionnaire, with
-position, phone and e-mail when they are present.
+comes from the CRM cards (`src/lib/cp-recipient.ts`): the organization from the
+linked object passport, because the project card's «Имя / Компания» may hold
+the contact person instead (that is how requests are created). The person is
+taken from the first filled questionnaire contact, then from the project card,
+then from the object's site contacts; position, phone and e-mail are filled
+from the same source and from matching object contacts.
 
 `generateCPPdf` and `generateCPXlsx` accept the block list as the trailing
-`textBlocks` argument. When it is omitted, the blocks are read from the project
-(`cpTextBlocksForProject`). PDF prints the intro above the table, the table
+`textBlocks` argument, followed by an optional `customer` object with the
+passport organization and contacts. When they are omitted, the blocks are read
+from the project (`cpTextBlocksForProject`) and only the project/questionnaire
+cards are used. PDF prints the intro above the table, the table
 heading, enabled notes in the footer and the edited total labels; Excel uses
 the same texts in rows 14–16, its notes list and grand-total rows. The ПСК
 template keeps its own supplier form and prints the same customer block on the
