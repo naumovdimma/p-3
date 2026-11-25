@@ -196,6 +196,25 @@ describe('saved versions', () => {
       ['Своя позиция', 999, 'site-2', false],
     ]);
   });
+
+  it('freezes the printed period date in the snapshot and restores it', () => {
+    const lines = [
+      { ...lineFromCatalogItem(catalogItem(), 'site-1'), periodDate: '2026-03-01' },
+      { ...createManualLine('site-2'), name: 'Своя позиция', price: 100 },
+    ];
+    const saved = versionItemsFromLines(lines, '2026-01-31');
+
+    // Позиция без своей даты получает дату, напечатанную в документе.
+    expect(saved[0].period_date).toBe('2026-03-01');
+    expect(saved[1].period_date).toBe('2026-01-31');
+
+    const restored = restoreLinesFromVersion(saved, {
+      catalog: [catalogItem()],
+      scopes,
+      fallbackSiteId: 'legacy',
+    }).lines;
+    expect(restored.map((line) => line.periodDate)).toEqual(['2026-03-01', '2026-01-31']);
+  });
 });
 
 describe('enrichLines', () => {

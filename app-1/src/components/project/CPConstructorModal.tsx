@@ -30,6 +30,7 @@ import {
   type CpLine,
 } from '@/lib/cp-constructor';
 import { type CpSectionKey } from '@/lib/cp-sections';
+import { normalizePeriodDate } from '@/lib/cp-periods';
 import { projectSystemKeys } from '@/lib/cp-text-blocks';
 import { cpCustomerFromObject, cpRecipient, type CpCustomerObject } from '@/lib/cp-recipient';
 import { objectsApi, subscribeObjects } from '@/services/object-passports';
@@ -285,6 +286,14 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
     setLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
   };
 
+  /** Дата периода общая для объединённой ячейки и для кнопки «единая дата». */
+  const changePeriods = (keys: string[], date: string) => {
+    const next = normalizePeriodDate(date);
+    setLines((prev) => prev.map((line) => (
+      keys.includes(line.key) ? { ...line, periodDate: next } : line
+    )));
+  };
+
   const removeLine = (key: string) => {
     setLines((prev) => prev.filter((line) => line.key !== key));
     setPricePromptLine((current) => (current?.key === key ? null : current));
@@ -494,6 +503,10 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
               sectionTitles={sales.cp_section_titles ?? {}}
               onRenameSection={renameSection}
               formatPrice={fmt}
+              periodFallbackDate={sales.cp_deadline}
+              mergePeriods={sales.cp_merge_periods !== false}
+              onMergePeriodsChange={(merge) => void updateSales({ cp_merge_periods: merge })}
+              onPeriodChange={changePeriods}
             />
 
             <CpTextBlocksEditor

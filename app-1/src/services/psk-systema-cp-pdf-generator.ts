@@ -1,8 +1,9 @@
 import jsPDF from 'jspdf';
-import autoTable, { type RowInput } from 'jspdf-autotable';
+import autoTable, { type CellDef, type RowInput } from 'jspdf-autotable';
 import { fmtMoney, registerR3Fonts } from './pdf/r3-cp-layout';
 import { PSK_SYSTEMA_LOGO_JPG, PSK_SYSTEMA_SIGNATURE_STAMP_JPG } from './assets/psk-systema-cp-brand';
 import { cpRecipientLines, type CpRecipient } from '@/lib/cp-recipient';
+import { buildPeriodCells } from '@/lib/cp-periods';
 
 export interface PskSystemaCpLine {
   address: string;
@@ -13,6 +14,8 @@ export interface PskSystemaCpLine {
   price: number;
   /** Раздел КП (блок по системе); печатается заголовком над позициями. */
   section?: string;
+  /** Дата периода предоставления (YYYY-MM-DD); нужна для объединения ячеек. */
+  periodDate?: string;
 }
 
 export interface PskSystemaCpData {
@@ -26,6 +29,8 @@ export interface PskSystemaCpData {
   validityMonths: number;
   /** Заказчик и контактное лицо — печатаются в правом верхнем углу. */
   recipient?: CpRecipient;
+  /** Объединять позиции с одинаковой датой периода. */
+  mergePeriods?: boolean;
 }
 
 const COMPANY = {
@@ -77,9 +82,17 @@ export function generatePskSystemaCpPdf(data: PskSystemaCpData): Blob {
   // Позиции идут блоками: заголовок блока печатается один раз перед своими
   // строками, нумерация остаётся сквозной по всему предложению.
   const rows: RowInput[] = [];
+  // Ячейку периода объединяем только внутри одного раздела и адреса.
+  const periodCells = buildPeriodCells(
+    data.lines.map((line) => ({
+      periodDate: line.periodDate,
+      siteId: `${line.section ?? ''}\u0000${line.address ?? ''}`,
+    })),
+    { merge: data.mergePeriods !== false },
+  );
   let position = 0;
   let currentSection: string | undefined;
-  data.lines.forEach((line) => {
+  data.lines.forEach((line, index) => {
     if (line.section && line.section !== currentSection) {
       currentSection = line.section;
       rows.push([
@@ -87,14 +100,25 @@ export function generatePskSystemaCpPdf(data: PskSystemaCpData): Blob {
       ]);
     }
     position += 1;
-    rows.push([
+    const periodCell = periodCells[index];
+    const cells: CellDef[] = [
       { content: String(position), styles: { halign: 'center' } },
       { content: line.address || data.addresses, styles: { halign: 'center' } },
       { content: line.name, styles: { halign: 'center' } },
-      { content: line.term, styles: { halign: 'center' } },
+    ];
+    // Покрытые строки не печатают свою ячейку: rowSpan тянется с первой строки.
+    if (!periodCell.covered) {
+      cells.push({
+        content: line.term,
+        ...(periodCell.span > 1 ? { rowSpan: periodCell.span } : {}),
+        styles: { halign: 'center' },
+      });
+    }
+    cells.push(
       { content: `${line.quantity}/${line.unit}`, styles: { halign: 'center' } },
       { content: fmtMoney(line.quantity * line.price), styles: { halign: 'right' } },
-    ]);
+    );
+    rows.push(cells);
   });
   const total = data.lines.reduce((sum, line) => sum + line.quantity * line.price, 0);
   rows.push([

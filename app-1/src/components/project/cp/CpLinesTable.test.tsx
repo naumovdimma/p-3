@@ -20,7 +20,7 @@ const lines: CpLine[] = [
 
 const noop = vi.fn();
 
-function renderEditor() {
+function renderEditor(onPeriodChange = noop) {
   render(
     <CpLinesTable
       lines={lines}
@@ -37,6 +37,9 @@ function renderEditor() {
       sectionTitles={{}}
       onRenameSection={noop}
       formatPrice={(value) => `${value} ₽`}
+      mergePeriods
+      onMergePeriodsChange={noop}
+      onPeriodChange={onPeriodChange}
     />,
   );
 }
@@ -62,13 +65,13 @@ describe('CpLinesTable editor layout', () => {
     renderEditor();
     const nameRow = screen.getByLabelText('Наименование').closest('tr');
     const unit = screen.getByLabelText('Ед. изм.');
-    const monthlySwitch = screen.getByRole('switch');
+    const monthlySwitch = screen.getByRole('switch', { name: 'В месяц' });
 
     expect(unit.closest('tr')).not.toBe(nameRow);
     expect(monthlySwitch.closest('tr')).toBe(unit.closest('tr'));
 
     const detailCell = unit.closest('td');
-    expect(detailCell).toHaveAttribute('colspan', '5');
+    expect(detailCell).toHaveAttribute('colspan', '6');
     expect(detailCell).toContainElement(monthlySwitch);
     expect(detailCell).toHaveTextContent('Сумма = количество × цена.');
   });
@@ -90,6 +93,18 @@ describe('CpLinesTable editor layout', () => {
     const price = screen.getByLabelText('Цена за единицу, ₽') as HTMLInputElement;
     expect(price.value).toBe('450');
   });
+
+  it('edits the period date of one position without touching its neighbours', () => {
+    const onPeriodChange = vi.fn();
+    renderEditor(onPeriodChange);
+
+    fireEvent.change(
+      screen.getByLabelText('Дата периода предоставления «Монтаж камеры»'),
+      { target: { value: '2026-03-01' } },
+    );
+
+    expect(onPeriodChange).toHaveBeenCalledWith(['line-1'], '2026-03-01');
+  });
 });
 
 const sectionLines: CpLine[] = [
@@ -98,7 +113,7 @@ const sectionLines: CpLine[] = [
   { ...lines[0], key: 'line-rso-2', name: 'Проектирование', section: 'rso' },
 ];
 
-function renderSections(onRenameSection = noop) {
+function renderSections(onRenameSection = noop, onPeriodChange = noop) {
   render(
     <CpLinesTable
       lines={sectionLines}
@@ -115,6 +130,9 @@ function renderSections(onRenameSection = noop) {
       sectionTitles={{}}
       onRenameSection={onRenameSection}
       formatPrice={(value) => `${value} ₽`}
+      mergePeriods
+      onMergePeriodsChange={noop}
+      onPeriodChange={onPeriodChange}
     />,
   );
 }
@@ -139,5 +157,21 @@ describe('CpLinesTable section blocks', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(onRenameSection).toHaveBeenCalledWith('rso', 'Сопряжение с РСО');
+  });
+
+  it('applies one date to every position of the address', () => {
+    const onPeriodChange = vi.fn();
+    renderSections(noop, onPeriodChange);
+
+    fireEvent.change(
+      screen.getByLabelText('Единая дата периода для адреса «Офис на Ленина»'),
+      { target: { value: '2026-04-15' } },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Применить ко всем' }));
+
+    expect(onPeriodChange).toHaveBeenCalledWith(
+      ['line-other', 'line-rso', 'line-rso-2'],
+      '2026-04-15',
+    );
   });
 });

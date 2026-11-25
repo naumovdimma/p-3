@@ -1,22 +1,32 @@
 import { describe, expect, it } from 'vitest';
+import jsPDF from 'jspdf';
+import autoTable, { type CellDef, type RowInput } from 'jspdf-autotable';
 import type { CPTextBlock, Project } from '@/types/project';
 import { generateCPPdf } from './cp-pdf-generator';
 import { generateCPXlsx } from './cp-xlsx-generator';
 
-async function sheetValues(blob: Blob): Promise<string[]> {
-  const exceljsModule = await import('exceljs');
-  const ExcelJSRuntime = exceljsModule.default ?? exceljsModule;
-  const book = new ExcelJSRuntime.Workbook();
+function readBuffer(blob: Blob): Promise<ArrayBuffer> {
   // jsdom's Blob has no arrayBuffer(), so read it through FileReader.
-  const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+  return new Promise<ArrayBuffer>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as ArrayBuffer);
     reader.onerror = () => reject(reader.error);
     reader.readAsArrayBuffer(blob);
   });
-  await book.xlsx.load(buffer);
+}
+
+async function workbookSheet(blob: Blob) {
+  const exceljsModule = await import('exceljs');
+  const ExcelJSRuntime = exceljsModule.default ?? exceljsModule;
+  const book = new ExcelJSRuntime.Workbook();
+  await book.xlsx.load(await readBuffer(blob));
+  return book.getWorksheet('КП');
+}
+
+async function sheetValues(blob: Blob): Promise<string[]> {
+  const sheet = await workbookSheet(blob);
   const values: string[] = [];
-  book.getWorksheet('КП')?.eachRow((row) => {
+  sheet?.eachRow((row) => {
     row.eachCell((cell) => {
       if (typeof cell.value === 'string') values.push(cell.value);
     });
@@ -118,5 +128,107 @@ describe('CP documents with sections', () => {
     expect(values).toContain('Должность: Директор');
     expect(values).toContain('Тел.: +7 900 444-44-44');
     expect(values).not.toContain('Заказчик: Иванов Иван');
+  });
+});
+
+describe('CP period column', () => {
+  const periodItem = (
+    name: string,
+    periodDate: string,
+    total = 100,
+  ) => ({
+    item: { name, unit: 'шт' },
+    qty: 1,
+    total,
+    siteId: 'site-1',
+    section: 'other',
+    periodDate,
+  });
+
+  it('merges equal dates of one address into a single Excel cell', async () => {
+    const items = [periodItem('Позиция один', '2026-03-01'), periodItem('Позиция два', '2026-03-01', 200)];
+    const sheet = await workbookSheet(
+      await generateCPXlsx(project, items, [], 300, 0, undefined, undefined, titles, textBlocks),
+    );
+
+    expect(sheet?.getCell('F19').value).toBe('01.03.2026');
+    expect(sheet?.getCell('F19').isMerged).toBe(true);
+    // Вторая строка входит в ту же ячейку, а не печатает дату повторно.
+    expect(sheet?.getCell('F20').master.address).toBe('F19');
+  });
+
+  it('prints different dates separately and never sums them', async () => {
+    const items = [periodItem('Позиция один', '2026-03-01'), periodItem('Позиция два', '2026-02-15', 200)];
+    const sheet = await workbookSheet(
+      await generateCPXlsx(project, items, [], 300, 0, undefined, undefined, titles, textBlocks),
+    );
+
+    // Внутри раздела позиции идут по возрастанию даты.
+    expect(sheet?.getCell('D19').value).toBe('Позиция два');
+    expect(sheet?.getCell('F19').value).toBe('15.02.2026');
+    expect(sheet?.getCell('F20').value).toBe('01.03.2026');
+    expect(sheet?.getCell('F19').isMerged).toBe(false);
+  });
+
+  it('keeps a date on every row when merging is disabled', async () => {
+    const withoutMerge = {
+      ...project,
+      sales: { ...project.sales, cp_merge_periods: false },
+    } as unknown as Project;
+    const items = [periodItem('Позиция один', '2026-03-01'), periodItem('Позиция два', '2026-03-01', 200)];
+    const sheet = await workbookSheet(
+      await generateCPXlsx(withoutMerge, items, [], 300, 0, undefined, undefined, titles, textBlocks),
+    );
+
+    expect(sheet?.getCell('F19').value).toBe('01.03.2026');
+    expect(sheet?.getCell('F20').value).toBe('01.03.2026');
+    expect(sheet?.getCell('F19').isMerged).toBe(false);
+  });
+});
+
+describe('period rowSpan layout', () => {
+  /** Same row shape the PDF generator builds: the covered row omits the period cell. */
+  function bodyRow(index: number, name: string, period: string, covered: boolean, span = 1): CellDef[] {
+    const cells: CellDef[] = [
+      { content: String(index) },
+      { content: 'Адрес' },
+      { content: name },
+    ];
+    if (!covered) {
+      cells.push({ content: period, ...(span > 1 ? { rowSpan: span } : {}) });
+    }
+    cells.push({ content: '1/шт' }, { content: '100' });
+    return cells;
+  }
+
+  it('keeps columns aligned when one period cell spans two rows', () => {
+    const drawn: Array<{ row: number; column: number; text: string }> = [];
+    const doc = new jsPDF();
+    autoTable(doc, {
+      head: [['№', 'Адрес', 'Наименование', 'Период', 'Кол-во', 'Сумма']],
+      body: [
+        bodyRow(1, 'Первая', '01.03.2026', false, 2),
+        bodyRow(2, 'Вторая', '', true),
+        bodyRow(3, 'Третья', '01.04.2026', false),
+      ] as RowInput[],
+      didDrawCell: (data) => {
+        if (data.section !== 'body') return;
+        drawn.push({
+          row: data.row.index,
+          column: data.column.index,
+          text: String(data.cell.text.join(' ')),
+        });
+      },
+    });
+
+    // Одинаковая дата печатается один раз, следующая дата — отдельной ячейкой.
+    expect(drawn.filter((cell) => cell.column === 3).map((cell) => cell.text))
+      .toEqual(['01.03.2026', '01.04.2026']);
+    const second = drawn.filter((cell) => cell.row === 1);
+    // Пропуск ячейки периода не сдвигает количество и сумму во второй строке.
+    expect(second.find((cell) => cell.column === 2)?.text).toBe('Вторая');
+    expect(second.find((cell) => cell.column === 4)?.text).toBe('1/шт');
+    expect(second.find((cell) => cell.column === 5)?.text).toBe('100');
+    expect(second.some((cell) => cell.column === 3)).toBe(false);
   });
 });

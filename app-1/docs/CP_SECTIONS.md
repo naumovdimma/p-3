@@ -58,3 +58,7 @@ PDF, Excel and the ПСК template print one heading row per non-empty block:
 
 `generateCPPdf`, `generateCPXlsx` and `generateProjectCpByTemplate` accept the
 per-proposal title map as the trailing `sectionTitles` argument.
+
+Section headings also break period merging: a merged period cell never crosses
+a heading, a subtotal or the one-time/monthly split. See
+[`CP_PERIODS.md`](./CP_PERIODS.md) for the date and merging rules.

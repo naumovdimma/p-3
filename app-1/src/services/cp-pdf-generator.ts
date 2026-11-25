@@ -14,6 +14,13 @@ import {
 } from '@/lib/cp-text-blocks';
 import { cpRecipient, cpRecipientLines, type CpCustomerObject } from '@/lib/cp-recipient';
 import {
+  CP_MONTHLY_PERIOD_FALLBACK,
+  CP_PERIOD_FALLBACK,
+  buildPeriodCells,
+  sortRowsByPeriod,
+  type CpPeriodCell,
+} from '@/lib/cp-periods';
+import {
   R3_MARGIN,
   R3_GREY_FILL,
   drawR3Footer,
@@ -30,6 +37,8 @@ export interface CpDocumentItem {
   siteId: string;
   /** Раздел КП (блок по системе); старые КП приходят без него. */
   section?: string;
+  /** Дата периода предоставления (YYYY-MM-DD). */
+  periodDate?: string;
 }
 
 const TABLE_TITLE_FALLBACK = 'Перечень работ и оборудования';
@@ -102,9 +111,10 @@ export function generateCPPdf(
   const docTitle = composeCpDocTitle(blocks, textValues);
   const tableTitle = composeCpTableTitle(blocks, textValues) || TABLE_TITLE_FALLBACK;
   const notes = composeCpNotes(blocks, textValues);
-  const period = project.sales.cp_deadline
-    ? new Date(project.sales.cp_deadline).toLocaleDateString('ru-RU')
-    : '40 р.дн.';
+  // Срок исполнения заказа — дата по умолчанию для позиций без своей даты.
+  const fallbackDate = project.sales.cp_deadline;
+  // Объединение одинаковых дат можно отключить в конструкторе.
+  const mergePeriods = project.sales.cp_merge_periods !== false;
 
   let y = drawR3Header(doc, {
     docNumber: String(project.request_number || '').replace(/^\D+/, '') || String(project.request_number || ''),
@@ -126,22 +136,43 @@ export function generateCPPdf(
     sectionTitles,
   );
   let position = 0;
-  const lineRow = (e: CpDocumentItem, periodLabel: string): RowInput => {
+  const lineRow = (e: CpDocumentItem, periodCell: CpPeriodCell): RowInput => {
     position += 1;
-    return [
+    const cells: CellDef[] = [
       { content: String(position), styles: { halign: 'center' } },
       { content: addressFor(e.siteId), styles: { halign: 'center' } },
       { content: e.item.name, styles: { halign: 'center' } },
-      { content: periodLabel, styles: { halign: 'center' } },
+    ];
+    // Покрытая строка объединённой ячейки не печатает свою ячейку периода:
+    // autoTable растягивает rowSpan первой строки на все одинаковые даты.
+    if (!periodCell.covered) {
+      cells.push({
+        content: periodCell.label,
+        ...(periodCell.span > 1 ? { rowSpan: periodCell.span } : {}),
+        styles: { halign: 'center' },
+      });
+    }
+    cells.push(
       { content: `${e.qty}/${e.item.unit}`, styles: { halign: 'center' } },
       { content: fmtMoney(e.total), styles: { halign: 'right' } },
-    ];
+    );
+    return cells;
+  };
+
+  const appendItems = (items: CpDocumentItem[], isMonthly: boolean) => {
+    const ordered = mergePeriods ? sortRowsByPeriod(items, fallbackDate) : items;
+    const periodCells = buildPeriodCells(ordered, {
+      fallbackDate,
+      merge: mergePeriods,
+      fallbackLabel: isMonthly ? CP_MONTHLY_PERIOD_FALLBACK : CP_PERIOD_FALLBACK,
+    });
+    ordered.forEach((entry, index) => body.push(lineRow(entry, periodCells[index])));
   };
 
   groups.forEach((group) => {
     body.push(sectionRow(group.title));
-    group.oneTime.forEach((e) => body.push(lineRow(e, period)));
-    group.monthly.forEach((e) => body.push(lineRow(e, '1 мес')));
+    appendItems(group.oneTime, false);
+    appendItems(group.monthly, true);
     if (group.oneTimeTotal > 0) {
       body.push(totalRow(`Итого по разделу «${group.title}», единоразово`, group.oneTimeTotal));
     }

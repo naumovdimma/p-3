@@ -30,6 +30,8 @@ export interface CPVersionItem {
   qty: number;
   price: number;
   is_monthly: boolean;
+  /** Дата периода предоставления (YYYY-MM-DD); у старых снимков отсутствует. */
+  period_date?: string;
 }
 
 export interface CPVersion {
@@ -263,6 +265,8 @@ export interface SalesStage {
   installer_crew_document_sent: boolean;
   // CP constructor
   cp_deadline?: string;
+  /** Объединять одинаковые даты периода в одну ячейку (по умолчанию да). */
+  cp_merge_periods?: boolean;
   cp_discount_percent?: number;
   cp_price_override?: number;
   cp_price_increase_percent?: number;

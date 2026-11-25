@@ -14,6 +14,12 @@ import {
   cpTotalLabel,
 } from '@/lib/cp-text-blocks';
 import { cpRecipient, cpRecipientLines, type CpCustomerObject } from '@/lib/cp-recipient';
+import {
+  CP_MONTHLY_PERIOD_FALLBACK,
+  CP_PERIOD_FALLBACK,
+  buildPeriodCells,
+  sortRowsByPeriod,
+} from '@/lib/cp-periods';
 
 interface CPItem {
   item: { name: string; unit: string };
@@ -22,6 +28,8 @@ interface CPItem {
   siteId: string;
   /** Раздел КП (блок по системе); старые КП приходят без него. */
   section?: string;
+  /** Дата периода предоставления (YYYY-MM-DD). */
+  periodDate?: string;
 }
 const BORDER = { style: 'thin' as const, color: { argb: 'FF000000' } };
 const BORDERS = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER };
@@ -131,19 +139,42 @@ export async function generateCPXlsx(
     ],
     sectionTitles,
   );
-  const period = project.sales.cp_deadline
-    ? new Date(project.sales.cp_deadline).toLocaleDateString('ru-RU')
-    : '40 р.дн.';
+  // Срок исполнения заказа — дата по умолчанию для позиций без своей даты.
+  const fallbackDate = project.sales.cp_deadline;
+  const mergePeriods = project.sales.cp_merge_periods !== false;
   let position = 0;
-  const appendItems = (items: SectionRow[], periodLabel: string) => {
-    items.forEach((entry) => {
+  const appendItems = (items: SectionRow[], isMonthly: boolean) => {
+    const ordered = mergePeriods ? sortRowsByPeriod(items, fallbackDate) : items;
+    const periodCells = buildPeriodCells(ordered, {
+      fallbackDate,
+      merge: mergePeriods,
+      fallbackLabel: isMonthly ? CP_MONTHLY_PERIOD_FALLBACK : CP_PERIOD_FALLBACK,
+    });
+    const merges: Array<{ start: number; end: number }> = [];
+    ordered.forEach((entry, index) => {
       position += 1;
-      const row = sheet.addRow([position, addressFor(entry.siteId), '', entry.item.name, '', periodLabel, `${entry.qty}/${entry.item.unit}`, '', entry.total]);
+      const periodCell = periodCells[index];
+      // Дату пишем только в первую строку — её ячейка затем растягивается.
+      const row = sheet.addRow([
+        position,
+        addressFor(entry.siteId),
+        '',
+        entry.item.name,
+        '',
+        periodCell.covered ? '' : periodCell.label,
+        `${entry.qty}/${entry.item.unit}`,
+        '',
+        entry.total,
+      ]);
       styleRow(row, { alignment: { horizontal: 'center' } });
       row.getCell(9).numFmt = CURRENCY;
       row.getCell(9).alignment = { horizontal: 'right', vertical: 'middle' };
       row.height = entry.item.name.length > 65 ? 40 : 27;
+      if (!periodCell.covered && periodCell.span > 1) {
+        merges.push({ start: row.number, end: row.number + periodCell.span - 1 });
+      }
     });
+    merges.forEach(({ start, end }) => sheet.mergeCells(`F${start}:F${end}`));
   };
   const appendSubtotal = (label: string, total: number) => {
     const row = sheet.addRow(['', label, '', '', '', '', '', '', total]);
@@ -155,8 +186,8 @@ export async function generateCPXlsx(
     const heading = sheet.addRow([group.title]);
     sheet.mergeCells(`A${heading.number}:I${heading.number}`);
     styleRow(heading, { font: { bold: true }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } }, alignment: { horizontal: 'center' } });
-    appendItems(group.oneTime, period);
-    appendItems(group.monthly, '1 мес');
+    appendItems(group.oneTime, false);
+    appendItems(group.monthly, true);
     if (group.oneTimeTotal > 0) appendSubtotal(`Итого по разделу «${group.title}», единоразово`, group.oneTimeTotal);
     if (group.monthlyTotal > 0) appendSubtotal(`Итого по разделу «${group.title}», ежемесячно`, group.monthlyTotal);
   });

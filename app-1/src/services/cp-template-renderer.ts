@@ -6,6 +6,13 @@ import { generateMonthlyCPPdf, type MonthlyCPSiteSummary } from './monthly-cp-pd
 import type { PdfCompany } from './legal-entities';
 import { groupLinesBySection } from '@/lib/cp-sections';
 import { cpRecipient, type CpCustomerObject } from '@/lib/cp-recipient';
+import {
+  CP_MONTHLY_PERIOD_FALLBACK,
+  CP_PERIOD_FALLBACK,
+  formatPeriodDate,
+  resolvePeriodDate,
+  sortRowsByPeriod,
+} from '@/lib/cp-periods';
 
 interface ProjectProposalItem {
   item: { name: string; unit: string };
@@ -14,6 +21,8 @@ interface ProjectProposalItem {
   siteId: string;
   /** Раздел КП (блок по системе); старые КП приходят без него. */
   section?: string;
+  /** Дата периода предоставления (YYYY-MM-DD). */
+  periodDate?: string;
 }
 
 function pskProjectLines(
@@ -25,6 +34,9 @@ function pskProjectLines(
   sectionTitles?: Record<string, string>,
 ): PskSystemaCpLine[] {
   const sites = project.sites ?? [];
+  // Срок исполнения заказа — дата по умолчанию для позиций без своей даты.
+  const fallbackDate = project.sales.cp_deadline;
+  const mergePeriods = project.sales.cp_merge_periods !== false;
   const addressFor = (siteId: string) => siteId === '__common__'
     ? sites.map((site) => site.address).filter(Boolean).join('; ')
     : sites.find((site) => site.id === siteId)?.address ?? project.address ?? '';
@@ -34,10 +46,12 @@ function pskProjectLines(
     const base = isMonthly ? monthlyBase : oneTimeBase;
     const target = isMonthly ? finalMonthly : finalOneTime;
     const total = base > 0 ? entry.total * target / base : 0;
+    const periodDate = resolvePeriodDate(entry, fallbackDate);
     return {
       address: addressFor(entry.siteId),
       name: entry.item.name,
-      term: isMonthly ? '1 мес.' : '40 р.дн.',
+      term: formatPeriodDate(periodDate, isMonthly ? CP_MONTHLY_PERIOD_FALLBACK : CP_PERIOD_FALLBACK),
+      periodDate,
       quantity: entry.qty,
       unit: entry.item.unit,
       price: entry.qty > 0 ? total / entry.qty : total,
@@ -50,10 +64,14 @@ function pskProjectLines(
     ],
     sectionTitles,
   );
-  return groups.flatMap((group) => [
-    ...group.oneTime.map((entry) => ({ ...toLine(entry, false), section: group.title })),
-    ...group.monthly.map((entry) => ({ ...toLine(entry, true), section: group.title })),
-  ]);
+  return groups.flatMap((group) => {
+    const oneTime = mergePeriods ? sortRowsByPeriod(group.oneTime, fallbackDate) : group.oneTime;
+    const monthly = mergePeriods ? sortRowsByPeriod(group.monthly, fallbackDate) : group.monthly;
+    return [
+      ...oneTime.map((entry) => ({ ...toLine(entry, false), section: group.title })),
+      ...monthly.map((entry) => ({ ...toLine(entry, true), section: group.title })),
+    ];
+  });
 }
 
 /** Keeps the existing generators behind the directory template contract. */
@@ -72,6 +90,7 @@ export function generateProjectCpByTemplate(
   customer?: CpCustomerObject,
 ): Blob {
   const titles = sectionTitles ?? project.sales.cp_section_titles;
+  const mergePeriods = project.sales.cp_merge_periods !== false;
   if (template.template_key === 'cp_psk_systema') {
     return generatePskSystemaCpPdf({
       outgoingNumber: String(project.request_number || '').replace(/^\D+/, '') || String(project.request_number || ''),
@@ -83,6 +102,7 @@ export function generateProjectCpByTemplate(
       lines: pskProjectLines(project, oneTimeItems, monthlyItems, finalOneTime, finalMonthly, titles),
       validityMonths: 1,
       recipient: cpRecipient(project, customer),
+      mergePeriods,
     });
   }
   return generateCommercialProposalTemplatePdf(

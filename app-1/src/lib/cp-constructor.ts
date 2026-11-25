@@ -6,6 +6,7 @@ import {
 } from '@/lib/cp-sections';
 import type { CPVersionItem } from '@/types/project';
 import type { CatalogPriceItem } from '@/services/catalog-price';
+import { normalizePeriodDate, resolvePeriodDate } from '@/lib/cp-periods';
 
 /** Scope id for lines that apply to the whole project instead of one address. */
 export const COMMON_SCOPE = '__common__';
@@ -31,6 +32,8 @@ export interface CpLine {
   isMonthly: boolean;
   /** Раздел КП (блок по системе), по умолчанию — «прочее». */
   section?: CpSectionKey;
+  /** Дата периода предоставления (YYYY-MM-DD); пусто — берётся срок заказа. */
+  periodDate?: string;
 }
 
 export interface CpLineView extends CpLine {
@@ -205,7 +208,7 @@ export function groupLinesByScope(lines: CpLine[], scopes: CpScope[]): CpScopeSu
 }
 
 /** Snapshot of the proposal lines stored in `sales.cp_versions`. */
-export function versionItemsFromLines(lines: CpLine[]): CPVersionItem[] {
+export function versionItemsFromLines(lines: CpLine[], fallbackPeriodDate?: string): CPVersionItem[] {
   return lines.map((line) => ({
     priceId: line.priceId ?? undefined,
     siteId: line.siteId,
@@ -215,6 +218,9 @@ export function versionItemsFromLines(lines: CpLine[]): CPVersionItem[] {
     qty: normalizeQty(line.qty),
     price: normalizePrice(line.price),
     is_monthly: line.isMonthly,
+    // В снимок попадает уже напечатанная дата: позднее изменение срока заказа
+    // не должно менять прошлую версию КП.
+    period_date: resolvePeriodDate(line, fallbackPeriodDate),
   }));
 }
 
@@ -287,6 +293,7 @@ export function restoreLinesFromVersion(
       price,
       qty: normalizeQty(saved.qty),
       isMonthly,
+      periodDate: normalizePeriodDate(saved.period_date),
     });
   }
 

@@ -196,7 +196,7 @@ export function useCpGeneration({
         total_one_time: finalOneTime,
         total_monthly: finalMonthly,
         files: savedFiles,
-        items: versionItemsFromLines(lines),
+        items: versionItemsFromLines(lines, sales.cp_deadline),
       };
       await updateSales({
         cp_generated: true,

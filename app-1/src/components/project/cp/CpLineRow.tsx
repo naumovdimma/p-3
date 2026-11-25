@@ -28,6 +28,8 @@ interface RowProps {
   savingKey: string | null;
   sectionTitles: Record<string, string>;
   formatPrice: (value: number) => string;
+  /** Дата периода этой строки (уже с учётом срока заказа). */
+  periodDate?: string;
   onDraftChange: (draft: CpLineDraft) => void;
   onStartEdit: () => void;
   onCancelEdit: () => void;
@@ -35,6 +37,8 @@ interface RowProps {
   onQtyChange: (key: string, delta: number) => void;
   onRemove: (key: string) => void;
   onSaveToPrice: (line: CpLine) => void;
+  /** Меняет дату позиции или сразу нескольких позиций адреса. */
+  onPeriodChange: (keys: string[], date: string) => void;
 }
 
 /** A CP line that turns into the editor in place, without adding a second row. */
@@ -46,6 +50,7 @@ export function LineRow({
   savingKey,
   sectionTitles,
   formatPrice,
+  periodDate,
   onDraftChange,
   onStartEdit,
   onCancelEdit,
@@ -53,6 +58,7 @@ export function LineRow({
   onQtyChange,
   onRemove,
   onSaveToPrice,
+  onPeriodChange,
 }: RowProps) {
   const needsUpdate = lineNeedsPriceUpdate(line, catalog);
   /** Enter confirms the whole row, Escape drops the edits. */
@@ -93,6 +99,18 @@ export function LineRow({
               </div>
             </div>
           )}
+        </TableCell>
+        <TableCell className="py-2 px-2 align-middle">
+          <Input
+            type="date"
+            aria-label={`Дата периода предоставления «${line.name}»`}
+            title="Дата периода предоставления услуг"
+            className="h-8 w-full min-w-[7.5rem] text-xs"
+            min="2000-01-01"
+            max="2100-12-31"
+            value={periodDate ?? ''}
+            onChange={(event) => onPeriodChange([line.key], event.target.value)}
+          />
         </TableCell>
         <TableCell className="py-2 px-3">
           {editing && draft ? (
@@ -220,7 +238,7 @@ export function LineRow({
       </TableRow>
       {editing && draft && (
         <TableRow className="bg-muted/20 hover:bg-muted/20">
-          <TableCell colSpan={5} className="px-3 pb-3 pt-0">
+          <TableCell colSpan={6} className="px-3 pb-3 pt-0">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <label className="flex flex-col gap-0.5">
                 <span className="typo-descriptor text-[10px] text-muted-foreground">Ед. изм.</span>
@@ -236,6 +254,7 @@ export function LineRow({
               <label className="flex items-center gap-1.5 pb-1 text-xs text-muted-foreground">
                 <Switch
                   checked={draft.isMonthly}
+                  aria-label="В месяц"
                   onCheckedChange={(checked) => onDraftChange({ ...draft, isMonthly: checked })}
                 />
                 В месяц
