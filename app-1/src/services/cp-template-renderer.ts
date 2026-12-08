@@ -4,6 +4,7 @@ import { generateCommercialProposalTemplatePdf } from './cp-pdf-generator';
 import { generatePskSystemaCpPdf, type PskSystemaCpLine } from './psk-systema-cp-pdf-generator';
 import { generateMonthlyCPPdf, type MonthlyCPSiteSummary } from './monthly-cp-pdf-generator';
 import type { PdfCompany } from './legal-entities';
+import { cpDocumentTotals } from '@/lib/cp-constructor';
 import { groupLinesBySection } from '@/lib/cp-sections';
 import { cpRecipient, type CpCustomerObject } from '@/lib/cp-recipient';
 import {
@@ -29,8 +30,6 @@ function pskProjectLines(
   project: Project,
   oneTimeItems: ProjectProposalItem[],
   monthlyItems: ProjectProposalItem[],
-  finalOneTime: number,
-  finalMonthly: number,
   sectionTitles?: Record<string, string>,
 ): PskSystemaCpLine[] {
   const sites = project.sites ?? [];
@@ -40,12 +39,7 @@ function pskProjectLines(
   const addressFor = (siteId: string) => siteId === '__common__'
     ? sites.map((site) => site.address).filter(Boolean).join('; ')
     : sites.find((site) => site.id === siteId)?.address ?? project.address ?? '';
-  const oneTimeBase = oneTimeItems.reduce((sum, entry) => sum + entry.total, 0);
-  const monthlyBase = monthlyItems.reduce((sum, entry) => sum + entry.total, 0);
   const toLine = (entry: ProjectProposalItem, isMonthly: boolean): PskSystemaCpLine => {
-    const base = isMonthly ? monthlyBase : oneTimeBase;
-    const target = isMonthly ? finalMonthly : finalOneTime;
-    const total = base > 0 ? entry.total * target / base : 0;
     const periodDate = resolvePeriodDate(entry, fallbackDate);
     return {
       address: addressFor(entry.siteId),
@@ -54,7 +48,7 @@ function pskProjectLines(
       periodDate,
       quantity: entry.qty,
       unit: entry.item.unit,
-      price: entry.qty > 0 ? total / entry.qty : total,
+      price: entry.qty > 0 ? entry.total / entry.qty : entry.total,
     };
   };
   const groups = groupLinesBySection(
@@ -99,7 +93,8 @@ export function generateProjectCpByTemplate(
       incomingDate: '',
       addresses: project.address || project.sales.questionnaire_data?.object_address || '',
       section: 'Работы и услуги',
-      lines: pskProjectLines(project, oneTimeItems, monthlyItems, finalOneTime, finalMonthly, titles),
+      lines: pskProjectLines(project, oneTimeItems, monthlyItems, titles),
+      totalRows: cpDocumentTotals(oneTimeItems, monthlyItems, finalOneTime, finalMonthly),
       validityMonths: 1,
       recipient: cpRecipient(project, customer),
       mergePeriods,

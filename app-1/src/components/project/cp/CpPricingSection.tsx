@@ -5,7 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import type { CpTotals } from '@/lib/cp-constructor';
+import { cpTotalRows, type CpTotals } from '@/lib/cp-constructor';
 import type {
   AuctionFZ, DirectCommercialFormat, PaymentType, SalesStage,
 } from '@/types/project';
@@ -44,7 +44,20 @@ export function CpPricingSection({
   finalMonthly,
   formatPrice,
 }: Props) {
-  const { oneTimeCount, monthlyCount } = totals;
+  const summaries = [
+    ...(totals.oneTimeCount > 0 || finalOneTime > 0
+      ? [{
+          rows: cpTotalRows(totals.baseOneTime, finalOneTime, 'Итого разово'),
+          style: 'bg-primary/5 border-primary/20 text-primary',
+        }]
+      : []),
+    ...(totals.monthlyCount > 0
+      ? [{
+          rows: cpTotalRows(totals.baseMonthly, finalMonthly, 'Итого ежемесячно', true),
+          style: 'bg-accent/50 border-accent text-foreground',
+        }]
+      : []),
+  ];
 
   return (
     <>
@@ -68,25 +81,23 @@ export function CpPricingSection({
           </div>
         </div>
         <div className="space-y-1.5">
-          <Label className="typo-descriptor flex items-center gap-1.5"><DollarSign size={12} /> Итоговая цена вручную — разовые (₽)</Label>
-          <Input type="number" className="h-9 text-sm" placeholder="Оставьте пустым для авторасчёта"
+          <Label htmlFor="cp-manual-price" className="typo-descriptor flex items-center gap-1.5"><DollarSign size={12} /> Итоговая цена вручную — разовые (₽)</Label>
+          <Input id="cp-manual-price" type="number" min={0} step={0.01} className="h-9 text-sm" placeholder="Оставьте пустым для авторасчёта"
             value={sales.cp_price_override ?? ''}
             onChange={(event) => updateSales({ cp_price_override: event.target.value ? Number(event.target.value) : undefined })} />
         </div>
 
         <div className="space-y-2">
-          {(oneTimeCount > 0 || sales.cp_price_override) && (
-            <div className="flex items-center justify-between p-3 rounded-lg bg-primary/5 border border-primary/20">
-              <span className="font-semibold text-sm">Разовая стоимость</span>
-              <span className="text-lg font-bold font-mono text-primary">{formatPrice(finalOneTime)}</span>
-            </div>
-          )}
-          {monthlyCount > 0 && (
-            <div className="flex items-center justify-between p-3 rounded-lg bg-accent/50 border border-accent">
-              <span className="font-semibold text-sm">Ежемесячная стоимость</span>
-              <span className="text-lg font-bold font-mono text-foreground">{formatPrice(finalMonthly)}/мес</span>
-            </div>
-          )}
+          {summaries.map(({ rows, style }) => (
+            <dl key={style} className="space-y-1">
+              {rows.map(({ label, amount, isFinal }) => (
+                <div key={label} className={`flex items-baseline justify-between gap-3 text-sm ${isFinal ? `rounded-lg border p-3 font-semibold ${style}` : 'px-3 text-muted-foreground'}`}>
+                  <dt>{label}</dt>
+                  <dd className={`shrink-0 font-mono ${isFinal ? 'text-lg font-bold' : ''}`}>{formatPrice(amount)}</dd>
+                </div>
+              ))}
+            </dl>
+          ))}
         </div>
       </div>
 

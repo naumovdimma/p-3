@@ -96,6 +96,34 @@ describe('CP documents with sections', () => {
     expect(values).not.toContain('Заголовок заказчика — ООО «Тест»');
   });
 
+  it('writes the original positions, signed discount and separate monthly total to Excel', async () => {
+    const monthlyItems = [{ ...oneTimeItems[0], item: { name: 'ТО', unit: 'мес.' }, total: 250 }];
+    const totalLabels: CPTextBlock[] = [
+      ...textBlocks,
+      { id: 'total-one-time', kind: 'total', text: 'Разовые работы', enabled: true },
+      { id: 'total-monthly', kind: 'total', text: 'Ежемесячные услуги', enabled: true },
+    ];
+    const sheet = await workbookSheet(
+      await generateCPXlsx(project, oneTimeItems, monthlyItems, 1275.25, 250, undefined, undefined, titles, totalLabels),
+    );
+    const positions = new Map<string, number>();
+    const totals = new Map<string, number>();
+    sheet?.eachRow((row) => {
+      const amount = row.getCell('I').value;
+      if (typeof amount !== 'number') return;
+      if (typeof row.getCell('A').value === 'number') positions.set(String(row.getCell('D').value), amount);
+      else totals.set(String(row.getCell('B').value), amount);
+    });
+    expect(positions).toEqual(new Map([
+      ['Сопряжение ОСО', 1000], ['Монтаж камеры', 500], ['ТО', 250],
+    ]));
+    expect(totals.get('Сумма позиций (разово)')).toBe(1500);
+    expect(totals.get('Скидка (разово)')).toBe(-224.75);
+    expect(totals.get('Разовые работы (с учётом скидки)')).toBe(1275.25);
+    expect(totals.get('Ежемесячные услуги')).toBe(250);
+    expect(totals.has('Сумма позиций (ежемесячно)')).toBe(false);
+  });
+
   it('prints the object organization and the project contact person in the recipient block', async () => {
     const projectFromRequest = {
       ...project,

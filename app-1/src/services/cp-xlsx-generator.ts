@@ -2,6 +2,7 @@ import type ExcelJS from 'exceljs';
 import type { CPTextBlock, Project } from '@/types/project';
 import type { PdfCompany } from './legal-entities';
 import { R3_LOGO_PNG, R3_SEAL_JPG } from './assets/r3-brand';
+import { cpDocumentTotals } from '@/lib/cp-constructor';
 import { groupLinesBySection } from '@/lib/cp-sections';
 import {
   CP_TOTAL_FALLBACKS,
@@ -192,8 +193,14 @@ export async function generateCPXlsx(
     if (group.monthlyTotal > 0) appendSubtotal(`Итого по разделу «${group.title}», ежемесячно`, group.monthlyTotal);
   });
   const addGrand = (label: string, value: number) => { const row = sheet.addRow(['', label, '', '', '', '', '', '', value]); sheet.mergeCells(`B${row.number}:H${row.number}`); styleRow(row, { font: { bold: true }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } }, alignment: { horizontal: 'right' } }); row.getCell(9).numFmt = CURRENCY; };
-  if (oneTimeItems.length) addGrand(cpTotalLabel(blocks, 'total-one-time', CP_TOTAL_FALLBACKS.oneTime, textValues), finalOneTime);
-  if (monthlyItems.length) addGrand(cpTotalLabel(blocks, 'total-monthly', CP_TOTAL_FALLBACKS.monthly, textValues), finalMonthly);
+  const totals = cpDocumentTotals(oneTimeItems, monthlyItems, finalOneTime, finalMonthly, {
+    oneTime: cpTotalLabel(blocks, 'total-one-time', CP_TOTAL_FALLBACKS.oneTime, textValues),
+    monthly: cpTotalLabel(blocks, 'total-monthly', CP_TOTAL_FALLBACKS.monthly, textValues),
+  });
+  totals.forEach(({ label, amount, isFinal }) => {
+    if (isFinal) addGrand(label, amount);
+    else appendSubtotal(label, amount);
+  });
   const notes = composeCpNotes(blocks, textValues);
   const noteTitle = sheet.addRow(['Примечания:']); sheet.mergeCells(`A${noteTitle.number}:I${noteTitle.number}`); styleRow(noteTitle, { font: { bold: true } });
   notes.forEach((note, i) => { const row = sheet.addRow([`${i + 1}. ${note}`]); sheet.mergeCells(`A${row.number}:I${row.number}`); styleRow(row); row.height = 25; });

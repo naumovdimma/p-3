@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { generateProjectCpByTemplate } from './cp-template-renderer';
 import type { DocumentTemplateMetadata } from './document-templates';
 import type { Project } from '@/types/project';
+import * as pskPdf from './psk-systema-cp-pdf-generator';
 
 const project = {
   id: 1,
@@ -55,5 +56,25 @@ describe('generateProjectCpByTemplate', () => {
     const blob = generateProjectCpByTemplate(r3Template, project, oneTime, [], 607777, 0);
     expect(blob.type).toBe('application/pdf');
     expect(blob.size).toBeGreaterThan(5000);
+  });
+
+  it('passes unchanged line prices and the discount to the PSK PDF template', () => {
+    const render = vi.spyOn(pskPdf, 'generatePskSystemaCpPdf');
+    try {
+      const template = { ...r3Template, template_key: 'cp_psk_systema' };
+      generateProjectCpByTemplate(
+        template, project, [line({ qty: 2, total: 200 })], [line({ total: 60 })], 125, 60,
+      );
+      const [data] = render.mock.calls[0];
+      expect(data.lines.map(({ quantity, price }) => quantity * price)).toEqual([200, 60]);
+      expect(data.totalRows).toEqual([
+        { label: 'Сумма позиций (разово)', amount: 200, isFinal: false },
+        { label: 'Скидка (разово)', amount: -75, isFinal: false },
+        { label: 'Итого разово (с учётом скидки)', amount: 125, isFinal: true },
+        { label: 'Итого ежемесячно', amount: 60, isFinal: true },
+      ]);
+    } finally {
+      render.mockRestore();
+    }
   });
 });

@@ -4,6 +4,7 @@ import type { CPVersionItem } from '@/types/project';
 import {
   COMMON_SCOPE,
   applyPriceAdjustments,
+  cpTotalRows,
   createManualLine,
   enrichLines,
   groupLinesByScope,
@@ -111,6 +112,23 @@ describe('totals', () => {
   it('applies markup, discount and the manual override', () => {
     expect(applyPriceAdjustments(1000, { increasePercent: 10, discountPercent: 10 })).toBe(990);
     expect(applyPriceAdjustments(1000, { override: 777, discountPercent: 10 })).toBe(777);
+    expect(applyPriceAdjustments(1000, { override: 0 })).toBe(0);
+    expect(applyPriceAdjustments(1000, { override: 777.15 })).toBe(777.15);
+    expect(applyPriceAdjustments(1000.15)).toBe(1000.15);
+  });
+
+  it('shows a lower or higher total as a signed adjustment down to the kopeck', () => {
+    expect(cpTotalRows(1000.15, 777.12, 'Итого разово')).toEqual([
+      { label: 'Сумма позиций (разово)', amount: 1000.15, isFinal: false },
+      { label: 'Скидка (разово)', amount: -223.03, isFinal: false },
+      { label: 'Итого разово (с учётом скидки)', amount: 777.12, isFinal: true },
+    ]);
+    expect(cpTotalRows(1000, 1100, 'Итого ежемесячно', true)[1]).toEqual({
+      label: 'Наценка (ежемесячно)', amount: 100, isFinal: false,
+    });
+    expect(cpTotalRows(1000, 1000, 'Итого разово')).toEqual([
+      { label: 'Итого разово', amount: 1000, isFinal: true },
+    ]);
   });
 });
 

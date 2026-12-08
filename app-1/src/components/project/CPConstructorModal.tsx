@@ -21,6 +21,7 @@ import {
   createManualLine,
   enrichLines,
   findCatalogSource,
+  hasCpManualPrice,
   isLineValid,
   lineFromCatalogItem,
   lineNeedsPriceUpdate,
@@ -53,7 +54,9 @@ interface Props {
 }
 
 function fmt(n: number) {
-  return new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 }).format(n);
+  return new Intl.NumberFormat('ru-RU', {
+    style: 'currency', currency: 'RUB', minimumFractionDigits: 0, maximumFractionDigits: 2,
+  }).format(n);
 }
 
 function apiErrorMessage(error: unknown): string {
@@ -223,6 +226,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
   const enrichedLines = enrichLines(lines);
   const oneTimeItems = enrichedLines.filter((line) => !line.isMonthly);
   const monthlyItems = enrichedLines.filter((line) => line.isMonthly);
+  const usesManualTotal = hasCpManualPrice(sales.cp_price_override);
   const finalOneTime = applyPriceAdjustments(totals.baseOneTime, {
     override: sales.cp_price_override,
     increasePercent: sales.cp_price_increase_percent,
@@ -233,19 +237,25 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
     discountPercent: sales.cp_discount_percent,
   });
 
+  const calculateEntityPrice = (pricing: Pick<CPEntityPricing, 'cost' | 'manual_price' | 'markup_percent' | 'discount_percent'>) =>
+    usesManualTotal ? finalOneTime : applyPriceAdjustments(pricing.cost, {
+      override: pricing.manual_price,
+      increasePercent: pricing.markup_percent ?? sales.cp_price_increase_percent,
+      discountPercent: pricing.discount_percent ?? sales.cp_discount_percent,
+    });
+
   const getEntityPricing = (entity: LegalEntity): CPEntityPricing => {
     const old = baseEntityPricing[entity.id];
-    const cost = totals.baseOneTime + totals.baseMonthly;
-    const markup = old?.markup_percent ?? sales.cp_price_increase_percent ?? 0;
-    const discount = old?.discount_percent ?? sales.cp_discount_percent ?? 0;
-    const calculated = Math.round(cost * (1 + markup / 100) * (1 - discount / 100));
+    const pricing = {
+      cost: totals.baseOneTime,
+      markup_percent: old?.markup_percent,
+      discount_percent: old?.discount_percent,
+      manual_price: old?.manual_price,
+    };
     return {
       legal_entity_id: entity.id,
-      cost,
-      markup_percent: markup,
-      discount_percent: discount,
-      manual_price: old?.manual_price,
-      final_price: old?.manual_price ?? calculated,
+      ...pricing,
+      final_price: calculateEntityPrice(pricing),
       version: old?.version ?? 0,
       files: old?.files ?? [],
       updated_at: old?.updated_at ?? '',
@@ -254,8 +264,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
 
   const updateEntityPricing = (entity: LegalEntity, patch: Partial<CPEntityPricing>) => {
     const next = { ...getEntityPricing(entity), ...patch };
-    const calculated = Math.round(next.cost * (1 + (next.markup_percent ?? 0) / 100) * (1 - (next.discount_percent ?? 0) / 100));
-    next.final_price = next.manual_price ?? calculated;
+    next.final_price = calculateEntityPrice(next);
     void updateSales({ cp_entity_pricing: { ...baseEntityPricing, [entity.id]: next } });
   };
 
@@ -544,6 +553,7 @@ export function CPConstructorModal({ open, onOpenChange, project, onProjectUpdat
             <CpEntitiesSection
               entities={entities}
               selectedIds={selectedEntityIds}
+              usesManualTotal={usesManualTotal}
               pricingFor={getEntityPricing}
               templateNameFor={(entity) => getEntityTemplate(entity).name}
               onToggle={(entityId, checked) => void updateSales({

@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable, { type CellDef, type RowInput } from 'jspdf-autotable';
 import type { CPTextBlock, Project } from '@/types/project';
 import type { PdfCompany } from './legal-entities';
+import { cpDocumentTotals } from '@/lib/cp-constructor';
 import { groupLinesBySection } from '@/lib/cp-sections';
 import {
   CP_TOTAL_FALLBACKS,
@@ -181,24 +182,11 @@ export function generateCPPdf(
     }
   });
 
-  if (oneTimeItems.length > 0) {
-    body.push(
-      totalRow(
-        cpTotalLabel(blocks, 'total-one-time', CP_TOTAL_FALLBACKS.oneTime, textValues),
-        finalOneTime,
-        true,
-      ),
-    );
-  }
-  if (monthlyItems.length > 0) {
-    body.push(
-      totalRow(
-        cpTotalLabel(blocks, 'total-monthly', CP_TOTAL_FALLBACKS.monthly, textValues),
-        finalMonthly,
-        true,
-      ),
-    );
-  }
+  const totals = cpDocumentTotals(oneTimeItems, monthlyItems, finalOneTime, finalMonthly, {
+    oneTime: cpTotalLabel(blocks, 'total-one-time', CP_TOTAL_FALLBACKS.oneTime, textValues),
+    monthly: cpTotalLabel(blocks, 'total-monthly', CP_TOTAL_FALLBACKS.monthly, textValues),
+  });
+  totals.forEach(({ label, amount, isFinal }) => body.push(totalRow(label, amount, isFinal)));
 
   autoTable(doc, {
     startY: y,

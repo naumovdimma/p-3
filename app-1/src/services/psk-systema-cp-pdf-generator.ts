@@ -4,6 +4,7 @@ import { fmtMoney, registerR3Fonts } from './pdf/r3-cp-layout';
 import { PSK_SYSTEMA_LOGO_JPG, PSK_SYSTEMA_SIGNATURE_STAMP_JPG } from './assets/psk-systema-cp-brand';
 import { cpRecipientLines, type CpRecipient } from '@/lib/cp-recipient';
 import { buildPeriodCells } from '@/lib/cp-periods';
+import type { CpTotalRow } from '@/lib/cp-constructor';
 
 export interface PskSystemaCpLine {
   address: string;
@@ -26,6 +27,7 @@ export interface PskSystemaCpData {
   addresses: string;
   section: string;
   lines: PskSystemaCpLine[];
+  totalRows?: CpTotalRow[];
   validityMonths: number;
   /** Заказчик и контактное лицо — печатаются в правом верхнем углу. */
   recipient?: CpRecipient;
@@ -120,12 +122,19 @@ export function generatePskSystemaCpPdf(data: PskSystemaCpData): Blob {
     );
     rows.push(cells);
   });
-  const total = data.lines.reduce((sum, line) => sum + line.quantity * line.price, 0);
-  rows.push([
-    { content: '', styles: { fillColor: [220, 220, 220] } },
-    { content: `ВСЕГО, за ${data.section.toLowerCase()} за 1 объект`, colSpan: 4, styles: { fillColor: [220, 220, 220], fontStyle: 'bold', halign: 'right' } },
-    { content: fmtMoney(total), styles: { fillColor: [220, 220, 220], fontStyle: 'bold', halign: 'right' } },
-  ]);
+  const totalRows = data.totalRows ?? [{
+    label: `ВСЕГО, за ${data.section.toLowerCase()} за 1 объект`,
+    amount: data.lines.reduce((sum, line) => sum + line.quantity * line.price, 0),
+    isFinal: true,
+  }];
+  totalRows.forEach(({ label, amount, isFinal }) => {
+    const fillColor: [number, number, number] = isFinal ? [220, 220, 220] : [255, 255, 255];
+    rows.push([
+      { content: '', styles: { fillColor } },
+      { content: label, colSpan: 4, styles: { fillColor, fontStyle: 'bold', halign: 'right' } },
+      { content: fmtMoney(amount), styles: { fillColor, fontStyle: 'bold', halign: 'right' } },
+    ]);
+  });
   autoTable(doc, {
     startY: 91,
     margin: { left: 15, right: 15 },
@@ -137,7 +146,11 @@ export function generatePskSystemaCpPdf(data: PskSystemaCpData): Blob {
     columnStyles: { 0: { cellWidth: 12 }, 1: { cellWidth: 43 }, 2: { cellWidth: 48 }, 3: { cellWidth: 24 }, 4: { cellWidth: 25 }, 5: { cellWidth: 28 } },
   });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const y = (doc as any).lastAutoTable.finalY + 5;
+  let y = (doc as any).lastAutoTable.finalY + 5;
+  if (y + 57 > doc.internal.pageSize.getHeight() - 10) {
+    doc.addPage();
+    y = 15;
+  }
   doc.setFontSize(10);
   doc.text(`Срок действия коммерческого предложения: ${data.validityMonths} месяца.`, 15, y);
   doc.text('ООО «ПСК СИСТЕМА» применяет УСН и не является плательщиком НДС на основании пункта 2 статьи 346.11 НК РФ', 15, y + 6, { maxWidth: 180 });

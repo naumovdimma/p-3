@@ -175,17 +175,61 @@ export function summarizeLines(lines: CpLine[]): CpTotals {
   };
 }
 
+export function hasCpManualPrice(value: number | undefined): boolean {
+  return value != null && Number.isFinite(Number(value)) && Number(value) >= 0;
+}
+
 /** Overall discount/markup, with a manual one-time override taking precedence. */
 export function applyPriceAdjustments(
   base: number,
   options: { override?: number; increasePercent?: number; discountPercent?: number } = {},
 ): number {
-  const override = Number(options.override);
-  if (Number.isFinite(override) && override > 0) return Math.round(override);
+  if (hasCpManualPrice(options.override)) {
+    return normalizePrice(options.override);
+  }
   let price = base;
   if (options.increasePercent) price += price * (Number(options.increasePercent) / 100);
   if (options.discountPercent) price -= price * (Number(options.discountPercent) / 100);
-  return Math.round(price);
+  return normalizePrice(price);
+}
+
+export interface CpTotalRow {
+  label: string;
+  amount: number;
+  isFinal: boolean;
+}
+
+/** Reconcile the printed or displayed line amounts with the effective total. */
+export function cpTotalRows(base: number, final: number, label: string, isMonthly = false): CpTotalRow[] {
+  const subtotal = normalizePrice(base);
+  const difference = normalizePrice(Math.abs(subtotal - final));
+  if (difference === 0) return [{ label, amount: final, isFinal: true }];
+
+  const isDiscount = final < subtotal;
+  const period = isMonthly ? 'ежемесячно' : 'разово';
+  return [
+    { label: `Сумма позиций (${period})`, amount: subtotal, isFinal: false },
+    { label: `${isDiscount ? 'Скидка' : 'Наценка'} (${period})`, amount: isDiscount ? -difference : difference, isFinal: false },
+    { label: `${label} (с учётом ${isDiscount ? 'скидки' : 'наценки'})`, amount: final, isFinal: true },
+  ];
+}
+
+export function cpDocumentTotals(
+  oneTimeItems: ReadonlyArray<{ total: number }>,
+  monthlyItems: ReadonlyArray<{ total: number }>,
+  finalOneTime: number,
+  finalMonthly: number,
+  labels = { oneTime: 'Итого разово', monthly: 'Итого ежемесячно' },
+): CpTotalRow[] {
+  const sum = (items: ReadonlyArray<{ total: number }>) => items.reduce((total, item) => total + item.total, 0);
+  return [
+    ...(oneTimeItems.length > 0 || finalOneTime > 0
+      ? cpTotalRows(sum(oneTimeItems), finalOneTime, labels.oneTime)
+      : []),
+    ...(monthlyItems.length > 0
+      ? cpTotalRows(sum(monthlyItems), finalMonthly, labels.monthly, true)
+      : []),
+  ];
 }
 
 /** Group editable lines by address (or the common scope) for display. */
