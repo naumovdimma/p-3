@@ -109,7 +109,7 @@ final class AuthorizationService
             'maintenance-visit' => ['read' => self::MAINTENANCE, 'create' => self::MAINTENANCE, 'update' => self::MAINTENANCE, 'delete' => self::FULL],
             'monthly-project' => ['read' => self::MONTHLY, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'monthly-service-cycle' => ['read' => self::MONTHLY, 'update' => self::FULL],
-                        'bti-d'finance-plan' => ['read' => self::FINANCE, 'create' => self::FINANCE, 'update' => self::FINANCE],
+                        'finance-plan' => ['read' => self::FINANCE, 'create' => self::FINANCE, 'update' => self::FINANCE],
             'project-assignee' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'project-timeline' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'project-stage-data' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL],
@@ -133,4 +133,3 @@ final class AuthorizationService
         ];
     }
 }
-raft' => ['update' => ['director', 'deput]]y_director', 'tech_director', 'designer', 'admin']],
