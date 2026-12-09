@@ -116,6 +116,7 @@ return [
 
                 // ── ЕИС (zakupki.gov.ru) ──
                 'GET    api/eis/lookup'                     => 'eis/lookup',
+                'POST   api/bti-draft'                      => 'bti-draft/generate',
 
 
 

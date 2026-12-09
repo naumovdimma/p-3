@@ -55,8 +55,8 @@ export const http = {
   get<T>(endpoint: string, params?: Record<string, string | number | boolean | undefined>) {
     return request<T>(endpoint, { params });
   },
-  post<T>(endpoint: string, body?: unknown) {
-    return request<T>(endpoint, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
+  post<T>(endpoint: string, body?: unknown, options?: { signal?: AbortSignal }) {
+    return request<T>(endpoint, { method: 'POST', body: body ? JSON.stringify(body) : undefined, signal: options?.signal });
   },
   put<T>(endpoint: string, body?: unknown) {
     return request<T>(endpoint, { method: 'PUT', body: body ? JSON.stringify(body) : undefined });

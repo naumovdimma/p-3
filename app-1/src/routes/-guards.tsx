@@ -14,6 +14,7 @@ export const ACCESS: Record<string, UserRole[]> = {
   "/leads": ["director", "deputy_director", "head_manager", "agent"],
   "/documents": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "chief_accountant", "accountant", "admin"],
   "/team": ["director", "deputy_director"],
+  "/bti-plans": ["director", "deputy_director", "tech_director", "designer", "admin"],
   "/warehouse": ["director", "deputy_director", "supply", "engineer", "designer"],
   "/references": ["admin", "director"],
   "/chat": ["director", "deputy_director", "head_manager", "object_manager", "tech_director", "engineer", "designer", "chief_accountant", "accountant", "supply", "tender_specialist", "commissioning_engineer", "service_engineer", "installation_team"],

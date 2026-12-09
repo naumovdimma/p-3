@@ -110,6 +110,7 @@ final class AuthorizationService
             'monthly-project' => ['read' => self::MONTHLY, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'monthly-service-cycle' => ['read' => self::MONTHLY, 'update' => self::FULL],
             'finance-plan' => ['read' => self::FINANCE, 'create' => self::FINANCE, 'update' => self::FINANCE],
+            'bti-draft' => ['update' => ['director', 'deputy_director', 'tech_director', 'designer', 'admin']],
             'project-assignee' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'project-timeline' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'project-stage-data' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL],

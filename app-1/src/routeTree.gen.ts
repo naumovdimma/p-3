@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
+import { Route as BtiPlansRouteImport } from './routes/bti-plans'
 import { Route as ChatRouteImport } from './routes/chat'
 import { Route as DocumentsRouteImport } from './routes/documents'
 import { Route as FinanceRouteImport } from './routes/finance'
@@ -34,6 +35,11 @@ const IndexRoute = IndexRouteImport.update({
 const SplatRoute = SplatRouteImport.update({
   id: '/$',
   path: '/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BtiPlansRoute = BtiPlansRouteImport.update({
+  id: '/bti-plans',
+  path: '/bti-plans',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChatRoute = ChatRouteImport.update({
@@ -110,6 +116,7 @@ const WarehouseRoute = WarehouseRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
+  '/bti-plans': typeof BtiPlansRoute
   '/chat': typeof ChatRoute
   '/documents': typeof DocumentsRoute
   '/finance': typeof FinanceRoute
@@ -128,6 +135,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
+  '/bti-plans': typeof BtiPlansRoute
   '/chat': typeof ChatRoute
   '/documents': typeof DocumentsRoute
   '/finance': typeof FinanceRoute
@@ -147,6 +155,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
+  '/bti-plans': typeof BtiPlansRoute
   '/chat': typeof ChatRoute
   '/documents': typeof DocumentsRoute
   '/finance': typeof FinanceRoute
@@ -167,6 +176,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/$'
+    | '/bti-plans'
     | '/chat'
     | '/documents'
     | '/finance'
@@ -185,6 +195,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/$'
+    | '/bti-plans'
     | '/chat'
     | '/documents'
     | '/finance'
@@ -203,6 +214,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/$'
+    | '/bti-plans'
     | '/chat'
     | '/documents'
     | '/finance'
@@ -222,6 +234,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SplatRoute: typeof SplatRoute
+  BtiPlansRoute: typeof BtiPlansRoute
   ChatRoute: typeof ChatRoute
   DocumentsRoute: typeof DocumentsRoute
   FinanceRoute: typeof FinanceRoute
@@ -252,6 +265,13 @@ declare module '@tanstack/react-router' {
       path: '/$'
       fullPath: '/$'
       preLoaderRoute: typeof SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/bti-plans': {
+      id: '/bti-plans'
+      path: '/bti-plans'
+      fullPath: '/bti-plans'
+      preLoaderRoute: typeof BtiPlansRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/chat': {
@@ -358,6 +378,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
+  BtiPlansRoute: BtiPlansRoute,
   ChatRoute: ChatRoute,
   DocumentsRoute: DocumentsRoute,
   FinanceRoute: FinanceRoute,
