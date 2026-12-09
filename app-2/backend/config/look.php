@@ -107,6 +107,11 @@ return [
                 'PATCH api/finance-plan/update' => 'finance-plan/update',
                 'POST api/finance-plan/cancel' => 'finance-plan/cancel',
 
+                // ── BTI plan draft ──
+                'POST   api/bti-draft'                      => 'bti-draft/generate',
+                'GET    api/bti-draft'                      => 'bti-draft/status',
+                'GET    api/bti-draft/run'                  => 'bti-draft/run',
+
                 // ── Notifications ──
                 'GET    api/notifications'                  => 'notification/index',
                 'POST   api/notifications/<id:\d+>/read'    => 'notification/read',

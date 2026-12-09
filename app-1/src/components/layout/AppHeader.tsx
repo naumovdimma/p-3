@@ -17,6 +17,7 @@ const routeTitles: Record<string, string> = {
   '/references': 'Справочники',
   '/monthly': 'Ежемесячные услуги',
   '/objects': 'Объекты',
+  '/bti-plans': 'Планы БТИ',
   '/team': 'Команда',
 };
 

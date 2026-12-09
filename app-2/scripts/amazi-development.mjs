@@ -38,7 +38,10 @@ if (!Number.isInteger(phpPort) || phpPort < 1 || phpPort === port) {
 const php = spawn(
   existsSync(managedPhp) ? managedPhp : "php",
   ["-S", `127.0.0.1:${phpPort}`, "-t", "backend/web", "backend/web/router.php"],
-  { stdio: "inherit" },
+  {
+    stdio: "inherit",
+    env: { ...process.env, PHP_CLI_SERVER_WORKERS: process.env.PHP_CLI_SERVER_WORKERS ?? "4" },
+  },
 );
 
 php.on("error", (error) => {

@@ -11,6 +11,16 @@ final class BtiDraftService
 
     public function generate(array $input): array
     {
+        return $this->generatePrepared($this->prepare($input));
+    }
+
+    /**
+     * Validate the browser payload once, before the controller starts a
+     * streaming response. This keeps 4xx validation errors as normal JSON
+     * responses and lets the long Gateway call run inside the stream.
+     */
+    public function prepare(array $input): array
+    {
         $baseUrl = rtrim((string) getenv('AMAZI_AI_GATEWAY_OPENAI_BASE_URL'), '/');
         $key = getenv('AMAZI_AI_GATEWAY_OPENAI_API_KEY');
         if ($baseUrl === '' || !$key) {
@@ -44,6 +54,25 @@ final class BtiDraftService
             $candidates[$index + 1] = $valid;
         }
 
+        return [
+            'baseUrl' => $baseUrl,
+            'key' => $key,
+            'width' => $width,
+            'height' => $height,
+            'scan' => $input['scan'],
+            'overlay' => $input['overlay'],
+            'candidates' => $candidates,
+        ];
+    }
+
+    public function generatePrepared(array $prepared): array
+    {
+        $baseUrl = $prepared['baseUrl'];
+        $key = $prepared['key'];
+        $width = $prepared['width'];
+        $height = $prepared['height'];
+        $candidates = $prepared['candidates'];
+
         $proposal = $this->request($baseUrl, $key, [
             'model' => getenv('BTI_GATEWAY_MODEL') ?: 'gpt-6.1-terra',
             'store' => false,
@@ -55,8 +84,8 @@ Examine the entire drawing. Discard candidate IDs for stair treads, dimensions, 
 For scale, return a single clear architectural dimension between two identifiable endpoints on the scan and convert its printed value to millimeters (e.g. 8.98 m = 8980 mm). Prefer a long dimension. Otherwise return null. Do not use room area, a scale printed on a resized scan, any guessed dimension or an invented coordinate origin. Output only the requested structured result.
 PROMPT,
             'input' => [['role' => 'user', 'content' => [
-                ['type' => 'input_image', 'image_url' => $input['scan'], 'detail' => 'high'],
-                ['type' => 'input_image', 'image_url' => $input['overlay'], 'detail' => 'high'],
+                ['type' => 'input_image', 'image_url' => $prepared['scan'], 'detail' => 'high'],
+                ['type' => 'input_image', 'image_url' => $prepared['overlay'], 'detail' => 'high'],
                 ['type' => 'input_text', 'text' => json_encode(
                     ['width' => $width, 'height' => $height, 'candidatesById' => (object) $candidates],
                     JSON_THROW_ON_ERROR
@@ -86,13 +115,83 @@ PROMPT,
                 $result[] = ['id' => "added-$index"] + $wall;
             }
         }
+        $result = $this->snapAdditions($result);
+        // Ignore openings narrower than half a metre at the drawing scale: the
+        // band detector reports them at short wall ends and on dashed lines,
+        // and no real window or doorway is that narrow.
+        $minimum = max(10.0, max($width, $height) * 0.009);
+        foreach ($result as &$wall) {
+            $length = hypot($wall['to']['x'] - $wall['from']['x'], $wall['to']['y'] - $wall['from']['y']);
+            $wall['openings'] = array_values(array_filter(
+                $wall['openings'],
+                static fn (array $opening): bool => ($opening['end'] - $opening['start']) * $length >= $minimum
+            ));
+        }
+        unset($wall);
         if (!$result) {
             throw new RuntimeException('Amazi Gateway returned no wall geometry.');
         }
+
         return [
             'walls' => $result,
             'calibration' => $this->scale($proposal['scale'] ?? null, $width, $height),
         ];
+    }
+
+    /**
+     * A model-added wall often continues a detected band but is offset by half
+     * a wall thickness. Align such a continuation with the band it extends so
+     * the outline stays on the drawn lines.
+     *
+     * @param array<int, array<string, mixed>> $walls
+     * @return array<int, array<string, mixed>>
+     */
+    private function snapAdditions(array $walls): array
+    {
+        $candidates = array_values(array_filter($walls, static fn (array $wall): bool => str_starts_with($wall['id'], 'candidate-')));
+        foreach ($walls as &$wall) {
+            if (!str_starts_with($wall['id'], 'added-')) {
+                continue;
+            }
+            $dx = abs($wall['to']['x'] - $wall['from']['x']);
+            $dy = abs($wall['to']['y'] - $wall['from']['y']);
+            $best = null;
+            $bestGap = INF;
+            foreach ($candidates as $candidate) {
+                $cdx = abs($candidate['to']['x'] - $candidate['from']['x']);
+                $cdy = abs($candidate['to']['y'] - $candidate['from']['y']);
+                $horizontal = $dy <= 2 && $cdy <= 2;
+                if (!$horizontal && !($dx <= 2 && $cdx <= 2)) {
+                    continue;
+                }
+                $axis = $horizontal ? 'y' : 'x';
+                $along = $horizontal ? 'x' : 'y';
+                $offset = abs($wall['from'][$axis] - $candidate['from'][$axis]);
+                if ($offset > max(8, 0.6 * max($wall['thickness'], $candidate['thickness']))) {
+                    continue;
+                }
+                $start = max(min($wall['from'][$along], $wall['to'][$along]), min($candidate['from'][$along], $candidate['to'][$along]));
+                $end = min(max($wall['from'][$along], $wall['to'][$along]), max($candidate['from'][$along], $candidate['to'][$along]));
+                $gap = $start - $end;
+                if ($gap > max(24, 1.2 * $candidate['thickness'])) {
+                    continue;
+                }
+                if ($gap < $bestGap) {
+                    $bestGap = $gap;
+                    $best = [$candidate, $axis];
+                }
+            }
+            if ($best === null) {
+                continue;
+            }
+            [$candidate, $axis] = $best;
+            $wall['thickness'] = $candidate['thickness'];
+            foreach (['from', 'to'] as $end) {
+                $wall[$end][$axis] = $candidate[$end][$axis];
+            }
+        }
+        unset($wall);
+        return $walls;
     }
 
     private function wall(mixed $value, int $width, int $height): ?array

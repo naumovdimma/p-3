@@ -1,0 +1,851 @@
+{
+    "walls": [
+        {
+            "id": "candidate-9",
+            "from": {
+                "x": 296,
+                "y": 690
+            },
+            "to": {
+                "x": 557,
+                "y": 690
+            },
+            "thickness": 40,
+            "openings": [
+                {
+                    "start": 0.26,
+                    "end": 0.39,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.56,
+                    "end": 0.69,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.82,
+                    "end": 0.96,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "candidate-10",
+            "from": {
+                "x": 296,
+                "y": 983
+            },
+            "to": {
+                "x": 557,
+                "y": 983
+            },
+            "thickness": 34,
+            "openings": [
+                {
+                    "start": 0.26,
+                    "end": 0.38,
+                    "kind": "passage"
+                }
+            ]
+        },
+        {
+            "id": "candidate-16",
+            "from": {
+                "x": 303,
+                "y": 1194.25
+            },
+            "to": {
+                "x": 376,
+                "y": 1194.25
+            },
+            "thickness": 12.5,
+            "openings": []
+        },
+        {
+            "id": "candidate-18",
+            "from": {
+                "x": 335,
+                "y": 1107
+            },
+            "to": {
+                "x": 486,
+                "y": 1107
+            },
+            "thickness": 34,
+            "openings": []
+        },
+        {
+            "id": "candidate-21",
+            "from": {
+                "x": 422,
+                "y": 1397.5
+            },
+            "to": {
+                "x": 766,
+                "y": 1397.5
+            },
+            "thickness": 41,
+            "openings": [
+                {
+                    "start": 0.23,
+                    "end": 0.32,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.39,
+                    "end": 0.49,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.56,
+                    "end": 0.65,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.83,
+                    "end": 0.92,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "candidate-22",
+            "from": {
+                "x": 442,
+                "y": 1106
+            },
+            "to": {
+                "x": 557,
+                "y": 1106
+            },
+            "thickness": 34,
+            "openings": [
+                {
+                    "start": 0.24,
+                    "end": 0.51,
+                    "kind": "passage"
+                }
+            ]
+        },
+        {
+            "id": "candidate-25",
+            "from": {
+                "x": 591,
+                "y": 687
+            },
+            "to": {
+                "x": 740,
+                "y": 687
+            },
+            "thickness": 40,
+            "openings": [
+                {
+                    "start": 0.17,
+                    "end": 0.57,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "candidate-26",
+            "from": {
+                "x": 591,
+                "y": 1174.75
+            },
+            "to": {
+                "x": 714,
+                "y": 1174.75
+            },
+            "thickness": 20.5,
+            "openings": []
+        },
+        {
+            "id": "candidate-27",
+            "from": {
+                "x": 591,
+                "y": 1105
+            },
+            "to": {
+                "x": 699,
+                "y": 1105
+            },
+            "thickness": 34,
+            "openings": []
+        },
+        {
+            "id": "candidate-42",
+            "from": {
+                "x": 730,
+                "y": 1173
+            },
+            "to": {
+                "x": 904,
+                "y": 1173
+            },
+            "thickness": 20,
+            "openings": []
+        },
+        {
+            "id": "candidate-51",
+            "from": {
+                "x": 939,
+                "y": 976
+            },
+            "to": {
+                "x": 1209,
+                "y": 976
+            },
+            "thickness": 34,
+            "openings": [
+                {
+                    "start": 0.69,
+                    "end": 0.81,
+                    "kind": "passage"
+                }
+            ]
+        },
+        {
+            "id": "candidate-53",
+            "from": {
+                "x": 940,
+                "y": 1392.5
+            },
+            "to": {
+                "x": 1211,
+                "y": 1392.5
+            },
+            "thickness": 41,
+            "openings": [
+                {
+                    "start": 0.04,
+                    "end": 0.17,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.32,
+                    "end": 0.45,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.59,
+                    "end": 0.72,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "candidate-56",
+            "from": {
+                "x": 996,
+                "y": 683
+            },
+            "to": {
+                "x": 1210,
+                "y": 683
+            },
+            "thickness": 40,
+            "openings": [
+                {
+                    "start": 0.13,
+                    "end": 0.31,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "candidate-58",
+            "from": {
+                "x": 1024,
+                "y": 1100
+            },
+            "to": {
+                "x": 1189,
+                "y": 1100
+            },
+            "thickness": 34,
+            "openings": [
+                {
+                    "start": 0.63,
+                    "end": 0.82,
+                    "kind": "passage"
+                }
+            ]
+        },
+        {
+            "id": "candidate-65",
+            "from": {
+                "x": 1229,
+                "y": 702
+            },
+            "to": {
+                "x": 1229,
+                "y": 958
+            },
+            "thickness": 40,
+            "openings": [
+                {
+                    "start": 0.04,
+                    "end": 0.17,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.3,
+                    "end": 0.44,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.56,
+                    "end": 0.7,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.82,
+                    "end": 0.95,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "candidate-66",
+            "from": {
+                "x": 922.25,
+                "y": 704
+            },
+            "to": {
+                "x": 922.25,
+                "y": 961
+            },
+            "thickness": 34.5,
+            "openings": []
+        },
+        {
+            "id": "candidate-67",
+            "from": {
+                "x": 573.5,
+                "y": 707
+            },
+            "to": {
+                "x": 573.5,
+                "y": 964
+            },
+            "thickness": 34,
+            "openings": []
+        },
+        {
+            "id": "candidate-68",
+            "from": {
+                "x": 275.25,
+                "y": 710
+            },
+            "to": {
+                "x": 275.25,
+                "y": 967
+            },
+            "thickness": 40.5,
+            "openings": [
+                {
+                    "start": 0.34,
+                    "end": 0.47,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.6,
+                    "end": 0.73,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "candidate-75",
+            "from": {
+                "x": 949.5,
+                "y": 1123
+            },
+            "to": {
+                "x": 949.5,
+                "y": 1167
+            },
+            "thickness": 21,
+            "openings": []
+        },
+        {
+            "id": "candidate-79",
+            "from": {
+                "x": 574,
+                "y": 1185
+            },
+            "to": {
+                "x": 574,
+                "y": 1376
+            },
+            "thickness": 34,
+            "openings": [
+                {
+                    "start": 0.72,
+                    "end": 0.88,
+                    "kind": "passage"
+                }
+            ]
+        },
+        {
+            "id": "candidate-82",
+            "from": {
+                "x": 923.25,
+                "y": 1195
+            },
+            "to": {
+                "x": 923.25,
+                "y": 1373
+            },
+            "thickness": 35.5,
+            "openings": [
+                {
+                    "start": 0.78,
+                    "end": 0.96,
+                    "kind": "passage"
+                }
+            ]
+        },
+        {
+            "id": "candidate-83",
+            "from": {
+                "x": 382.5,
+                "y": 1200
+            },
+            "to": {
+                "x": 382.5,
+                "y": 1336
+            },
+            "thickness": 14,
+            "openings": []
+        },
+        {
+            "id": "candidate-84",
+            "from": {
+                "x": 1230.5,
+                "y": 1211
+            },
+            "to": {
+                "x": 1230.5,
+                "y": 1371
+            },
+            "thickness": 41,
+            "openings": [
+                {
+                    "start": 0.03,
+                    "end": 0.25,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.45,
+                    "end": 0.67,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "candidate-85",
+            "from": {
+                "x": 276.75,
+                "y": 1225
+            },
+            "to": {
+                "x": 276.75,
+                "y": 1380
+            },
+            "thickness": 39.5,
+            "openings": [
+                {
+                    "start": 0.05,
+                    "end": 0.29,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "added-0",
+            "from": {
+                "x": 255,
+                "y": 690
+            },
+            "to": {
+                "x": 296,
+                "y": 690
+            },
+            "thickness": 40,
+            "openings": []
+        },
+        {
+            "id": "added-1",
+            "from": {
+                "x": 557,
+                "y": 688
+            },
+            "to": {
+                "x": 591,
+                "y": 687
+            },
+            "thickness": 40,
+            "openings": []
+        },
+        {
+            "id": "added-2",
+            "from": {
+                "x": 740,
+                "y": 686
+            },
+            "to": {
+                "x": 940,
+                "y": 684
+            },
+            "thickness": 40,
+            "openings": [
+                {
+                    "start": 0.4,
+                    "end": 0.7,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "added-3",
+            "from": {
+                "x": 1210,
+                "y": 683
+            },
+            "to": {
+                "x": 1250,
+                "y": 683
+            },
+            "thickness": 40,
+            "openings": []
+        },
+        {
+            "id": "added-4",
+            "from": {
+                "x": 255,
+                "y": 1399
+            },
+            "to": {
+                "x": 422,
+                "y": 1398
+            },
+            "thickness": 41,
+            "openings": [
+                {
+                    "start": 0.64,
+                    "end": 0.84,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "added-5",
+            "from": {
+                "x": 766,
+                "y": 1395
+            },
+            "to": {
+                "x": 940,
+                "y": 1393
+            },
+            "thickness": 41,
+            "openings": [
+                {
+                    "start": 0.13,
+                    "end": 0.33,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "added-6",
+            "from": {
+                "x": 1211,
+                "y": 1392
+            },
+            "to": {
+                "x": 1251,
+                "y": 1391
+            },
+            "thickness": 41,
+            "openings": []
+        },
+        {
+            "id": "added-7",
+            "from": {
+                "x": 275,
+                "y": 967
+            },
+            "to": {
+                "x": 276,
+                "y": 1225
+            },
+            "thickness": 40,
+            "openings": [
+                {
+                    "start": 0.18,
+                    "end": 0.31,
+                    "kind": "passage"
+                },
+                {
+                    "start": 0.63,
+                    "end": 0.76,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.9,
+                    "end": 0.99,
+                    "kind": "passage"
+                }
+            ]
+        },
+        {
+            "id": "added-8",
+            "from": {
+                "x": 1229,
+                "y": 958
+            },
+            "to": {
+                "x": 1230,
+                "y": 1211
+            },
+            "thickness": 40,
+            "openings": [
+                {
+                    "start": 0.23,
+                    "end": 0.38,
+                    "kind": "passage"
+                },
+                {
+                    "start": 0.83,
+                    "end": 0.97,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "added-9",
+            "from": {
+                "x": 573.5,
+                "y": 964
+            },
+            "to": {
+                "x": 574,
+                "y": 1185
+            },
+            "thickness": 34,
+            "openings": [
+                {
+                    "start": 0.28,
+                    "end": 0.44,
+                    "kind": "passage"
+                }
+            ]
+        },
+        {
+            "id": "added-10",
+            "from": {
+                "x": 922,
+                "y": 961
+            },
+            "to": {
+                "x": 923,
+                "y": 1195
+            },
+            "thickness": 35,
+            "openings": []
+        },
+        {
+            "id": "added-11",
+            "from": {
+                "x": 296,
+                "y": 1107
+            },
+            "to": {
+                "x": 335,
+                "y": 1107
+            },
+            "thickness": 34,
+            "openings": []
+        },
+        {
+            "id": "added-12",
+            "from": {
+                "x": 486,
+                "y": 1107
+            },
+            "to": {
+                "x": 557,
+                "y": 1107
+            },
+            "thickness": 34,
+            "openings": []
+        },
+        {
+            "id": "added-13",
+            "from": {
+                "x": 699,
+                "y": 1105
+            },
+            "to": {
+                "x": 906,
+                "y": 1103
+            },
+            "thickness": 34,
+            "openings": []
+        },
+        {
+            "id": "added-14",
+            "from": {
+                "x": 557,
+                "y": 1397
+            },
+            "to": {
+                "x": 940,
+                "y": 1394
+            },
+            "thickness": 41,
+            "openings": [
+                {
+                    "start": 0.06,
+                    "end": 0.15,
+                    "kind": "window"
+                },
+                {
+                    "start": 0.39,
+                    "end": 0.54,
+                    "kind": "passage"
+                },
+                {
+                    "start": 0.68,
+                    "end": 0.77,
+                    "kind": "window"
+                }
+            ]
+        },
+        {
+            "id": "added-15",
+            "from": {
+                "x": 450,
+                "y": 1123
+            },
+            "to": {
+                "x": 450,
+                "y": 1336
+            },
+            "thickness": 6,
+            "openings": []
+        },
+        {
+            "id": "added-16",
+            "from": {
+                "x": 505,
+                "y": 1123
+            },
+            "to": {
+                "x": 505,
+                "y": 1283
+            },
+            "thickness": 6,
+            "openings": []
+        },
+        {
+            "id": "added-17",
+            "from": {
+                "x": 296,
+                "y": 1124
+            },
+            "to": {
+                "x": 422,
+                "y": 1124
+            },
+            "thickness": 6,
+            "openings": []
+        },
+        {
+            "id": "added-18",
+            "from": {
+                "x": 420,
+                "y": 1124
+            },
+            "to": {
+                "x": 420,
+                "y": 1189
+            },
+            "thickness": 6,
+            "openings": []
+        },
+        {
+            "id": "added-19",
+            "from": {
+                "x": 296,
+                "y": 1188
+            },
+            "to": {
+                "x": 420,
+                "y": 1188
+            },
+            "thickness": 6,
+            "openings": [
+                {
+                    "start": 0.72,
+                    "end": 0.87,
+                    "kind": "passage"
+                }
+            ]
+        },
+        {
+            "id": "added-20",
+            "from": {
+                "x": 714,
+                "y": 1174
+            },
+            "to": {
+                "x": 730,
+                "y": 1173
+            },
+            "thickness": 20,
+            "openings": []
+        },
+        {
+            "id": "added-21",
+            "from": {
+                "x": 939,
+                "y": 1101
+            },
+            "to": {
+                "x": 1024,
+                "y": 1100
+            },
+            "thickness": 34,
+            "openings": []
+        },
+        {
+            "id": "added-22",
+            "from": {
+                "x": 1189,
+                "y": 1100
+            },
+            "to": {
+                "x": 1209,
+                "y": 1099
+            },
+            "thickness": 34,
+            "openings": []
+        }
+    ],
+    "calibration": {
+        "points": [
+            {
+                "x": 591,
+                "y": 1087
+            },
+            {
+                "x": 906,
+                "y": 1087
+            }
+        ],
+        "millimeters": 8980
+    }
+}
