@@ -13,7 +13,7 @@ export default function BtiPlansPage() {
 function BtiWorkspace({ userId }: { userId: number }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const { sheet, result, name, pages, page, busy, error, warning, loadFile, selectPage } = useBtiWorkspace(userId);
+  const { sheet, result, beforeResult, name, pages, page, busy, error, warning, loadFile, selectPage } = useBtiWorkspace(userId);
 
   function onFileChange(event: ChangeEvent<HTMLInputElement>) {
     void loadFile(event.target.files?.[0]);
@@ -89,6 +89,9 @@ function BtiWorkspace({ userId }: { userId: number }) {
             fileName={pages > 1 ? `${name.replace(/\.[^.]+$/, "")}-лист-${page}` : name.replace(/\.[^.]+$/, "")}
             draft={result.draft}
             redraw={result.redraw}
+            before={beforeResult}
+            onRerun={() => selectPage(page, true, true)}
+            busy={Boolean(busy)}
           />
         )}
       </div>

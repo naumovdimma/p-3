@@ -14,6 +14,11 @@ export type PlanDraft = {
   calibration: { points: [Point, Point]; millimeters: number } | null;
   texts?: PlanText[];
   details?: CadDetail[];
+  diagnostics?: {
+    model: string;
+    candidates: Wall[];
+    terraJson: string | null;
+  };
   /** Область самого чертежа на листе: рамку и штампы агент исключает. */
   drawing?: PlanBox | null;
 };

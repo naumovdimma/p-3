@@ -68,4 +68,18 @@ describe("Восстановление Плана БТИ", () => {
     expect(agent.mock.calls[1][3]?.jobId).toBeUndefined();
     expect(session?.file).toBe(file);
   });
+
+  it("сохраняет прежний результат как «До» перед повторным распознаванием", async () => {
+    const after: AgentDraft = { draft: { walls: [{ id: "candidate-1", from: { x: 1, y: 1 }, to: { x: 30, y: 1 }, thickness: 4, openings: [] }], calibration: null }, redraw: { lines: [], texts: [] } };
+    session = { file, page: 1, sheets: { 1: { result: draft } } };
+    agent.mockResolvedValueOnce(after);
+    const { result } = renderHook(() => useBtiWorkspace(7));
+    await waitFor(() => expect(result.current.result).toEqual({ draft: draft.draft, redraw: makeCadPlan(draft.draft) }));
+
+    act(() => result.current.selectPage(1, true, true));
+    await waitFor(() => expect(result.current.result).toEqual(after));
+    expect(session?.sheets[1].before).toEqual(draft);
+    expect(session?.sheets[1].result).toEqual(after);
+    expect(result.current.beforeResult).toEqual({ draft: draft.draft, redraw: makeCadPlan(draft.draft) });
+  });
 });

@@ -1,6 +1,6 @@
 import type { AgentDraft } from "./bti-agent";
 
-export type SavedSheet = { jobId?: string; result?: AgentDraft; failed?: boolean };
+export type SavedSheet = { jobId?: string; result?: AgentDraft; before?: AgentDraft; failed?: boolean };
 export type BtiSession = { file: File; page: number; sheets: Record<number, SavedSheet> };
 
 const STORE = "drafts";

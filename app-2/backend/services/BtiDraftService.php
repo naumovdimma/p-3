@@ -73,6 +73,7 @@ final class BtiDraftService
         $height = $prepared['height'];
         $candidates = $prepared['candidates'];
 
+        $rawProposal = null;
         $proposal = $this->request($baseUrl, $key, [
             'model' => getenv('BTI_GATEWAY_MODEL') ?: 'gpt-6.1-terra',
             'store' => false,
@@ -101,7 +102,7 @@ PROMPT,
             'text' => ['format' => [
                 'type' => 'json_schema', 'name' => 'bti_draft', 'strict' => true, 'schema' => $this->schema(),
             ]],
-        ]);
+        ], $rawProposal);
 
         foreach ($proposal['discard'] ?? [] as $id) {
             unset($candidates[$id]);
@@ -145,6 +146,15 @@ PROMPT,
             'texts' => $this->texts($proposal['texts'] ?? [], $width, $height),
             'drawing' => $this->drawing($proposal['drawing'] ?? null, $width, $height),
             'details' => BtiCadObjects::validate($proposal['details'] ?? [], $width, $height),
+            'diagnostics' => [
+                'model' => getenv('BTI_GATEWAY_MODEL') ?: 'gpt-6.1-terra',
+                'candidates' => array_map(
+                    static fn (int|string $id, array $wall): array => ['id' => "candidate-$id"] + $wall,
+                    array_keys($prepared['candidates']),
+                    array_values($prepared['candidates']),
+                ),
+                'terraJson' => $rawProposal,
+            ],
         ];
     }
 
@@ -384,7 +394,7 @@ PROMPT,
         return ['x' => $value['x'], 'y' => $value['y']];
     }
 
-    private function request(string $baseUrl, string $key, array $payload): array
+    private function request(string $baseUrl, string $key, array $payload, ?string &$rawProposal = null): array
     {
         $curl = curl_init($baseUrl . '/responses');
         curl_setopt_array($curl, [
@@ -393,7 +403,9 @@ PROMPT,
             CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 8,
-            CURLOPT_TIMEOUT => 110,
+            // Full-sheet vision requests with labelled reference crops can
+            // legitimately take longer than the former 110-second ceiling.
+            CURLOPT_TIMEOUT => 240,
         ]);
         $raw = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
@@ -408,7 +420,8 @@ PROMPT,
         foreach ($response['output'] ?? [] as $item) {
             foreach ($item['content'] ?? [] as $part) {
                 if (($part['type'] ?? '') === 'output_text') {
-                    $proposal = json_decode($part['text'] ?? '', true);
+                    $rawProposal = is_string($part['text'] ?? null) ? $part['text'] : null;
+                    $proposal = json_decode($rawProposal ?? '', true);
                     if (is_array($proposal) && isset($proposal['discard'], $proposal['openingUpdates'], $proposal['add'])) {
                         return $proposal;
                     }

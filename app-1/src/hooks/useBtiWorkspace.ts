@@ -27,6 +27,7 @@ export function useBtiWorkspace(userId: number) {
   const revision = useRef(0);
   const [sheet, setSheet] = useState<{ src: string; width: number; height: number }>();
   const [result, setResult] = useState<AgentDraft>();
+  const [beforeResult, setBeforeResult] = useState<AgentDraft>();
   const [name, setName] = useState("");
   const [pages, setPages] = useState(1);
   const [page, setPage] = useState(1);
@@ -50,7 +51,7 @@ export function useBtiWorkspace(userId: number) {
     if (current) return save({ ...current, sheets: { ...current.sheets, [number]: saved } }, version);
   }, [save]);
 
-  const loadSheet = useCallback((scan: ScanSource, number: number, version: number, retry = false) => {
+  const loadSheet = useCallback((scan: ScanSource, number: number, version: number, retry = false, rerun = false) => {
     const current = session.current;
     if (current && current.page !== number) void save({ ...current, page: number }, version);
     setPage(number);
@@ -61,8 +62,14 @@ export function useBtiWorkspace(userId: number) {
     void scan.render(number).then(async (canvas) => {
       if (version !== revision.current) return;
       setSheet({ src: canvas.toDataURL(), width: canvas.width, height: canvas.height });
-      const saved = session.current?.sheets[number];
-      if (saved?.result) {
+      let saved = session.current?.sheets[number];
+      if (rerun && saved?.result) {
+        saved = { before: saved.before ?? saved.result };
+        await saveSheet(number, saved, version);
+      }
+      const before = saved?.before;
+      setBeforeResult(before ? { ...before, redraw: makeCadPlan(before.draft) } : undefined);
+      if (saved?.result && !rerun) {
         setResult({ ...saved.result, redraw: makeCadPlan(saved.result.draft) });
         setBusy("");
         return;
@@ -73,7 +80,7 @@ export function useBtiWorkspace(userId: number) {
           setBusy("");
           return;
         }
-        await saveSheet(number, {}, version);
+        await saveSheet(number, saved.before ? { before: saved.before } : {}, version);
       }
       if (version !== revision.current) return;
 
@@ -85,14 +92,17 @@ export function useBtiWorkspace(userId: number) {
         try {
           const draft = await makeAgentDraft(canvas, walls, abort.signal, {
             jobId,
-            onJob: (id) => saveSheet(number, { jobId: id }, version),
+            onJob: (id) => saveSheet(number, { ...(session.current?.sheets[number] ?? {}), jobId: id }, version),
           });
           if (version !== revision.current) return;
-          await saveSheet(number, { result: draft }, version);
+          await saveSheet(number, { ...(session.current?.sheets[number] ?? {}), result: draft, failed: false }, version);
           if (version === revision.current) setResult(draft);
         } catch (reason) {
           if (version !== revision.current) return;
-          if (reason instanceof DraftJobEnded) await saveSheet(number, { failed: true }, version);
+          if (reason instanceof DraftJobEnded) {
+            const before = session.current?.sheets[number]?.before;
+            await saveSheet(number, before ? { before, failed: true } : { failed: true }, version);
+          }
           if (version === revision.current) setError(draftError(reason));
         } finally {
           if (version === revision.current) {
@@ -194,9 +204,9 @@ export function useBtiWorkspace(userId: number) {
     }
   }
 
-  function selectPage(number: number, retry = false) {
-    if (source.current && !busy) loadSheet(source.current, number, ++revision.current, retry);
+  function selectPage(number: number, retry = false, rerun = false) {
+    if (source.current && !busy) loadSheet(source.current, number, ++revision.current, retry, rerun);
   }
 
-  return { sheet, result, name, pages, page, busy, error, warning, loadFile, selectPage };
+  return { sheet, result, beforeResult, name, pages, page, busy, error, warning, loadFile, selectPage };
 }
