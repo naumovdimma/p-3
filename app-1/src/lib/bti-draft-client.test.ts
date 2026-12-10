@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DraftJobEnded, requestDraft, resumeDraft, transient, type DraftTransport } from "./bti-draft-client";
+import { DraftJobEnded, requestDraft, requestJunctionReview, resumeDraft, transient, type DraftTransport } from "./bti-draft-client";
 
 type Reply = Response | Error;
 
@@ -32,6 +32,16 @@ function harness(reply: (url: string, index: number) => Reply) {
 }
 
 describe("Клиент распознавания плана", () => {
+  it("получает рекомендации отдельной задачи проверки", async () => {
+    const reviews = [{ number: 1, decision: "unclear", reason: "Не видно" }];
+    const { transport } = harness((url) => {
+      if (url.includes("/run")) return json({ status: "finished" });
+      if (!url.includes("?id=")) return json({ id: "a".repeat(32) }, 202);
+      return json({ status: "done", draft: { reviews } });
+    });
+    await expect(requestJunctionReview({ kind: "review", items: [] }, new AbortController().signal, transport)).resolves.toEqual(reviews);
+  });
+
   it("переживает сбои шлюза во время опроса", async () => {
     let polls = 0;
     const { transport, calls } = harness((url) => {

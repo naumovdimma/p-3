@@ -2,7 +2,9 @@ import { useMemo, useState } from "react";
 import { Download, Eye, Layers, Minus, ZoomIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { distance, makePlanDxf, type PlanDraft, type PlanRedraw } from "@/lib/bti-plan";
+import { MAX_WALL_CONCERNS, wallConcerns } from "@/lib/bti-wall-geometry";
 import { BtiVectorCanvas } from "./BtiVectorCanvas";
+import { BtiJunctionReview } from "./BtiJunctionReview";
 
 export type ScanSheet = { src: string; width: number; height: number };
 
@@ -17,6 +19,7 @@ export function BtiPlanPreview({ sheet, fileName, draft, redraw }: {
   const [mode, setMode] = useState<"vector" | "scan">("vector");
   const [fullSheet, setFullSheet] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const concerns = useMemo(() => wallConcerns(walls), [walls]);
   const fit = useMemo(() => {
     const points = [
       ...(redraw.strokes ?? []).flatMap(({ points }) => points),
@@ -68,7 +71,7 @@ export function BtiPlanPreview({ sheet, fileName, draft, redraw }: {
           <div style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}>
             {mode === "scan"
               ? <img src={sheet.src} alt="Исходный скан плана" className="block h-full w-full object-contain" />
-              : <BtiVectorCanvas plan={redraw} view={view} />}
+              : <BtiVectorCanvas plan={redraw} view={view} concerns={concerns} />}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t p-2">
@@ -87,6 +90,10 @@ export function BtiPlanPreview({ sheet, fileName, draft, redraw }: {
         <h2 className="text-sm font-semibold">Черновик готов</h2>
         <p className="text-sm text-muted-foreground">Стены, проёмы, подписи и распознанные детали сохранены отдельными объектами. Слой CABLE_ROUTE оставлен пустым для трассы в CAD.</p>
         <p className="text-xs leading-relaxed text-muted-foreground">На экране открыт перерисованный лист — он же уходит в DXF. Кнопка «Подложка» показывает исходный скан для сверки.</p>
+        {concerns.length > 0 && <p className="rounded-md bg-amber-500/10 p-2 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
+          Оранжевым отмечены места для сверки: возможные разрывы или перекрытые проёмы ({concerns.length === MAX_WALL_CONCERNS ? "первые 100" : concerns.length}). Это подсказки, не подтверждённые ошибки; в DXF отметки не попадают.
+        </p>}
+        {concerns.length > 0 && <BtiJunctionReview src={sheet.src} redraw={redraw} concerns={concerns} />}
         <p className="text-xs leading-relaxed text-muted-foreground">
           {calibration
             ? `Масштаб оценён по размеру ${calibration.millimeters.toLocaleString("ru-RU")} мм. Проверьте размер в CAD.`

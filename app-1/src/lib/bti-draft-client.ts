@@ -18,6 +18,10 @@ const OUTAGE_BUDGET = 45_000;
 const RUN_RETRY = 9_000;
 const SUBMIT_TRIES = 3;
 
+function checkAborted(signal?: AbortSignal) {
+  if (signal?.aborted) throw signal.reason ?? new DOMException("Операция отменена.", "AbortError");
+}
+
 function defaultTransport(): DraftTransport {
   return {
     request: (url, init) => fetch(url, init),
@@ -104,7 +108,7 @@ async function awaitDraft(id: string, transport: DraftTransport, signal?: AbortS
   while (transport.now() < deadline) {
     const started = transport.now();
     await transport.sleep(POLL_INTERVAL);
-    signal?.throwIfAborted();
+    checkAborted(signal);
     // A suspended tab cannot poll. Give it a fresh observation window once it wakes.
     if (transport.now() - started > 4 * POLL_INTERVAL) {
       deadline = transport.now() + POLL_BUDGET;
@@ -156,11 +160,19 @@ export async function requestDraft(
   const transport = options.transport ?? defaultTransport();
   const id = await createJob(body, transport, options.signal);
   await options.onJob?.(id);
-  options.signal?.throwIfAborted();
+  checkAborted(options.signal);
   startWorker(id, transport);
   return awaitDraft(id, transport, options.signal);
 }
 
 export function resumeDraft(id: string, options: { signal?: AbortSignal; transport?: DraftTransport } = {}) {
   return awaitDraft(id, options.transport ?? defaultTransport(), options.signal);
+}
+
+export type JunctionReview = { number: number; decision: "join" | "leave_gap" | "unclear"; reason: string };
+
+export async function requestJunctionReview(body: unknown, signal: AbortSignal, transport?: DraftTransport): Promise<JunctionReview[]> {
+  const result = await requestDraft(body, { signal, transport }) as unknown as { reviews?: unknown };
+  if (!Array.isArray(result.reviews)) throw new Error("Сервер вернул неполную проверку стыков.");
+  return result.reviews as JunctionReview[];
 }

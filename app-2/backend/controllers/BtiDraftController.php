@@ -5,6 +5,7 @@ namespace backend\controllers;
 use backend\services\AuthorizationService;
 use backend\services\BtiDraftJobs;
 use backend\services\BtiDraftService;
+use backend\services\BtiReviewService;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -27,8 +28,8 @@ class BtiDraftController extends Controller
     public function actionGenerate(): Response
     {
         AuthorizationService::require($this->id, $this->action->id);
-        $service = new BtiDraftService();
         $input = Yii::$app->request->getBodyParams();
+        $service = ($input['kind'] ?? null) === 'review' ? new BtiReviewService() : new BtiDraftService();
         try {
             $service->prepare($input);
         } catch (InvalidArgumentException $exception) {
@@ -66,7 +67,8 @@ class BtiDraftController extends Controller
         }
 
         try {
-            $jobs->complete($id, (new BtiDraftService())->generate($input));
+            $service = ($input['kind'] ?? null) === 'review' ? new BtiReviewService() : new BtiDraftService();
+            $jobs->complete($id, $service->generate($input));
         } catch (RuntimeException $exception) {
             Yii::warning($exception->getMessage(), __METHOD__);
             $jobs->fail($id, $exception->getCode() === 503 ? 503 : 502, $exception->getCode() === 503

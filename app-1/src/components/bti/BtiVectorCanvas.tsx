@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { arcSweep, textPlacement } from "@/lib/bti-cad";
 import type { PlanRedraw } from "@/lib/bti-plan";
+import type { WallConcern } from "@/lib/bti-wall-geometry";
 
-export function BtiVectorCanvas({ plan, view }: { plan: PlanRedraw; view: number[] }) {
+export function BtiVectorCanvas({ plan, view, concerns }: { plan: PlanRedraw; view: number[]; concerns: WallConcern[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [left, top, width, height] = view;
   useEffect(() => {
@@ -47,6 +48,19 @@ export function BtiVectorCanvas({ plan, view }: { plan: PlanRedraw; view: number
       context.fillText(text.value, 0, 0);
       context.restore();
     }
-  }, [plan, left, top, width, height]);
+    concerns.forEach(({ point }, index) => {
+      context.beginPath();
+      const radius = Math.max(8, width / 110);
+      context.arc(point.x, point.y, radius, 0, 2 * Math.PI);
+      context.strokeStyle = "#e65b00";
+      context.lineWidth = Math.max(2, width / 500);
+      context.stroke();
+      if (index < 3) {
+        context.fillStyle = "#a23f00";
+        context.font = `bold ${Math.max(10, width / 100)}px Arial, sans-serif`;
+        context.fillText(String(index + 1), point.x + radius, point.y - radius);
+      }
+    });
+  }, [plan, concerns, left, top, width, height]);
   return <canvas ref={ref} width={Math.ceil(width * 2)} height={Math.ceil(height * 2)} className="block h-full w-full object-contain" role="img" aria-label="Векторный план" />;
 }

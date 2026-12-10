@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { makeAgentDraft, type AgentDraft } from "@/lib/bti-agent";
+import { makeCadPlan } from "@/lib/bti-cad";
 import { DraftJobEnded } from "@/lib/bti-draft-client";
 import type { Wall } from "@/lib/bti-plan";
 import { openScan, type ScanSource } from "@/lib/bti-scan";
@@ -62,7 +63,7 @@ export function useBtiWorkspace(userId: number) {
       setSheet({ src: canvas.toDataURL(), width: canvas.width, height: canvas.height });
       const saved = session.current?.sheets[number];
       if (saved?.result) {
-        setResult(saved.result);
+        setResult({ ...saved.result, redraw: makeCadPlan(saved.result.draft) });
         setBusy("");
         return;
       }

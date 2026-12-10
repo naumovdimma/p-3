@@ -1,4 +1,5 @@
-import { wallStrokes, type PlanDraft, type PlanRedraw, type PlanText, type Point } from "./bti-plan";
+import { type PlanDraft, type PlanRedraw, type PlanText, type Point } from "./bti-plan";
+import { joinedWallStrokes } from "./bti-wall-geometry";
 
 export type CadDetail =
   | { type: "line"; from: Point; to: Point; layer: "DETAILS" | "OPENINGS"; dash: { ink: number; gap: number } | null }
@@ -25,7 +26,7 @@ export function makeCadPlan(draft: PlanDraft): PlanRedraw {
   );
   return {
     lines: [],
-    strokes: draft.walls.flatMap(wallStrokes),
+    strokes: joinedWallStrokes(draft.walls),
     texts: (draft.texts ?? []).filter(({ x, y, width, height }) => inDrawing({ x: x + width / 2, y: y + height / 2 })),
     details: (draft.details ?? []).filter((detail) => detail.type === "line"
       ? inDrawing(detail.from) && inDrawing(detail.to)

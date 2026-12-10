@@ -5,6 +5,7 @@ import { makeAgentDraft, type AgentDraft } from "@/lib/bti-agent";
 import { DraftJobEnded } from "@/lib/bti-draft-client";
 import { readBtiSession, saveBtiSession, type BtiSession } from "@/lib/bti-session";
 import { openScan } from "@/lib/bti-scan";
+import { makeCadPlan } from "@/lib/bti-cad";
 
 vi.mock("@/lib/bti-agent", () => ({ makeAgentDraft: vi.fn() }));
 vi.mock("@/lib/bti-session", () => ({ readBtiSession: vi.fn(), saveBtiSession: vi.fn() }));
@@ -47,7 +48,10 @@ describe("Восстановление Плана БТИ", () => {
     second.unmount();
 
     const third = renderHook(() => useBtiWorkspace(7));
-    await waitFor(() => expect(third.result.current.result).toEqual(draft));
+    await waitFor(() => expect(third.result.current.result).toEqual({
+      draft: draft.draft,
+      redraw: makeCadPlan(draft.draft),
+    }));
     expect(third.result.current.name).toBe(file.name);
     expect(agent).toHaveBeenCalledTimes(2);
   });
