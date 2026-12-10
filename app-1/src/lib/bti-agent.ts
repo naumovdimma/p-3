@@ -1,18 +1,7 @@
-import { wallStrokes, type PlanBox, type PlanDraft, type PlanRedraw, type Wall } from "@/lib/bti-plan";
+import { wallStrokes, type PlanDraft, type PlanRedraw, type Wall } from "@/lib/bti-plan";
 import { cleanDraft } from "@/lib/bti-draft-cleanup";
-import { redrawScan } from "@/lib/bti-redraw";
+import { makeCadPlan } from "@/lib/bti-cad";
 import { requestDraft } from "@/lib/bti-draft-client";
-
-/** Агент отмечает чертёж, но небольшой запас спасает крайние размерные линии. */
-function drawingRegion(box: PlanBox | null | undefined, width: number, height: number) {
-  if (!box || !box.width || !box.height) return null;
-  const pad = Math.round(Math.min(width, height) * 0.015);
-  const left = Math.max(0, box.x - pad);
-  const top = Math.max(0, box.y - pad);
-  const right = Math.min(width, box.x + box.width + pad);
-  const bottom = Math.min(height, box.y + box.height + pad);
-  return { x: left, y: top, width: right - left, height: bottom - top };
-}
 
 function jpeg(canvas: HTMLCanvasElement) {
   for (const quality of [0.83, 0.66, 0.48, 0.32, 0.18, 0.08]) {
@@ -86,10 +75,5 @@ export async function makeAgentDraft(scan: HTMLCanvasElement, walls: Wall[], sig
   }, { signal });
   const pixels = scan.getContext("2d")?.getImageData(0, 0, scan.width, scan.height);
   const cleaned = pixels ? cleanDraft(pixels, draft) : draft;
-  return {
-    draft: cleaned,
-    redraw: pixels
-      ? redrawScan(pixels, cleaned.texts ?? [], drawingRegion(cleaned.drawing, scan.width, scan.height))
-      : { lines: [], texts: cleaned.texts ?? [] },
-  };
+  return { draft: cleaned, redraw: makeCadPlan(cleaned) };
 }

@@ -4,9 +4,9 @@ import { Button } from "@/components/ui/button";
 import { makeAgentDraft } from "@/lib/bti-agent";
 import type { PlanDraft, PlanRedraw, Wall } from "@/lib/bti-plan";
 import { openScan, type ScanSource } from "@/lib/bti-scan";
-import { BtiRouteEditor, type Routes, type ScanSheet } from "@/components/bti/BtiRouteEditor";
+import { BtiPlanPreview, type ScanSheet } from "@/components/bti/BtiPlanPreview";
 
-type Result = { draft: PlanDraft; redraw: PlanRedraw; routes: Routes; scan: HTMLCanvasElement };
+type Result = { draft: PlanDraft; redraw: PlanRedraw };
 
 function draftError(reason: unknown) {
   const message = reason instanceof Error ? reason.message : "";
@@ -57,7 +57,7 @@ export default function BtiPlansPage() {
         try {
           const { draft, redraw } = await makeAgentDraft(canvas, walls, abort.signal);
           if (version !== revision.current) return;
-          const current = { draft, redraw, routes: [], scan: canvas };
+          const current = { draft, redraw };
           drafts.current.set(number, current);
           setResult(current);
         } catch (reason) {
@@ -106,8 +106,6 @@ export default function BtiPlansPage() {
 
   async function loadFile(file?: File) {
     if (!file || busy) return;
-    if ([...drafts.current.values()].some((item) => item.routes.length)
-      && !window.confirm("Открыть другой файл? Скачайте трассу текущего плана в DXF, если нужно её сохранить.")) return;
     const version = ++revision.current;
     setError("");
     setBusy("Читаю файл…");
@@ -197,7 +195,7 @@ export default function BtiPlansPage() {
             <div className="rounded-xl bg-primary/10 p-4 text-primary"><FileUp size={30} /></div>
             <div className="space-y-2">
               <h2 className="text-xl font-semibold">Загрузите план БТИ</h2>
-              <p className="max-w-sm text-sm text-muted-foreground">Агент подготовит черновик со стенами и проёмами. Нанесите трассу на плане или скачайте черновик для работы в CAD.</p>
+              <p className="max-w-sm text-sm text-muted-foreground">Агент подготовит черновик со стенами и проёмами. Скачайте черновик и нанесите трассу в своей CAD-программе.</p>
             </div>
             <div className="space-y-2">
               <Button onClick={() => fileInput.current?.click()}><Upload size={16} /> Выбрать файл</Button>
@@ -206,18 +204,12 @@ export default function BtiPlansPage() {
           </div>
         )}
         {!busy && sheet && result && (
-          <BtiRouteEditor
+          <BtiPlanPreview
             key={`${name}-${page}`}
             sheet={sheet}
             fileName={pages > 1 ? `${name.replace(/\.[^.]+$/, "")}-лист-${page}` : name.replace(/\.[^.]+$/, "")}
             draft={result.draft}
             redraw={result.redraw}
-            routes={result.routes}
-            onChange={(routes) => {
-              const next = { ...result, routes };
-              drafts.current.set(page, next);
-              setResult(next);
-            }}
           />
         )}
       </div>

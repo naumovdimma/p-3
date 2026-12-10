@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makePlanDxf, wallStrokes, type Wall } from "./bti-plan";
+import { makeCadPlan } from "./bti-cad";
 import { detectPlanWalls } from "./bti-vectorize";
 
 describe("Планы БТИ", () => {
@@ -21,15 +22,31 @@ describe("Планы БТИ", () => {
     expect(dxf).toContain("2\r\nCABLE_ROUTE");
   });
 
-  it("экспортирует масштабированную геометрию в DXF с отдельным слоем трассы", () => {
+  it("оставляет слой трассы пустым даже при переданных точках", () => {
     const dxf = makePlanDxf({
       walls: [wall],
-      routes: [{ id: "route", points: [{ x: 20, y: 50 }, { x: 70, y: 50 }, { x: 70, y: 80 }] }],
+      routes: [{ id: "route", points: [{ x: 20, y: 50 }, { x: 70, y: 50 }] }],
     }, 20, 200);
     expect(dxf).toContain("$INSUNITS\r\n70\r\n4");
     expect(dxf).toContain("8\r\nWALLS\r\n100\r\nAcDbPolyline\r\n90\r\n4\r\n70\r\n1");
-    expect(dxf).toContain("8\r\nCABLE_ROUTE\r\n100\r\nAcDbPolyline\r\n90\r\n3\r\n70\r\n0");
-    expect(dxf).toContain("10\r\n400.000\r\n20\r\n3000.000\r\n10\r\n1400.000");
+    expect(dxf).toContain("2\r\nCABLE_ROUTE");
+    expect(dxf).not.toContain("8\r\nCABLE_ROUTE");
+  });
+
+  it("сохраняет ARC, CIRCLE и один штриховой LINE как на CAD Samples", () => {
+    const walls: Wall[] = [{ ...wall, openings: [{ start: 0.3, end: 0.5, kind: "window" }] }];
+    const plan = makeCadPlan({ walls, calibration: null, details: [
+      { type: "arc", layer: "DETAILS", center: { x: 30, y: 70 }, radius: 12, startAngle: 330, endAngle: 60 },
+      { type: "circle", layer: "COLUMNS", center: { x: 90, y: 80 }, radius: 5 },
+      { type: "line", layer: "DETAILS", from: { x: 10, y: 100 }, to: { x: 170, y: 100 }, dash: { ink: 12, gap: 6 } },
+    ] });
+    const dxf = makePlanDxf({ walls, routes: [] }, 20, 200, plan);
+    expect(dxf).toContain("8\r\nOPENINGS\r\n100\r\nAcDbPolyline");
+    expect(dxf).toContain("40\r\n240.000\r\n100\r\nAcDbArc\r\n50\r\n300\r\n51\r\n30");
+    expect(dxf).toContain("8\r\nCOLUMNS\r\n100\r\nAcDbCircle\r\n10\r\n1800.000\r\n20\r\n2400.000\r\n30\r\n0\r\n40\r\n100.000");
+    expect(dxf).toContain("40\r\n360\r\n49\r\n240\r\n74\r\n0\r\n49\r\n-120");
+    expect(dxf).toContain("8\r\nDETAILS\r\n6\r\nBTI_DASHED_1\r\n100\r\nAcDbLine");
+    expect(dxf.match(/\r\n0\r\nLINE\r\n/g)).toHaveLength(1);
   });
 
   it("перерисовывает лист линиями и редактируемым текстом", () => {
@@ -54,8 +71,8 @@ describe("Планы БТИ", () => {
     expect(dxf).toContain("0\r\nTEXT");
     expect(dxf).toContain("1\r\n1 \\U+042D\\U+0422\\U+0410\\U+0416");
     expect(dxf).toContain("40\r\n168.000\r\n1\r\n10.03\r\n50\r\n90");
-    expect(dxf).toContain("8\r\nCABLE_ROUTE\r\n100\r\nAcDbPolyline\r\n90\r\n2\r\n70\r\n0");
-    expect(dxf).not.toContain("2\r\nWALLS");
+    expect(dxf).not.toContain("8\r\nCABLE_ROUTE");
+    expect(dxf).toContain("2\r\nWALLS");
   });
 
   it("находит пару граней стены и проём по разрыву с двумя торцами", () => {
