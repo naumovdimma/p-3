@@ -1,14 +1,76 @@
-import type { PlanRedraw, PlanText, Segment } from "./bti-plan";
+import type { PlanBox, PlanRedraw, PlanText, Segment } from "./bti-plan";
 
 type Run = { start: number; end: number };
 type Group = { start: number; end: number; min: number; max: number; sum: number; count: number; last: number };
 
-const INK = 168;
 const MIN_LENGTH = 11;
 const MAX_GAP = 1;
+const SAUVOLA_K = 0.15;
+const SAUVOLA_R = 128;
+const INK_FLOOR = 110;
+const INK_CEILING = 236;
 
 function luminance(data: Uint8ClampedArray, offset: number) {
   return data[offset + 3] < 128 ? 255 : (data[offset] * 77 + data[offset + 1] * 150 + data[offset + 2] * 29) >> 8;
+}
+
+/**
+ * Тонкие линии скана светлее бумаги только рядом с собой, поэтому маска
+ * строится адаптивно (Sauvola): порог считается по локальному среднему и
+ * разбросу яркости. Фиксированный порог терял светлый чертёж и оставлял
+ * только тёмную рамку листа.
+ */
+function inkMask(gray: Uint8Array, width: number, height: number, region?: PlanBox | null) {
+  const ink = new Uint8Array(gray.length);
+  const stride = width + 1;
+  const sums = new Float64Array(stride * (height + 1));
+  const squares = new Float64Array(stride * (height + 1));
+  for (let y = 1; y <= height; y++) {
+    let rowSum = 0;
+    let rowSquare = 0;
+    for (let x = 1; x <= width; x++) {
+      const value = gray[(y - 1) * width + x - 1];
+      rowSum += value;
+      rowSquare += value * value;
+      const index = y * stride + x;
+      sums[index] = sums[index - stride] + rowSum;
+      squares[index] = squares[index - stride] + rowSquare;
+    }
+  }
+
+  const radius = Math.max(10, Math.min(40, Math.round(Math.min(width, height) / 24)));
+  const left = region ? Math.max(0, Math.floor(region.x)) : 0;
+  const top = region ? Math.max(0, Math.floor(region.y)) : 0;
+  const right = region ? Math.min(width, Math.ceil(region.x + region.width)) : width;
+  const bottom = region ? Math.min(height, Math.ceil(region.y + region.height)) : height;
+
+  for (let y = top; y < bottom; y++) {
+    const y0 = Math.max(0, y - radius);
+    const y1 = Math.min(height, y + radius + 1);
+    for (let x = left; x < right; x++) {
+      const value = gray[y * width + x];
+      if (value <= INK_FLOOR) {
+        ink[y * width + x] = 1;
+        continue;
+      }
+      const x0 = Math.max(0, x - radius);
+      const x1 = Math.min(width, x + radius + 1);
+      const area = (x1 - x0) * (y1 - y0);
+      const sum = sums[y1 * stride + x1] - sums[y0 * stride + x1] - sums[y1 * stride + x0] + sums[y0 * stride + x0];
+      const square = squares[y1 * stride + x1] - squares[y0 * stride + x1] - squares[y1 * stride + x0] + squares[y0 * stride + x0];
+      const mean = sum / area;
+      const deviation = Math.sqrt(Math.max(0, square / area - mean * mean));
+      const threshold = Math.min(INK_CEILING, Math.max(INK_FLOOR, mean * (1 + SAUVOLA_K * (deviation / SAUVOLA_R - 1))));
+      if (value <= threshold) ink[y * width + x] = 1;
+    }
+  }
+  return ink;
+}
+
+function insideRegion(text: PlanText, region: PlanBox) {
+  const x = text.x + text.width / 2;
+  const y = text.y + text.height / 2;
+  return x >= region.x && x <= region.x + region.width && y >= region.y && y <= region.y + region.height;
 }
 
 function runs(values: Uint8Array, length: number, offset: number, stride: number): Run[] {
@@ -206,13 +268,13 @@ function maskText(ink: Uint8Array, width: number, height: number, text: PlanText
  * Rebuild the sheet as clean CAD line work. Text boxes are removed before the
  * line pass, so labels become real TEXT entities instead of letter outlines.
  */
-export function redrawScan(scan: ImageData, texts: PlanText[] = []): PlanRedraw {
+export function redrawScan(scan: ImageData, texts: PlanText[] = [], region?: PlanBox | null): PlanRedraw {
   const { width, height, data } = scan;
-  const ink = new Uint8Array(width * height);
-  for (let index = 0; index < ink.length; index++) {
-    ink[index] = Number(luminance(data, index * 4) <= INK);
-  }
-  for (const text of texts) maskText(ink, width, height, text);
+  const gray = new Uint8Array(width * height);
+  for (let index = 0; index < gray.length; index++) gray[index] = luminance(data, index * 4);
+  const ink = inkMask(gray, width, height, region);
+  const kept = region ? texts.filter((text) => insideRegion(text, region)) : texts;
+  for (const text of kept) maskText(ink, width, height, text);
 
   const horizontalEdges = new Uint8Array(ink.length);
   const verticalEdges = new Uint8Array(ink.length);
@@ -234,6 +296,6 @@ export function redrawScan(scan: ImageData, texts: PlanText[] = []): PlanRedraw 
       ...horizontal.filter(({ x1, x2 }) => Math.abs(x2 - x1) >= 4),
       ...vertical.filter(({ y1, y2 }) => Math.abs(y2 - y1) >= 4),
     ],
-    texts,
+    texts: kept,
   };
 }

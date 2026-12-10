@@ -50,4 +50,32 @@ describe("Векторная перерисовка скана", () => {
     expect(starts[1]).toBeGreaterThan(140);
     expect(texts).toEqual([text]);
   });
+
+  it("видит светлые тонкие линии скана, а не только тёмную рамку", () => {
+    const scan = sheet(240, 160, (ink) => {
+      for (let x = 30; x <= 210; x++) { ink(x, 40); ink(x, 120); }
+      for (let y = 40; y <= 120; y++) { ink(30, y); ink(210, y); }
+    });
+    const data = (scan as unknown as { data: Uint8ClampedArray }).data;
+    for (let offset = 0; offset < data.length; offset += 4) {
+      if (data[offset] === 0) data.fill(200, offset, offset + 3);
+    }
+    const { lines } = redrawScan(scan);
+    expect(lines).toHaveLength(4);
+  });
+
+  it("рисует только область чертежа и выбрасывает подписи рамки листа", () => {
+    const scan = sheet(300, 220, (ink) => {
+      for (let x = 10; x <= 290; x++) { ink(x, 10); ink(x, 210); }
+      for (let y = 10; y <= 210; y++) { ink(10, y); ink(290, y); }
+      for (let x = 70; x <= 230; x++) { ink(x, 70); ink(x, 160); }
+    });
+    const inside: PlanText = { value: "17.1", x: 130, y: 100, width: 30, height: 12, rotation: 0 };
+    const outside: PlanText = { value: "Масштаб 1:200", x: 200, y: 196, width: 80, height: 10, rotation: 0 };
+    const { lines, texts } = redrawScan(scan, [inside, outside], { x: 60, y: 60, width: 180, height: 110 });
+    expect(texts).toEqual([inside]);
+    expect(lines.every(({ x1, y1, x2, y2 }) => Math.min(x1, x2) >= 60 && Math.max(x1, x2) <= 240
+      && Math.min(y1, y2) >= 60 && Math.max(y1, y2) <= 170)).toBe(true);
+    expect(lines.length).toBeGreaterThan(0);
+  });
 });

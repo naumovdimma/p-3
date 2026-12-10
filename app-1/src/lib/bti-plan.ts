@@ -5,11 +5,14 @@ export type PlanDrawing = { walls: Wall[]; routes: { id: string; points: Point[]
 export type Stroke = { layer: "WALLS" | "OPENINGS" | "CABLE_ROUTE"; points: Point[]; closed?: boolean };
 export type Segment = { x1: number; y1: number; x2: number; y2: number };
 export type PlanText = { value: string; x: number; y: number; width: number; height: number; rotation: 0 | 90 };
+export type PlanBox = { x: number; y: number; width: number; height: number };
 export type PlanRedraw = { lines: Segment[]; texts: PlanText[] };
 export type PlanDraft = {
   walls: Wall[];
   calibration: { points: [Point, Point]; millimeters: number } | null;
   texts?: PlanText[];
+  /** Область самого чертежа на листе: рамку и штампы агент исключает. */
+  drawing?: PlanBox | null;
 };
 
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);

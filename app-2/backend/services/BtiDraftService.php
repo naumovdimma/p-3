@@ -83,6 +83,7 @@ Prepare an editable CAD draft from a BTI floor-plan scan. Input 1 is the origina
 Examine the entire drawing. Discard candidate IDs for stair treads, dimensions, text, sheet borders, furniture, duplicate bands, hatching and other marks that are not building walls. Keep plausible wall bands with their exact input coordinates. Add missing structural walls and partitions grounded in visible pairs of edges. For the retained walls where opening detection needs adjustment, return the complete corrected opening list for that wall; an empty list clears its openings. Add doors/passages and windows only at visible gaps or conventional opening symbols. Opening positions are fractions of distance from the given wall start (0) to end (1); use nonoverlapping ranges. Respect the outline and room layout. For additions use the grid and input wall coordinates as anchors, with thickness in pixels. Do not design a cable route.
 For scale, return a single clear architectural dimension between two identifiable endpoints on the scan and convert its printed value to millimeters (e.g. 8.98 m = 8980 mm). Prefer a long dimension. Otherwise return null. Do not use room area, a scale printed on a resized scan, any guessed dimension or an invented coordinate origin. Output only the requested structured result.
 Also transcribe every visible text label from input 1 exactly as printed: dimension numbers, room numbers and areas, ceiling heights, floor titles and the scale note. Return each label with its tight bounding box in scan pixels (x and y are the top-left corner, width and height are in pixels) and rotation 0 for horizontal text or 90 for text that reads bottom-to-top. Include every label, do not translate, merge or invent text. Never copy the numbered wall markers from input 2.
+A BTI sheet usually has a decorative border, corner stamps, an address line, a scale note and a signature block around the plan. Report the drawing itself, not the sheet: return `drawing` as the tight box around the floor plan in scan pixels, so that the border, stamps, title lines, scale note and signature block stay outside. Include the whole plan with its dimension lines, but nothing of the sheet decoration. If the sheet contains only the plan, return the full image box.
 PROMPT,
             'input' => [['role' => 'user', 'content' => [
                 ['type' => 'input_image', 'image_url' => $prepared['scan'], 'detail' => 'high'],
@@ -137,6 +138,7 @@ PROMPT,
             'walls' => $result,
             'calibration' => $this->scale($proposal['scale'] ?? null, $width, $height),
             'texts' => $this->texts($proposal['texts'] ?? [], $width, $height),
+            'drawing' => $this->drawing($proposal['drawing'] ?? null, $width, $height),
         ];
     }
 
@@ -329,6 +331,45 @@ PROMPT,
         return (is_float($value) || is_int($value)) && is_finite($value) && $value >= $min && $value <= $max;
     }
 
+    /**
+     * Keep only the drawing area of the sheet. Border, stamps, title lines and
+     * the signature block must not reach the redraw; when the model returns an
+     * unusable box the caller falls back to the whole sheet.
+     */
+    private function drawing(mixed $value, int $width, int $height): ?array
+    {
+        if (!is_array($value)) {
+            return null;
+        }
+        foreach (['x', 'y', 'width', 'height'] as $key) {
+            if (!is_numeric($value[$key] ?? null)) {
+                return null;
+            }
+        }
+        $box = [];
+        foreach (['x', 'y', 'width', 'height'] as $key) {
+            $box[$key] = (float) $value[$key];
+        }
+        $normalized = $box['x'] <= 1.5 && $box['y'] <= 1.5 && $box['width'] <= 1.5 && $box['height'] <= 1.5;
+        if ($normalized) {
+            $box = [
+                'x' => $box['x'] * $width, 'y' => $box['y'] * $height,
+                'width' => $box['width'] * $width, 'height' => $box['height'] * $height,
+            ];
+        }
+        $x = max(0.0, min($box['x'], (float) $width));
+        $y = max(0.0, min($box['y'], (float) $height));
+        $boxWidth = min($box['width'], $width - $x);
+        $boxHeight = min($box['height'], $height - $y);
+        if ($boxWidth < $width * 0.15 || $boxHeight < $height * 0.15) {
+            return null;
+        }
+        return [
+            'x' => round($x, 1), 'y' => round($y, 1),
+            'width' => round($boxWidth, 1), 'height' => round($boxHeight, 1),
+        ];
+    }
+
     private function point(mixed $value, int $width, int $height): ?array
     {
         if (!is_array($value) || !$this->number($value['x'] ?? null, 0, $width) || !$this->number($value['y'] ?? null, 0, $height)) {
@@ -394,6 +435,10 @@ PROMPT,
             'add' => $list($obj(['from' => $point, 'to' => $point, 'thickness' => $number, 'openings' => $openingList])),
             'scale' => ['anyOf' => [$obj(['from' => $point, 'to' => $point, 'millimeters' => $number]), ['type' => 'null']]],
             'texts' => $list($text),
+            'drawing' => ['anyOf' => [
+                $obj(['x' => $number, 'y' => $number, 'width' => $number, 'height' => $number]),
+                ['type' => 'null'],
+            ]],
         ]);
     }
 }
