@@ -1,13 +1,7 @@
 import { wallStrokes, type PlanDraft, type PlanRedraw, type Wall } from "@/lib/bti-plan";
-import { getBackendApiBaseUrl } from "@/services/backend-url";
 import { cleanDraft } from "@/lib/bti-draft-cleanup";
 import { redrawScan } from "@/lib/bti-redraw";
-
-type DraftStatus = { status?: string; draft?: PlanDraft; code?: number; message?: string };
-type DraftJob = { id?: string };
-
-const POLL_INTERVAL = 2000;
-const POLL_LIMIT = 150;
+import { requestDraft } from "@/lib/bti-draft-client";
 
 function jpeg(canvas: HTMLCanvasElement) {
   for (const quality of [0.83, 0.66, 0.48, 0.32, 0.18, 0.08]) {
@@ -69,73 +63,6 @@ function drawCandidates(scan: HTMLCanvasElement, walls: Wall[]) {
   return overlay;
 }
 
-function headers() {
-  const value: Record<string, string> = { Accept: 'application/json' };
-  const token = localStorage.getItem('auth_token');
-  if (token) value.Authorization = `Bearer ${token}`;
-  return value;
-}
-
-function wait(ms: number, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    if (signal.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', abort);
-      resolve();
-    }, ms);
-    function abort() {
-      clearTimeout(timer);
-      reject(new DOMException('Aborted', 'AbortError'));
-    }
-    signal.addEventListener('abort', abort, { once: true });
-  });
-}
-
-async function requestDraft(body: unknown, signal: AbortSignal): Promise<PlanDraft> {
-  const base = `${getBackendApiBaseUrl()}/bti-draft`;
-  const created = await fetch(base, {
-    method: 'POST',
-    body: JSON.stringify(body),
-    headers: { ...headers(), 'Content-Type': 'application/json' },
-    signal,
-  });
-  if (!created.ok) {
-    const text = await created.text().catch(() => '');
-    throw new Error(`API ${created.status}: ${text}`);
-  }
-  const job = (await created.json().catch(() => ({}))) as DraftJob;
-  if (!job.id) throw new Error('API 502: Сервер не вернул задачу распознавания.');
-
-  // The recognition outlives the proxy's request timeout. Start the worker
-  // without awaiting it and read its progress from the status endpoint.
-  void fetch(`${base}/run?id=${encodeURIComponent(job.id)}`, { headers: headers() }).catch(() => undefined);
-
-  for (let attempt = 0; attempt < POLL_LIMIT; attempt++) {
-    let response: Response;
-    try {
-      response = await fetch(`${base}?id=${encodeURIComponent(job.id)}`, { headers: headers(), signal });
-    } catch (reason) {
-      if (signal.aborted) throw reason;
-      await wait(POLL_INTERVAL, signal);
-      continue;
-    }
-    if (!response.ok) {
-      const text = await response.text().catch(() => '');
-      throw new Error(`API ${response.status}: ${text}`);
-    }
-    const state = (await response.json()) as DraftStatus;
-    if (state.status === 'done' && state.draft) return state.draft;
-    if (state.status === 'error') {
-      throw new Error(`API ${state.code ?? 502}: ${state.message ?? 'Ошибка распознавания.'}`);
-    }
-    await wait(POLL_INTERVAL, signal);
-  }
-  throw new Error('API 504: Агент не завершил распознавание вовремя.');
-}
-
 export type AgentDraft = { draft: PlanDraft; redraw: PlanRedraw };
 
 export async function makeAgentDraft(scan: HTMLCanvasElement, walls: Wall[], signal: AbortSignal): Promise<AgentDraft> {
@@ -145,7 +72,7 @@ export async function makeAgentDraft(scan: HTMLCanvasElement, walls: Wall[], sig
     scan: jpeg(scan),
     overlay: jpeg(drawCandidates(scan, walls)),
     walls: walls.map(({ from, to, thickness, openings }) => ({ from, to, thickness, openings })),
-  }, signal);
+  }, { signal });
   const pixels = scan.getContext("2d")?.getImageData(0, 0, scan.width, scan.height);
   const cleaned = pixels ? cleanDraft(pixels, draft) : draft;
   return {
