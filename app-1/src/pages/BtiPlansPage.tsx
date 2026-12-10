@@ -6,7 +6,7 @@ import type { PlanDraft, Wall } from "@/lib/bti-plan";
 import { openScan, type ScanSource } from "@/lib/bti-scan";
 import { BtiRouteEditor, type Routes, type ScanSheet } from "@/components/bti/BtiRouteEditor";
 
-type Result = { draft: PlanDraft; routes: Routes };
+type Result = { draft: PlanDraft; routes: Routes; scan: HTMLCanvasElement };
 
 function draftError(reason: unknown) {
   const message = reason instanceof Error ? reason.message : "";
@@ -57,7 +57,7 @@ export default function BtiPlansPage() {
         try {
           const draft = await makeAgentDraft(canvas, walls, abort.signal);
           if (version !== revision.current) return;
-          const current = { draft, routes: [] };
+          const current = { draft, routes: [], scan: canvas };
           drafts.current.set(number, current);
           setResult(current);
         } catch (reason) {
@@ -211,6 +211,7 @@ export default function BtiPlansPage() {
             sheet={sheet}
             fileName={pages > 1 ? `${name.replace(/\.[^.]+$/, "")}-лист-${page}` : name.replace(/\.[^.]+$/, "")}
             draft={result.draft}
+            scan={result.scan}
             routes={result.routes}
             onChange={(routes) => {
               const next = { ...result, routes };

@@ -2,8 +2,9 @@ export type Point = { x: number; y: number };
 export type Opening = { start: number; end: number; kind: "passage" | "window" };
 export type Wall = { id: string; from: Point; to: Point; thickness: number; openings: Opening[] };
 export type PlanDrawing = { walls: Wall[]; routes: { id: string; points: Point[] }[] };
-export type Stroke = { layer: "WALLS" | "OPENINGS" | "CABLE_ROUTE"; points: Point[]; closed?: boolean };
+export type Stroke = { layer: "WALLS" | "OPENINGS" | "CABLE_ROUTE" | "PLAN"; points: Point[]; closed?: boolean };
 export type PlanDraft = { walls: Wall[]; calibration: { points: [Point, Point]; millimeters: number } | null };
+export type TracePath = { points: Point[] };
 
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -48,15 +49,18 @@ export function wallStrokes(wall: Wall): Stroke[] {
   return strokes;
 }
 
-export function makePlanDxf(plan: PlanDrawing, mmPerPixel: number | null, imageHeight: number) {
+export function makePlanDxf(plan: PlanDrawing, mmPerPixel: number | null, imageHeight: number, trace?: TracePath[]) {
   const scale = mmPerPixel ?? 1;
   if (!Number.isFinite(scale) || scale <= 0) throw new Error("Некорректный масштаб чертежа.");
-  const layers = [
-    { name: "0", color: 7 }, { name: "WALLS", color: 7 },
-    { name: "OPENINGS", color: 4 }, { name: "CABLE_ROUTE", color: 1 },
-  ];
+  const traced = trace?.length ? trace : undefined;
+  const layers = traced
+    ? [{ name: "0", color: 7 }, { name: "PLAN", color: 7 }, { name: "CABLE_ROUTE", color: 1 }]
+    : [
+      { name: "0", color: 7 }, { name: "WALLS", color: 7 },
+      { name: "OPENINGS", color: 4 }, { name: "CABLE_ROUTE", color: 1 },
+    ];
   const strokes: Stroke[] = [
-    ...plan.walls.flatMap(wallStrokes),
+    ...(traced ? traced.map(({ points }): Stroke => ({ layer: "PLAN", points, closed: true })) : plan.walls.flatMap(wallStrokes)),
     ...plan.routes.map(({ points }): Stroke => ({ layer: "CABLE_ROUTE", points })),
   ];
   const pairs: (string | number)[] = [];

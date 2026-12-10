@@ -32,6 +32,20 @@ describe("Планы БТИ", () => {
     expect(dxf).toContain("10\r\n400.000\r\n20\r\n3000.000\r\n10\r\n1400.000");
   });
 
+  it("выгружает полную обводку листа вместо прямоугольников", () => {
+    const trace = [
+      { points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 50 }] },
+      { points: [{ x: 10, y: 10 }, { x: 20, y: 10 }, { x: 20, y: 20 }] },
+    ];
+    const dxf = makePlanDxf({ walls: [wall], routes: [{ id: "route", points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] }] }, 20, 200, trace);
+    expect(dxf).toContain("2\r\nPLAN");
+    expect(dxf).toContain("$INSUNITS\r\n70\r\n4");
+    expect(dxf).toContain("8\r\nPLAN\r\n100\r\nAcDbPolyline\r\n90\r\n4\r\n70\r\n1");
+    expect(dxf).toContain("8\r\nCABLE_ROUTE\r\n100\r\nAcDbPolyline\r\n90\r\n2\r\n70\r\n0");
+    expect(dxf).not.toContain("2\r\nWALLS");
+    expect(dxf).toContain("10\r\n2000.000\r\n20\r\n4000.000");
+  });
+
   it("находит пару граней стены и проём по разрыву с двумя торцами", () => {
     const width = 300;
     const height = 220;

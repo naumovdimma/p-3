@@ -2,15 +2,17 @@ import { useMemo, useRef, useState, type MouseEvent } from "react";
 import { Check, Download, Eye, EyeOff, Minus, Route, Trash2, Undo2, ZoomIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { distance, makePlanDxf, wallStrokes, type PlanDraft, type PlanDrawing, type Point } from "@/lib/bti-plan";
+import { traceScan } from "@/lib/bti-trace";
 
 export type ScanSheet = { src: string; width: number; height: number };
 export type Routes = PlanDrawing["routes"];
 const pointsAttr = (points: Point[]) => points.map(({ x, y }) => `${x},${y}`).join(" ");
 
-export function BtiRouteEditor({ sheet, fileName, draft, routes, onChange }: {
+export function BtiRouteEditor({ sheet, fileName, draft, scan, routes, onChange }: {
   sheet: ScanSheet;
   fileName: string;
   draft: PlanDraft;
+  scan: HTMLCanvasElement;
   routes: Routes;
   onChange: (routes: Routes) => void;
 }) {
@@ -22,6 +24,8 @@ export function BtiRouteEditor({ sheet, fileName, draft, routes, onChange }: {
   const [zoom, setZoom] = useState(1);
   const [scanVisible, setScanVisible] = useState(true);
   const [fullSheet, setFullSheet] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const traced = useRef<{ scan: HTMLCanvasElement; paths: ReturnType<typeof traceScan> } | undefined>(undefined);
   const strokes = useMemo(() => walls.flatMap(wallStrokes), [walls]);
   const fit = useMemo(() => {
     const points = walls.flatMap(({ from, to }) => [from, to]);
@@ -62,15 +66,32 @@ export function BtiRouteEditor({ sheet, fileName, draft, routes, onChange }: {
     stopRoute();
   }
 
-  function download() {
+  async function download() {
+    if (exporting) return;
     const scale = calibration ? calibration.millimeters / distance(...calibration.points) : null;
-    const data = makePlanDxf({ walls, routes }, scale, sheet.height);
-    const url = URL.createObjectURL(new Blob([data], { type: "application/dxf" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${fileName}.dxf`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setExporting(true);
+    try {
+      await new Promise((resolve) => window.setTimeout(resolve, 20));
+      let paths = traced.current?.scan === scan ? traced.current.paths : undefined;
+      if (!paths) {
+        const context = scan.getContext("2d");
+        if (!context) throw new Error("Не удалось прочитать скан.");
+        paths = traceScan(context.getImageData(0, 0, scan.width, scan.height));
+        traced.current = { scan, paths };
+      }
+      const data = makePlanDxf({ walls, routes }, scale, sheet.height, paths);
+      const url = URL.createObjectURL(new Blob([data], { type: "application/dxf" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${fileName}.dxf`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (reason) {
+      console.error("bti dxf export failed", reason);
+      window.alert("Не удалось подготовить DXF. Попробуйте скачать ещё раз.");
+    } finally {
+      setExporting(false);
+    }
   }
 
   return (
@@ -132,13 +153,15 @@ export function BtiRouteEditor({ sheet, fileName, draft, routes, onChange }: {
       </section>
       <aside className="space-y-3 rounded-xl border bg-card p-4">
         <h2 className="text-sm font-semibold">Черновик готов</h2>
-        <p className="text-sm text-muted-foreground">Стены и проёмы можно править в CAD. Трасса сохраняется отдельным слоем.</p>
+        <p className="text-sm text-muted-foreground">DXF содержит полную обводку листа: линии, размеры и надписи в масштабе чертежа. Трасса сохраняется отдельным слоем.</p>
         <p className="text-xs leading-relaxed text-muted-foreground">
           {calibration
             ? `Масштаб оценён по размеру ${calibration.millimeters.toLocaleString("ru-RU")} мм. Проверьте размер в CAD.`
             : "Агент не нашёл контрольный размер. Задайте масштаб после открытия DXF в CAD."}
         </p>
-        <Button className="w-full" disabled={points.length > 0} onClick={download}><Download size={16} /> Скачать DXF</Button>
+        <Button className="w-full" disabled={points.length > 0 || exporting} onClick={download}>
+          <Download size={16} /> {exporting ? "Готовлю DXF…" : "Скачать DXF"}
+        </Button>
       </aside>
     </div>
   );
