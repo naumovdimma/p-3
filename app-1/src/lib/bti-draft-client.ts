@@ -46,8 +46,11 @@ export function transient(status: number) {
   return status === 408 || status === 425 || status === 429 || status >= 500;
 }
 
-function apiError(status: number, text: string) {
-  return new Error(`API ${status}: ${text || 'Сервер не ответил.'}`);
+export class DraftJobEnded extends Error {}
+
+function apiError(status: number, text: string, ended = false) {
+  const message = `API ${status}: ${text || 'Сервер не ответил.'}`;
+  return ended ? new DraftJobEnded(message) : new Error(message);
 }
 
 /**
@@ -58,7 +61,7 @@ function apiError(status: number, text: string) {
  */
 function startWorker(id: string, transport: DraftTransport) {
   void transport
-    .request(draftUrl(`/run?id=${encodeURIComponent(id)}`), { headers: headers(transport) })
+    .request(draftUrl(`/run?id=${encodeURIComponent(id)}`), { headers: headers(transport), keepalive: true })
     .catch(() => undefined);
 }
 
@@ -95,12 +98,18 @@ async function createJob(body: unknown, transport: DraftTransport, signal?: Abor
 
 async function awaitDraft(id: string, transport: DraftTransport, signal?: AbortSignal): Promise<PlanDraft> {
   const statusUrl = draftUrl(`?id=${encodeURIComponent(id)}`);
-  const deadline = transport.now() + POLL_BUDGET;
+  let deadline = transport.now() + POLL_BUDGET;
   let outage: number | null = null;
   let queuedAt = transport.now();
-  startWorker(id, transport);
   while (transport.now() < deadline) {
+    const started = transport.now();
     await transport.sleep(POLL_INTERVAL);
+    signal?.throwIfAborted();
+    // A suspended tab cannot poll. Give it a fresh observation window once it wakes.
+    if (transport.now() - started > 4 * POLL_INTERVAL) {
+      deadline = transport.now() + POLL_BUDGET;
+      outage = null;
+    }
     let response: Response | null = null;
     try {
       response = await transport.request(statusUrl, { headers: headers(transport), signal });
@@ -113,7 +122,7 @@ async function awaitDraft(id: string, transport: DraftTransport, signal?: AbortS
         outage = null;
         if (state.status === 'done' && state.draft) return state.draft;
         if (state.status === 'error') {
-          throw apiError(state.code ?? 502, state.message ?? 'Ошибка распознавания.');
+          throw apiError(state.code ?? 502, state.message ?? 'Ошибка распознавания.', true);
         }
         if (state.status === 'queued') {
           if (transport.now() - queuedAt > RUN_RETRY) {
@@ -128,7 +137,7 @@ async function awaitDraft(id: string, transport: DraftTransport, signal?: AbortS
     } else if (response) {
       if (!transient(response.status)) {
         const text = await response.text().catch(() => '');
-        throw apiError(response.status, text);
+        throw apiError(response.status, text, response.status === 404);
       }
       await response.text().catch(() => '');
     }
@@ -142,8 +151,16 @@ async function awaitDraft(id: string, transport: DraftTransport, signal?: AbortS
 
 export async function requestDraft(
   body: unknown,
-  options: { signal?: AbortSignal; transport?: DraftTransport } = {},
+  options: { signal?: AbortSignal; transport?: DraftTransport; onJob?: (id: string) => void | Promise<void> } = {},
 ): Promise<PlanDraft> {
   const transport = options.transport ?? defaultTransport();
-  return awaitDraft(await createJob(body, transport, options.signal), transport, options.signal);
+  const id = await createJob(body, transport, options.signal);
+  await options.onJob?.(id);
+  options.signal?.throwIfAborted();
+  startWorker(id, transport);
+  return awaitDraft(id, transport, options.signal);
+}
+
+export function resumeDraft(id: string, options: { signal?: AbortSignal; transport?: DraftTransport } = {}) {
+  return awaitDraft(id, options.transport ?? defaultTransport(), options.signal);
 }

@@ -1,132 +1,19 @@
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { FileUp, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { makeAgentDraft } from "@/lib/bti-agent";
-import type { PlanDraft, PlanRedraw, Wall } from "@/lib/bti-plan";
-import { openScan, type ScanSource } from "@/lib/bti-scan";
-import { BtiPlanPreview, type ScanSheet } from "@/components/bti/BtiPlanPreview";
-
-type Result = { draft: PlanDraft; redraw: PlanRedraw };
-
-function draftError(reason: unknown) {
-  const message = reason instanceof Error ? reason.message : "";
-  if (message.startsWith("API 503:")) return "Для сервера P‑3 не настроен OpenAI в Amazi Gateway.";
-  if (message.startsWith("API 404:")) return "Текущий сервер P‑3 ещё не поддерживает распознавание планов через Amazi Gateway.";
-  if (message.startsWith("API 401:") || message.startsWith("API 403:")) return "Для запуска распознавания войдите с ролью, у которой есть доступ к планам БТИ.";
-  if (/^API 50[24]:/.test(message)) return "Агент не завершил распознавание. Повторите попытку.";
-  return "Не удалось получить черновик от агента. Повторите попытку.";
-}
+import { BtiPlanPreview } from "@/components/bti/BtiPlanPreview";
+import { useAuth } from "@/contexts/AuthContext";
+import { useBtiWorkspace } from "@/hooks/useBtiWorkspace";
 
 export default function BtiPlansPage() {
+  const { user } = useAuth();
+  return user ? <BtiWorkspace key={user.id} userId={user.id} /> : null;
+}
+
+function BtiWorkspace({ userId }: { userId: number }) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const source = useRef<ScanSource | null>(null);
-  const worker = useRef<Worker | null>(null);
-  const request = useRef<AbortController | null>(null);
-  const revision = useRef(0);
-  const drafts = useRef(new Map<number, Result>());
-  const [sheet, setSheet] = useState<ScanSheet>();
-  const [result, setResult] = useState<Result>();
-  const [name, setName] = useState("");
-  const [pages, setPages] = useState(1);
-  const [page, setPage] = useState(1);
   const [dragging, setDragging] = useState(false);
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
-
-  useEffect(() => () => {
-    revision.current++;
-    worker.current?.terminate();
-    request.current?.abort();
-    source.current?.dispose();
-  }, []);
-
-  function loadSheet(scan: ScanSource, number: number, version: number) {
-    setPage(number);
-    setSheet(undefined);
-    setResult(undefined);
-    setBusy("Открываю лист…");
-    void scan.render(number).then((canvas) => {
-      if (version !== revision.current) return;
-      const currentSheet = { src: canvas.toDataURL(), width: canvas.width, height: canvas.height };
-      setSheet(currentSheet);
-      async function generate(walls: Wall[]) {
-        if (version !== revision.current) return;
-        const abort = new AbortController();
-        request.current = abort;
-        setBusy("Агент готовит черновик…");
-        try {
-          const { draft, redraw } = await makeAgentDraft(canvas, walls, abort.signal);
-          if (version !== revision.current) return;
-          const current = { draft, redraw };
-          drafts.current.set(number, current);
-          setResult(current);
-        } catch (reason) {
-          if (version === revision.current) setError(draftError(reason));
-        } finally {
-          if (version === revision.current) {
-            request.current = null;
-            setBusy("");
-          }
-        }
-      }
-      const cached = drafts.current.get(number);
-      if (cached) {
-        setResult(cached);
-        setBusy("");
-        return;
-      }
-      setBusy("Анализирую линии скана…");
-      try {
-        const detector = new Worker(new URL("../lib/bti-vectorize.worker.ts", import.meta.url), { type: "module" });
-        worker.current = detector;
-        detector.onmessage = ({ data }: MessageEvent<Wall[]>) => {
-          detector.terminate();
-          worker.current = null;
-          void generate(data);
-        };
-        detector.onerror = () => {
-          detector.terminate();
-          worker.current = null;
-          void generate([]);
-        };
-        const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
-        detector.postMessage(pixels, [pixels.data.buffer]);
-      } catch {
-        worker.current?.terminate();
-        worker.current = null;
-        void generate([]);
-      }
-    }).catch((reason) => {
-      if (version !== revision.current) return;
-      console.error("bti scan render failed", reason);
-      setBusy("");
-      setError("Не удалось отобразить лист.");
-    });
-  }
-
-  async function loadFile(file?: File) {
-    if (!file || busy) return;
-    const version = ++revision.current;
-    setError("");
-    setBusy("Читаю файл…");
-    try {
-      const scan = await openScan(file);
-      if (version !== revision.current) {
-        scan.dispose();
-        return;
-      }
-      source.current?.dispose();
-      source.current = scan;
-      drafts.current.clear();
-      setName(scan.fileName);
-      setPages(scan.pages);
-      loadSheet(scan, 1, version);
-    } catch (reason) {
-      if (version !== revision.current) return;
-      setBusy("");
-      setError(reason instanceof Error ? reason.message : "Не удалось прочитать файл.");
-    }
-  }
+  const { sheet, result, name, pages, page, busy, error, warning, loadFile, selectPage } = useBtiWorkspace(userId);
 
   function onFileChange(event: ChangeEvent<HTMLInputElement>) {
     void loadFile(event.target.files?.[0]);
@@ -156,12 +43,7 @@ export default function BtiPlansPage() {
                   className="h-9 rounded-md border bg-background px-2"
                   value={page}
                   disabled={Boolean(busy)}
-                  onChange={(event) => {
-                    if (source.current) {
-                      setError("");
-                      loadSheet(source.current, Number(event.target.value), ++revision.current);
-                    }
-                  }}
+                  onChange={(event) => selectPage(Number(event.target.value))}
                 >
                   {Array.from({ length: pages }, (_, index) => <option key={index} value={index + 1}>{index + 1} из {pages}</option>)}
                 </select>
@@ -172,13 +54,10 @@ export default function BtiPlansPage() {
             </div>
           </div>
         )}
+        {warning && <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">{warning}</p>}
         {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">
           <p>{error}</p>
-          {name && !busy && !result && <Button size="sm" variant="outline" onClick={() => {
-            if (!source.current) return;
-            setError("");
-            loadSheet(source.current, page, ++revision.current);
-          }}>Повторить распознавание</Button>}
+          {name && !busy && !result && <Button size="sm" variant="outline" onClick={() => selectPage(page, true)}>Повторить распознавание</Button>}
         </div>}
         {busy && (
           <div role="status" className="flex min-h-60 items-center justify-center gap-2 rounded-xl border bg-card text-sm">

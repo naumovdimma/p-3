@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { requestDraft, transient, type DraftTransport } from "./bti-draft-client";
+import { DraftJobEnded, requestDraft, resumeDraft, transient, type DraftTransport } from "./bti-draft-client";
 
 type Reply = Response | Error;
 
@@ -99,6 +99,40 @@ describe("Клиент распознавания плана", () => {
     });
 
     await expect(requestDraft({}, { transport })).rejects.toThrow("API 502: Модель не ответила");
+  });
+
+  it("после обновления опрашивает сохранённую задачу без нового POST", async () => {
+    const id = "f".repeat(32);
+    const { transport, calls } = harness(() => json({ status: "done", draft }));
+    await expect(resumeDraft(id, { transport })).resolves.toEqual(draft);
+    expect(calls).toEqual([{ url: expect.stringContaining(`bti-draft?id=${id}`), method: "GET" }]);
+  });
+
+  it("сохраняет номер задачи до запуска воркера", async () => {
+    const id = "a".repeat(32);
+    let saved = "";
+    const { transport } = harness((url) => {
+      if (!url.includes("?id=")) return json({ id }, 202);
+      expect(saved).toBe(id);
+      return json({ status: "done", draft });
+    });
+    await expect(requestDraft({}, { transport, onJob: async (job) => { saved = job; } })).resolves.toEqual(draft);
+    expect(saved).toBe(id);
+  });
+
+  it("после долгой приостановки вкладки продолжает ожидание", async () => {
+    let polls = 0;
+    let now = 0;
+    const { transport } = harness(() => ++polls === 1 ? json({ status: "running" }) : json({ status: "done", draft }));
+    transport.now = () => now;
+    transport.sleep = async (ms) => { now += now ? ms : 3_600_000; };
+    await expect(resumeDraft("a".repeat(32), { transport })).resolves.toEqual(draft);
+    expect(polls).toBe(2);
+  });
+
+  it("отмечает истёкшую задачу как окончательно недоступную", async () => {
+    const { transport } = harness(() => json("not found", 404));
+    await expect(resumeDraft("a".repeat(32), { transport })).rejects.toBeInstanceOf(DraftJobEnded);
   });
 
   it("различает временные и окончательные ответы", () => {

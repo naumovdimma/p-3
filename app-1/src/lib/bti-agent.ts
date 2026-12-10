@@ -1,7 +1,7 @@
 import { wallStrokes, type PlanDraft, type PlanRedraw, type Wall } from "@/lib/bti-plan";
 import { cleanDraft } from "@/lib/bti-draft-cleanup";
 import { makeCadPlan } from "@/lib/bti-cad";
-import { requestDraft } from "@/lib/bti-draft-client";
+import { requestDraft, resumeDraft } from "@/lib/bti-draft-client";
 
 function jpeg(canvas: HTMLCanvasElement) {
   for (const quality of [0.83, 0.66, 0.48, 0.32, 0.18, 0.08]) {
@@ -65,14 +65,17 @@ function drawCandidates(scan: HTMLCanvasElement, walls: Wall[]) {
 
 export type AgentDraft = { draft: PlanDraft; redraw: PlanRedraw };
 
-export async function makeAgentDraft(scan: HTMLCanvasElement, walls: Wall[], signal: AbortSignal): Promise<AgentDraft> {
-  const draft = await requestDraft({
+export async function makeAgentDraft(
+  scan: HTMLCanvasElement, walls: Wall[], signal: AbortSignal,
+  options: { jobId?: string; onJob?: (id: string) => void | Promise<void> } = {},
+): Promise<AgentDraft> {
+  const draft = options.jobId ? await resumeDraft(options.jobId, { signal }) : await requestDraft({
     width: scan.width,
     height: scan.height,
     scan: jpeg(scan),
     overlay: jpeg(drawCandidates(scan, walls)),
     walls: walls.map(({ from, to, thickness, openings }) => ({ from, to, thickness, openings })),
-  }, { signal });
+  }, { signal, onJob: options.onJob });
   const pixels = scan.getContext("2d")?.getImageData(0, 0, scan.width, scan.height);
   const cleaned = pixels ? cleanDraft(pixels, draft) : draft;
   return { draft: cleaned, redraw: makeCadPlan(cleaned) };
