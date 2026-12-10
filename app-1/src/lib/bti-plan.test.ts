@@ -32,18 +32,30 @@ describe("Планы БТИ", () => {
     expect(dxf).toContain("10\r\n400.000\r\n20\r\n3000.000\r\n10\r\n1400.000");
   });
 
-  it("выгружает полную обводку листа вместо прямоугольников", () => {
-    const trace = [
-      { points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 50 }] },
-      { points: [{ x: 10, y: 10 }, { x: 20, y: 10 }, { x: 20, y: 20 }] },
-    ];
-    const dxf = makePlanDxf({ walls: [wall], routes: [{ id: "route", points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] }] }, 20, 200, trace);
+  it("перерисовывает лист линиями и редактируемым текстом", () => {
+    const redraw = {
+      lines: [
+        { x1: 10, y1: 20, x2: 110, y2: 20 },
+        { x1: 10, y1: 20, x2: 10, y2: 120 },
+      ],
+      texts: [
+        { value: "1 ЭТАЖ", x: 20, y: 30, width: 60, height: 14, rotation: 0 as const },
+        { value: "10.03", x: 30, y: 40, width: 12, height: 50, rotation: 90 as const },
+      ],
+    };
+    const dxf = makePlanDxf(
+      { walls: [wall], routes: [{ id: "route", points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] }] },
+      20, 200, redraw,
+    );
     expect(dxf).toContain("2\r\nPLAN");
+    expect(dxf).toContain("2\r\nTEXT");
     expect(dxf).toContain("$INSUNITS\r\n70\r\n4");
-    expect(dxf).toContain("8\r\nPLAN\r\n100\r\nAcDbPolyline\r\n90\r\n4\r\n70\r\n1");
+    expect(dxf).toContain("8\r\nPLAN\r\n100\r\nAcDbLine");
+    expect(dxf).toContain("0\r\nTEXT");
+    expect(dxf).toContain("1\r\n1 \\U+042D\\U+0422\\U+0410\\U+0416");
+    expect(dxf).toContain("40\r\n168.000\r\n1\r\n10.03\r\n50\r\n90");
     expect(dxf).toContain("8\r\nCABLE_ROUTE\r\n100\r\nAcDbPolyline\r\n90\r\n2\r\n70\r\n0");
     expect(dxf).not.toContain("2\r\nWALLS");
-    expect(dxf).toContain("10\r\n2000.000\r\n20\r\n4000.000");
   });
 
   it("находит пару граней стены и проём по разрыву с двумя торцами", () => {

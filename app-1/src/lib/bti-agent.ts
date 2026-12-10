@@ -1,6 +1,7 @@
-import { wallStrokes, type PlanDraft, type Wall } from "@/lib/bti-plan";
+import { wallStrokes, type PlanDraft, type PlanRedraw, type Wall } from "@/lib/bti-plan";
 import { getBackendApiBaseUrl } from "@/services/backend-url";
 import { cleanDraft } from "@/lib/bti-draft-cleanup";
+import { redrawScan } from "@/lib/bti-redraw";
 
 type DraftStatus = { status?: string; draft?: PlanDraft; code?: number; message?: string };
 type DraftJob = { id?: string };
@@ -135,7 +136,9 @@ async function requestDraft(body: unknown, signal: AbortSignal): Promise<PlanDra
   throw new Error('API 504: Агент не завершил распознавание вовремя.');
 }
 
-export async function makeAgentDraft(scan: HTMLCanvasElement, walls: Wall[], signal: AbortSignal) {
+export type AgentDraft = { draft: PlanDraft; redraw: PlanRedraw };
+
+export async function makeAgentDraft(scan: HTMLCanvasElement, walls: Wall[], signal: AbortSignal): Promise<AgentDraft> {
   const draft = await requestDraft({
     width: scan.width,
     height: scan.height,
@@ -144,5 +147,11 @@ export async function makeAgentDraft(scan: HTMLCanvasElement, walls: Wall[], sig
     walls: walls.map(({ from, to, thickness, openings }) => ({ from, to, thickness, openings })),
   }, signal);
   const pixels = scan.getContext("2d")?.getImageData(0, 0, scan.width, scan.height);
-  return pixels ? cleanDraft(pixels, draft) : draft;
+  const cleaned = pixels ? cleanDraft(pixels, draft) : draft;
+  return {
+    draft: cleaned,
+    redraw: pixels
+      ? redrawScan(pixels, cleaned.texts ?? [])
+      : { lines: [], texts: cleaned.texts ?? [] },
+  };
 }
