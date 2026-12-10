@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type MouseEvent } from "react";
-import { Check, Download, Eye, EyeOff, Layers, Minus, Route, Trash2, Undo2, ZoomIn } from "lucide-react";
+import { Check, Download, Eye, Layers, Minus, Route, Trash2, Undo2, ZoomIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { distance, makePlanDxf, wallStrokes, type PlanDraft, type PlanDrawing, type PlanRedraw, type Point } from "@/lib/bti-plan";
+import { distance, makePlanDxf, type PlanDraft, type PlanDrawing, type PlanRedraw, type Point } from "@/lib/bti-plan";
 
 export type ScanSheet = { src: string; width: number; height: number };
 export type Routes = PlanDrawing["routes"];
@@ -21,13 +21,18 @@ export function BtiRouteEditor({ sheet, fileName, draft, redraw, routes, onChang
   const [points, setPoints] = useState<Point[]>([]);
   const [selected, setSelected] = useState<string>();
   const [zoom, setZoom] = useState(1);
-  const [scanVisible, setScanVisible] = useState(true);
-  const [vectorVisible, setVectorVisible] = useState(false);
+  // Показываем перерисованный лист сразу: подложка нужна только для сверки.
+  const [mode, setMode] = useState<"vector" | "scan">(redraw.lines.length || redraw.texts.length ? "vector" : "scan");
   const [fullSheet, setFullSheet] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const strokes = useMemo(() => walls.flatMap(wallStrokes), [walls]);
   const fit = useMemo(() => {
-    const points = walls.flatMap(({ from, to }) => [from, to]);
+    // Рамка вида повторяет то, что уходит в DXF: линии перерисовки и подписи.
+    const points = redraw.lines.length
+      ? [
+        ...redraw.lines.flatMap(({ x1, y1, x2, y2 }) => [{ x: x1, y: y1 }, { x: x2, y: y2 }]),
+        ...redraw.texts.flatMap(({ x, y, width, height }) => [{ x, y }, { x: x + width, y: y + height }]),
+      ]
+      : walls.flatMap(({ from, to }) => [from, to]);
     if (!points.length) return [0, 0, sheet.width, sheet.height];
     const margin = 0.045 * Math.max(sheet.width, sheet.height);
     const left = Math.max(0, Math.min(...points.map(({ x }) => x)) - margin);
@@ -35,7 +40,7 @@ export function BtiRouteEditor({ sheet, fileName, draft, redraw, routes, onChang
     const right = Math.min(sheet.width, Math.max(...points.map(({ x }) => x)) + margin);
     const bottom = Math.min(sheet.height, Math.max(...points.map(({ y }) => y)) + margin);
     return [left, top, right - left, bottom - top];
-  }, [walls, sheet.width, sheet.height]);
+  }, [redraw, walls, sheet.width, sheet.height]);
   const view = fullSheet ? [0, 0, sheet.width, sheet.height] : fit;
 
   function onPlanClick(event: MouseEvent<SVGSVGElement>) {
@@ -119,8 +124,9 @@ export function BtiRouteEditor({ sheet, fileName, draft, redraw, routes, onChang
             onClick={onPlanClick}
           >
             <rect width={sheet.width} height={sheet.height} fill="white" />
-            {!vectorVisible && scanVisible && <image href={sheet.src} width={sheet.width} height={sheet.height} opacity={0.65} />}
-            {vectorVisible ? (
+            {mode === "scan" ? (
+              <image href={sheet.src} width={sheet.width} height={sheet.height} />
+            ) : (
               <g aria-label="Векторный план">
                 {redraw.lines.map(({ x1, y1, x2, y2 }, index) => (
                   <line key={index} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#111827" strokeWidth={0.8} vectorEffect="non-scaling-stroke" />
@@ -137,11 +143,7 @@ export function BtiRouteEditor({ sheet, fileName, draft, redraw, routes, onChang
                   );
                 })}
               </g>
-            ) : strokes.map(({ layer, points, closed }, index) => {
-              const color = layer === "WALLS" ? "#08796e" : "#2563eb";
-              const attrs = { points: pointsAttr(points), stroke: color, strokeWidth: 1.4, vectorEffect: "non-scaling-stroke" };
-              return closed ? <polygon key={index} {...attrs} fill={`${color}22`} /> : <polyline key={index} {...attrs} fill="none" />;
-            })}
+            )}
             {routes.map(({ id, points }) => (
               <g key={id} data-route={id} className={drawing ? undefined : "cursor-pointer"}>
                 <polyline points={pointsAttr(points)} fill="none" stroke="transparent" strokeWidth={12} vectorEffect="non-scaling-stroke" />
@@ -155,11 +157,11 @@ export function BtiRouteEditor({ sheet, fileName, draft, redraw, routes, onChang
           </svg>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t p-2">
-          <Button size="sm" variant="ghost" aria-pressed={scanVisible} onClick={() => setScanVisible(!scanVisible)}>
-            {scanVisible ? <Eye size={16} /> : <EyeOff size={16} />} Подложка
-          </Button>
-          <Button size="sm" variant="ghost" aria-pressed={vectorVisible} onClick={() => setVectorVisible(!vectorVisible)}>
+          <Button size="sm" variant={mode === "vector" ? "default" : "ghost"} aria-pressed={mode === "vector"} onClick={() => setMode("vector")}>
             <Layers size={16} /> Вектор
+          </Button>
+          <Button size="sm" variant={mode === "scan" ? "default" : "ghost"} aria-pressed={mode === "scan"} onClick={() => setMode("scan")}>
+            <Eye size={16} /> Подложка
           </Button>
           <Button size="sm" variant="ghost" aria-pressed={fullSheet} onClick={() => { setFullSheet(!fullSheet); setZoom(1); }}>
             Весь лист
@@ -169,6 +171,7 @@ export function BtiRouteEditor({ sheet, fileName, draft, redraw, routes, onChang
       <aside className="space-y-3 rounded-xl border bg-card p-4">
         <h2 className="text-sm font-semibold">Черновик готов</h2>
         <p className="text-sm text-muted-foreground">Агент перерисовал лист прямыми линиями: стены, проёмы, размеры и подписи — отдельные объекты в масштабе чертежа. Трасса сохраняется на слое CABLE_ROUTE.</p>
+        <p className="text-xs leading-relaxed text-muted-foreground">На экране открыт перерисованный лист — он же уходит в DXF. Кнопка «Подложка» показывает исходный скан для сверки.</p>
         <p className="text-xs leading-relaxed text-muted-foreground">
           {calibration
             ? `Масштаб оценён по размеру ${calibration.millimeters.toLocaleString("ru-RU")} мм. Проверьте размер в CAD.`
