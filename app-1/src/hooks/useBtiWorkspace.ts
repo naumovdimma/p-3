@@ -112,10 +112,16 @@ export function useBtiWorkspace(userId: number) {
         }
       }
 
-      if (saved?.jobId && !saved.failed) {
+      if (saved?.jobId && !saved.failed && !retry) {
         void generate([], saved.jobId);
         return;
       }
+      if (retry && saved?.jobId) {
+        // Explicit retry starts a fresh job instead of polling a stale id that
+        // a restarted backend no longer knows about.
+        await saveSheet(number, saved.before ? { before: saved.before } : {}, version);
+      }
+      if (version !== revision.current) return;
       setBusy("Анализирую линии скана…");
       try {
         const detector = new Worker(new URL("../lib/bti-vectorize.worker.ts", import.meta.url), { type: "module" });

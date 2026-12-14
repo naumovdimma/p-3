@@ -69,6 +69,19 @@ describe("Восстановление Плана БТИ", () => {
     expect(session?.file).toBe(file);
   });
 
+  it("по кнопке «Повторить» запускает новую задачу вместо опроса потерянной", async () => {
+    session = { file, page: 1, sheets: { 1: { jobId } } };
+    agent.mockRejectedValueOnce(new Error("API 504: timeout")).mockResolvedValueOnce(draft);
+    const { result } = renderHook(() => useBtiWorkspace(7));
+    await waitFor(() => expect(result.current.error).toContain("Не удалось дождаться результата"));
+    expect(agent.mock.calls[0][3]?.jobId).toBe(jobId);
+
+    act(() => result.current.selectPage(1, true));
+    await waitFor(() => expect(result.current.result).toEqual(draft));
+    expect(agent.mock.calls[1][3]?.jobId).toBeUndefined();
+    expect(session?.sheets[1].jobId).toBeUndefined();
+  });
+
   it("сохраняет прежний результат как «До» перед повторным распознаванием", async () => {
     const after: AgentDraft = { draft: { walls: [{ id: "candidate-1", from: { x: 1, y: 1 }, to: { x: 30, y: 1 }, thickness: 4, openings: [] }], calibration: null }, redraw: { lines: [], texts: [] } };
     session = { file, page: 1, sheets: { 1: { result: draft } } };

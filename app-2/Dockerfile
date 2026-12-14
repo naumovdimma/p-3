@@ -23,6 +23,8 @@ COPY ${AMAZI_APP_DIR}/docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.i
 
 FROM base AS development
 
+ENV PHP_CLI_SERVER_WORKERS=4
+
 CMD ["sh", "-c", "composer install --no-interaction --prefer-dist && mkdir -p backend/runtime backend/web/assets backend/web/uploads console/runtime && exec php -S 0.0.0.0:${PORT:?PORT must be configured} -t backend/web backend/web/router.php"]
 
 FROM base AS production
@@ -41,5 +43,10 @@ RUN mkdir -p backend/runtime backend/web/assets backend/web/uploads console/runt
 USER www-data
 
 EXPOSE 8000
+
+# A recognition request occupies one worker for up to four minutes while the
+# browser polls the job status. The built-in server defaults to one worker,
+# which queues those polls until the proxy times out.
+ENV PHP_CLI_SERVER_WORKERS=4
 
 CMD ["sh", "-c", "exec php -S 0.0.0.0:${PORT:?PORT must be configured} -t backend/web backend/web/router.php"]
