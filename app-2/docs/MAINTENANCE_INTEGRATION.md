@@ -17,8 +17,8 @@ ID отправки, хеш содержимого и ответ API для бе
 
 Backend адреса берутся из текущего каталога Amazi, а не из кода анкеты:
 
-- development: `https://ccecb8ad-6a8c-409f-9f3a-6cb606aa0fd2--b875240f.preview.amazi.pro`
-- production: `https://ccecb8ad-6a8c-409f-9f3a-6cb606aa0fd2--b875240f.projects.amazi.pro`
+- development: `https://b875240f-6bc0-54d0-bcb3-8a93fc7fcf60.preview.amazi.pro`
+- production: `https://b875240f-6bc0-54d0-bcb3-8a93fc7fcf60.projects.amazi.pro`
 
 Все интеграционные маршруты требуют заголовок:
 

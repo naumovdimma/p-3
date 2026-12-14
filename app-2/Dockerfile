@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1.7
 FROM php:8.1-cli AS base
 
+ARG AMAZI_APP_DIR=app-2
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     unzip \
@@ -17,7 +19,7 @@ WORKDIR /app
 # File records point to this directory; keep it across container replacement.
 VOLUME ["/app/backend/web/uploads"]
 
-COPY docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
+COPY ${AMAZI_APP_DIR}/docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
 
 FROM base AS development
 
@@ -25,11 +27,13 @@ CMD ["sh", "-c", "composer install --no-interaction --prefer-dist && mkdir -p ba
 
 FROM base AS production
 
-COPY composer.json composer.lock ./
+ARG AMAZI_APP_DIR=app-2
+
+COPY ${AMAZI_APP_DIR}/composer.json ${AMAZI_APP_DIR}/composer.lock ./
 
 RUN composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-scripts
 
-COPY . .
+COPY ${AMAZI_APP_DIR}/ ./
 
 RUN mkdir -p backend/runtime backend/web/assets backend/web/uploads console/runtime \
   && chown -R www-data:www-data backend/runtime backend/web/assets backend/web/uploads console/runtime

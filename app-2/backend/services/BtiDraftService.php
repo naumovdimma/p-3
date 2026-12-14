@@ -21,8 +21,11 @@ final class BtiDraftService
      */
     public function prepare(array $input): array
     {
-        $baseUrl = rtrim((string) getenv('AMAZI_AI_GATEWAY_OPENAI_BASE_URL'), '/');
-        $key = getenv('AMAZI_AI_GATEWAY_OPENAI_API_KEY');
+        $gatewayUrl = rtrim((string) getenv('AMAZI_GATEWAY_URL'), '/');
+        $baseUrl = $gatewayUrl !== ''
+            ? $gatewayUrl . '/v1/openai'
+            : rtrim((string) getenv('AMAZI_AI_GATEWAY_OPENAI_BASE_URL'), '/');
+        $key = getenv('AMAZI_GATEWAY_API_KEY') ?: getenv('AMAZI_AI_GATEWAY_OPENAI_API_KEY');
         if ($baseUrl === '' || !$key) {
             throw new RuntimeException('Для сервера P‑3 не настроен OpenAI в Amazi Gateway.', 503);
         }

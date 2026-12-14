@@ -1,0 +1,14 @@
+.git
+.pnpm-store
+.amazi-artifacts
+.bti-verification
+.tools
+**/node_modules
+**/vendor
+**/dist
+**/coverage
+**/.env
+**/.env.*
+**/*.log
+**/__pycache__
+**/tmp-validation
