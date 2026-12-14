@@ -40,4 +40,6 @@ RUN mkdir -p backend/runtime backend/web/assets backend/web/uploads console/runt
 
 USER www-data
 
+EXPOSE 8000
+
 CMD ["sh", "-c", "exec php -S 0.0.0.0:${PORT:?PORT must be configured} -t backend/web backend/web/router.php"]
