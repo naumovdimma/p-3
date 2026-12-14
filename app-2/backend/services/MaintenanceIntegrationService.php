@@ -5,8 +5,11 @@ namespace backend\services;
 use backend\models\Employee;
 use backend\models\File;
 use backend\models\MaintenanceVisit;
+use backend\models\MonthlyAddress;
+use backend\models\MonthlyProject;
 use backend\models\ObjectPassport;
 use Yii;
+use yii\db\Expression;
 use yii\db\Query;
 use yii\web\BadRequestHttpException;
 use yii\web\ConflictHttpException;
@@ -431,11 +434,15 @@ final class MaintenanceIntegrationService
             ->where(['object_id' => $objectIds])
             ->indexBy('object_id')
             ->all();
+        $projectsByObject = self::maintenanceProjectsByObject($objectIds);
 
         $items = [];
         foreach ($objects as $object) {
             $responsible = $object->responsibleEngineer;
             $visit = $visits[(string) $object->id] ?? $visits[(int) $object->id] ?? null;
+            $contract = self::maintenanceContract($projectsByObject[$object->id] ?? []);
+            $start = $contract?->contract_start_date;
+            $end = $contract?->contract_end_date;
             $files = [];
             if ($visit) {
                 foreach ($visit->files as $file) {
@@ -452,6 +459,11 @@ final class MaintenanceIntegrationService
                     'name' => (string) $responsible->name,
                 ] : null,
                 'contact' => self::contactSummaries($object->contacts_on_site ?? []),
+                'systems' => $contract ? self::maintenanceSystems($contract, (int) $object->id) : [],
+                'maintenance_contract' => $start || $end ? [
+                    'start_date' => $start,
+                    'end_date' => $end,
+                ] : null,
                 'maintenance' => [
                     'maintenance_id' => $visit ? (int) $visit->id : null,
                     'status' => $visit?->status,
@@ -468,6 +480,114 @@ final class MaintenanceIntegrationService
             ];
         }
         return $items;
+    }
+
+    /**
+     * @param int[] $objectIds
+     * @return array<int, MonthlyProject[]>
+     */
+    private static function maintenanceProjectsByObject(array $objectIds): array
+    {
+        $addressObjectsByProject = [];
+        $links = MonthlyAddress::find()
+            ->select(['monthly_project_id', 'object_id'])
+            ->where(['object_id' => $objectIds])
+            ->asArray()
+            ->all();
+        foreach ($links as $link) {
+            $objectId = (int) $link['object_id'];
+            $addressObjectsByProject[(int) $link['monthly_project_id']][$objectId] = $objectId;
+        }
+
+        $projects = MonthlyProject::find()
+            ->select([
+                'id', 'object_id', 'lifecycle_state', 'contract_start_date', 'contract_end_date',
+                'services', 'sites', 'questionnaire_data',
+            ])
+            ->where(['or', ['object_id' => $objectIds], ['id' => array_keys($addressObjectsByProject)]])
+            ->orderBy(new Expression('COALESCE(contract_start_date, contract_end_date) DESC NULLS LAST, id DESC'))
+            ->all();
+        $requested = array_fill_keys($objectIds, true);
+        $projectsByObject = [];
+        foreach ($projects as $project) {
+            $coveredObjects = $addressObjectsByProject[(int) $project->id] ?? [];
+            $primaryId = (int) $project->object_id;
+            if (isset($requested[$primaryId])) {
+                $coveredObjects[$primaryId] = $primaryId;
+            }
+            foreach ($coveredObjects as $objectId) {
+                $projectsByObject[$objectId][] = $project;
+            }
+        }
+        return $projectsByObject;
+    }
+
+    /** @param MonthlyProject[] $projects Newest dated contract first. */
+    private static function maintenanceContract(array $projects): ?MonthlyProject
+    {
+        $today = date('Y-m-d');
+        $latestDated = null;
+        foreach ($projects as $project) {
+            $start = $project->contract_start_date;
+            $end = $project->contract_end_date;
+            if (!$start && !$end) {
+                continue;
+            }
+            $latestDated ??= $project;
+            if ($project->lifecycle_state === 'active' && $start && $start <= $today && (!$end || $end >= $today)) {
+                return $project;
+            }
+        }
+        return $latestDated ?? ($projects[0] ?? null);
+    }
+
+    /** @return string[] */
+    private static function maintenanceSystems(MonthlyProject $contract, int $objectId): array
+    {
+        $labels = [
+            'apu' => 'АПУ',
+            'rspi' => 'РСПИ',
+            'fire' => 'АПС',
+            'soue' => 'СОУЭ',
+            'alarm' => 'ОС',
+            'video' => 'Видеонаблюдение',
+            'access' => 'СКУД',
+        ];
+        $sites = is_array($contract->sites) ? $contract->sites : [];
+        $questionnaire = is_array($contract->questionnaire_data) ? $contract->questionnaire_data : [];
+        $siteQuestionnaires = is_array($questionnaire['sites_data'] ?? null) ? $questionnaire['sites_data'] : [];
+        $detailsBySite = [];
+        foreach ($siteQuestionnaires as $details) {
+            if (is_array($details) && is_string($details['site_id'] ?? null)) {
+                $detailsBySite[$details['site_id']] = $details;
+            }
+        }
+
+        $siteSystems = [];
+        $hasSiteDetails = false;
+        foreach ($sites as $site) {
+            if (!is_array($site) || (int) ($site['object_id'] ?? 0) !== $objectId) {
+                continue;
+            }
+            $systems = is_array($site['systems'] ?? null) ? $site['systems'] : [];
+            $details = $detailsBySite[(string) ($site['id'] ?? '')] ?? [];
+            $hasSiteDetails = $hasSiteDetails || $systems !== []
+                || array_key_exists('to_apu', $details) || array_key_exists('to_rspi', $details);
+            foreach ($systems as $system) {
+                if (is_string($system)) {
+                    $siteSystems[$system] = true;
+                }
+            }
+            foreach (['apu' => 'to_apu', 'rspi' => 'to_rspi'] as $system => $blockName) {
+                $block = $details[$blockName] ?? null;
+                if (is_array($block) && (!empty($block['equipment']) || !empty($block['works']))) {
+                    $siteSystems[$system] = true;
+                }
+            }
+        }
+
+        $services = $hasSiteDetails ? $siteSystems : (is_array($contract->services) ? $contract->services : []);
+        return array_values(array_filter($labels, static fn(string $key): bool => !empty($services[$key]), ARRAY_FILTER_USE_KEY));
     }
 
     /** @param mixed $contacts @return array<int, array<string, mixed>> */

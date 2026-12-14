@@ -3,6 +3,12 @@
 composer.phar
 /node_modules/
 
+# Deployment configuration and credentials
+.env
+.env.*
+!.env.example
+*.local
+
 # Runtime
 /runtime/*
 !/runtime/.gitignore
