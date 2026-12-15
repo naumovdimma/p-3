@@ -78,7 +78,7 @@ final class BtiDraftService
 
         $rawProposal = null;
         $proposal = $this->request($baseUrl, $key, [
-            'model' => getenv('BTI_GATEWAY_MODEL') ?: 'gpt-6.1-terra',
+            'model' => getenv('BTI_GATEWAY_MODEL') ?: 'gpt-6.2-sol',
             'store' => false,
             'reasoning' => ['effort' => 'low'],
             'max_output_tokens' => 16000,
@@ -150,7 +150,7 @@ PROMPT,
             'drawing' => $this->drawing($proposal['drawing'] ?? null, $width, $height),
             'details' => BtiCadObjects::validate($proposal['details'] ?? [], $width, $height),
             'diagnostics' => [
-                'model' => getenv('BTI_GATEWAY_MODEL') ?: 'gpt-6.1-terra',
+                'model' => getenv('BTI_GATEWAY_MODEL') ?: 'gpt-6.2-sol',
                 'candidates' => array_map(
                     static fn (int|string $id, array $wall): array => ['id' => "candidate-$id"] + $wall,
                     array_keys($prepared['candidates']),
