@@ -35,6 +35,14 @@ if (!Number.isInteger(phpPort) || phpPort < 1 || phpPort === port) {
   throw new Error("PHP_PORT must be a valid port different from PORT");
 }
 
+// The managed runtime keeps PHP's temp dir inside vendor; after a clean
+// checkout or workspace restore the empty directory may be missing. PHP then
+// discards large JSON POST bodies (for example BTI scans) before the app sees
+// them, so make sure it exists before starting the server.
+if (existsSync(managedPhp)) {
+  mkdirSync(path.join(appRoot, "vendor", ".amazi-php-runtime", "tmp"), { recursive: true });
+}
+
 const php = spawn(
   existsSync(managedPhp) ? managedPhp : "php",
   ["-S", `127.0.0.1:${phpPort}`, "-t", "backend/web", "backend/web/router.php"],
