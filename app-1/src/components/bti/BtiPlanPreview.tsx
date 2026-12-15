@@ -3,9 +3,7 @@ import { Download, Eye, Layers, Minus, ZoomIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { distance, makePlanDxf, type PlanDraft, type PlanRedraw } from "@/lib/bti-plan";
 import type { AgentDraft } from "@/lib/bti-agent";
-import { MAX_WALL_CONCERNS, wallConcerns } from "@/lib/bti-wall-geometry";
 import { BtiVectorCanvas } from "./BtiVectorCanvas";
-import { BtiJunctionReview } from "./BtiJunctionReview";
 
 export type ScanSheet = { src: string; width: number; height: number };
 
@@ -23,11 +21,10 @@ export function BtiPlanPreview({ sheet, fileName, draft, redraw, before, onRerun
   const active = revision === "before" && before ? before : { draft, redraw };
   const activeDraft = active.draft;
   const activeRedraw = active.redraw;
-  const { walls, calibration, diagnostics } = activeDraft;
+  const { calibration } = activeDraft;
   const [zoom, setZoom] = useState(1);
   const [fullSheet, setFullSheet] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const concerns = useMemo(() => wallConcerns(walls), [walls]);
   const fit = useMemo(() => {
     const points = [
       ...(activeRedraw.strokes ?? []).flatMap(({ points }) => points),
@@ -71,19 +68,6 @@ export function BtiPlanPreview({ sheet, fileName, draft, redraw, before, onRerun
     }
   }
 
-  function downloadJson(name: string, value: unknown) {
-    downloadText(name, JSON.stringify(value, null, 2));
-  }
-
-  function downloadText(name: string, value: string) {
-    const url = URL.createObjectURL(new Blob([value], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${fileName}-${revision === "before" ? "До" : "После"}-${name}.json`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_245px] 2xl:grid-cols-[minmax(0,1fr)_290px]">
       <section aria-label="Предпросмотр черновика" className="min-w-0 overflow-hidden rounded-xl border bg-card">
@@ -120,10 +104,6 @@ export function BtiPlanPreview({ sheet, fileName, draft, redraw, before, onRerun
         <h2 className="text-sm font-semibold">{before ? `Результат ${revision === "before" ? "«До»" : "«После»"}` : "Черновик готов"}</h2>
         <p className="text-sm text-muted-foreground">Стены, проёмы, подписи и распознанные детали сохранены отдельными объектами. Слой CABLE_ROUTE оставлен пустым для трассы в CAD.</p>
         <p className="text-xs leading-relaxed text-muted-foreground">В режиме «Наложение» вектор виден поверх исходного скана. Стены и проёмы экспортируются раздельно; круговые отметки на чертеже не рисуются.</p>
-        {concerns.length > 0 && <p className="rounded-md bg-amber-500/10 p-2 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
-          Есть подсказки для ручной сверки ({concerns.length === MAX_WALL_CONCERNS ? "первые 100" : concerns.length}); они не меняют геометрию DXF.
-        </p>}
-        {concerns.length > 0 && <BtiJunctionReview src={sheet.src} redraw={activeRedraw} concerns={concerns} />}
         <p className="text-xs leading-relaxed text-muted-foreground">
           {calibration
             ? `Масштаб оценён по размеру ${calibration.millimeters.toLocaleString("ru-RU")} мм. Проверьте размер в CAD.`
@@ -133,14 +113,6 @@ export function BtiPlanPreview({ sheet, fileName, draft, redraw, before, onRerun
           {before && <Button variant="outline" disabled={exporting} onClick={() => void downloadDxf("before")}><Download size={15} /> DXF «До»</Button>}
           <Button className={before ? "" : "col-span-2"} disabled={exporting} onClick={() => void downloadDxf("after")}><Download size={15} /> {exporting ? "Готовлю…" : before ? "DXF «После»" : "Скачать DXF"}</Button>
         </div>
-        {diagnostics && <details className="rounded-md border p-3 text-xs">
-          <summary className="cursor-pointer font-medium">Сохранённые данные прогона</summary>
-          <p className="mt-2 text-muted-foreground">Модель: {diagnostics.model}; входных кандидатов: {diagnostics.candidates.length}.</p>
-          <div className="mt-2 grid gap-2">
-            <Button size="sm" variant="outline" onClick={() => downloadJson("candidates", diagnostics.candidates)}>Скачать кандидаты стен</Button>
-            <Button size="sm" variant="outline" disabled={!diagnostics.terraJson} onClick={() => downloadText("terra-response", diagnostics.terraJson ?? "")}>Скачать JSON Terra</Button>
-          </div>
-        </details>}
         {before && <Button className="w-full" variant="outline" disabled={busy} onClick={onRerun}>Повторить прогон, сохранив «До»</Button>}
       </aside>
     </div>

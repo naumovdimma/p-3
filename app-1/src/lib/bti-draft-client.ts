@@ -168,11 +168,3 @@ export async function requestDraft(
 export function resumeDraft(id: string, options: { signal?: AbortSignal; transport?: DraftTransport } = {}) {
   return awaitDraft(id, options.transport ?? defaultTransport(), options.signal);
 }
-
-export type JunctionReview = { number: number; decision: "join" | "leave_gap" | "unclear"; reason: string };
-
-export async function requestJunctionReview(body: unknown, signal: AbortSignal, transport?: DraftTransport): Promise<JunctionReview[]> {
-  const result = await requestDraft(body, { signal, transport }) as unknown as { reviews?: unknown };
-  if (!Array.isArray(result.reviews)) throw new Error("Сервер вернул неполную проверку стыков.");
-  return result.reviews as JunctionReview[];
-}

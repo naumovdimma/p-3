@@ -76,7 +76,6 @@ final class BtiDraftService
         $height = $prepared['height'];
         $candidates = $prepared['candidates'];
 
-        $rawProposal = null;
         $proposal = $this->request($baseUrl, $key, [
             'model' => getenv('BTI_GATEWAY_MODEL') ?: 'gpt-6.2-sol',
             'store' => false,
@@ -105,7 +104,7 @@ PROMPT,
             'text' => ['format' => [
                 'type' => 'json_schema', 'name' => 'bti_draft', 'strict' => true, 'schema' => $this->schema(),
             ]],
-        ], $rawProposal);
+        ]);
 
         foreach ($proposal['discard'] ?? [] as $id) {
             unset($candidates[$id]);
@@ -149,15 +148,6 @@ PROMPT,
             'texts' => $this->texts($proposal['texts'] ?? [], $width, $height),
             'drawing' => $this->drawing($proposal['drawing'] ?? null, $width, $height),
             'details' => BtiCadObjects::validate($proposal['details'] ?? [], $width, $height),
-            'diagnostics' => [
-                'model' => getenv('BTI_GATEWAY_MODEL') ?: 'gpt-6.2-sol',
-                'candidates' => array_map(
-                    static fn (int|string $id, array $wall): array => ['id' => "candidate-$id"] + $wall,
-                    array_keys($prepared['candidates']),
-                    array_values($prepared['candidates']),
-                ),
-                'terraJson' => $rawProposal,
-            ],
         ];
     }
 
@@ -397,7 +387,7 @@ PROMPT,
         return ['x' => $value['x'], 'y' => $value['y']];
     }
 
-    private function request(string $baseUrl, string $key, array $payload, ?string &$rawProposal = null): array
+    private function request(string $baseUrl, string $key, array $payload): array
     {
         $curl = curl_init($baseUrl . '/responses');
         curl_setopt_array($curl, [
@@ -423,8 +413,8 @@ PROMPT,
         foreach ($response['output'] ?? [] as $item) {
             foreach ($item['content'] ?? [] as $part) {
                 if (($part['type'] ?? '') === 'output_text') {
-                    $rawProposal = is_string($part['text'] ?? null) ? $part['text'] : null;
-                    $proposal = json_decode($rawProposal ?? '', true);
+                    $text = is_string($part['text'] ?? null) ? $part['text'] : '';
+                    $proposal = json_decode($text, true);
                     if (is_array($proposal) && isset($proposal['discard'], $proposal['openingUpdates'], $proposal['add'])) {
                         return $proposal;
                     }
