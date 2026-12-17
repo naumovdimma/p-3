@@ -1,5 +1,13 @@
 # Backend Deploy Notes
 
+## Shared-hosting file storage
+
+New durable uploads must use the project's managed storage, configured only in the backend with `AMAZI_STORAGE_API_URL` and `AMAZI_STORAGE_PROJECT_TOKEN`. The file, contract-pair, and chat-attachment upload handlers fail closed when storage is unavailable; none silently fall back to container-local files. Chat is private: upload is limited by the existing authenticated chat-role check, and URLs for attached messages are resolved only after the message handler verifies conversation membership. Managed download URLs are short-lived bearer links; keep them scoped to those authenticated API responses and never return the storage credential or persisted `storage://` reference.
+
+Existing `/uploads/...` database references remain readable through the legacy local-file handler; do not rewrite or delete those records as part of a code-only deployment. The old upload volume is retained for that compatibility path, but new uploads do not depend on it. Reconcile/import any legacy files as a separate, explicitly authorized data operation before retiring their source.
+
+PHP upload staging, Yii runtime/cache/log state, and BTI draft-job state are temporary and use `/tmp`. They are not durable file storage. No database migration or startup provisioning is required for this adaptation.
+
 ## Текущий релиз к деплою: 2026-04-22
 
 В этот релиз входят накопленные изменения, которые ещё не залиты на прод:
@@ -28,14 +36,15 @@
   больше не делает «тихий fallback» к `blob:`-URL — при недоступности бэка UI
   показывает «Не удалось загрузить».
 - Серверная часть (`FileController::actionCreate`, модель `File`, миграция
-  `m260415_000010_create_file_table`, директория `backend/web/uploads`) уже
-  есть в проде — отдельных изменений на бэке не требуется.
+  `m260415_000010_create_file_table`) сохраняет новые файлы в managed project
+  storage; `backend/web/uploads` остаётся только для чтения legacy-ссылок.
 - Убедиться, что:
-  - директория `backend/web/uploads` существует и доступна на запись
-    пользователю `www-data`;
-  - в `php.ini` (см. `backend-stack/php/uploads.ini`) выставлены
-    `upload_max_filesize = 500M` и `post_max_size = 500M`;
-  - nginx не режет тело запроса (`client_max_body_size`).
+  - backend окружение содержит `AMAZI_STORAGE_API_URL` и
+    `AMAZI_STORAGE_PROJECT_TOKEN` (значения не помещать в Git);
+  - в PHP выставлены `upload_max_filesize = 500M` и `post_max_size = 500M`, а
+    временная staging-директория — `/tmp`;
+  - frontend Nginx `location /api/` допускает до `500M` через
+    `client_max_body_size`, не меняя proxy-маршрут к backend.
 
 ### Шаги деплоя
 

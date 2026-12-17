@@ -2,6 +2,7 @@
 
 namespace backend\models;
 
+use backend\services\ProjectStorageService;
 use yii\db\ActiveRecord;
 
 /**
@@ -16,6 +17,8 @@ use yii\db\ActiveRecord;
  */
 class ChatAttachment extends ActiveRecord
 {
+    private ?string $serializedDownloadPath = null;
+
     public static function tableName(): string
     {
         return '{{%chat_attachment}}';
@@ -33,6 +36,8 @@ class ChatAttachment extends ActiveRecord
 
     public function fields(): array
     {
+        $downloadPath = static fn (self $model): string => $model->downloadPathForResponse();
+
         return [
             'id',
             'message_id',
@@ -40,12 +45,14 @@ class ChatAttachment extends ActiveRecord
             'name',
             'size',
             'mime',
-            'path',
-            'url' => function (self $m) {
-                // path is stored as "/uploads/chat/...", resolvable from web root
-                return $m->path;
-            },
+            'path' => $downloadPath,
+            'url' => $downloadPath,
             'created_at',
         ];
+    }
+
+    private function downloadPathForResponse(): string
+    {
+        return $this->serializedDownloadPath ??= ProjectStorageService::resolveDownloadPath($this->path);
     }
 }

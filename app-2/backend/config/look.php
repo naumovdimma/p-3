@@ -8,6 +8,7 @@ $corsOrigins = array_values(array_filter(array_map(
 return [
     'id' => 'look-backend',
     'basePath' => dirname(__DIR__),
+    'runtimePath' => '/tmp/look-backend-runtime',
     'controllerNamespace' => 'backend\controllers',
     'bootstrap' => ['log'],
     'components' => [

@@ -169,7 +169,7 @@ final class ContractFilePairService
         }
     }
 
-    /** @return array{file:File,object_id:?string,local_path:?string} */
+    /** @return array{file:File,object_id:string} */
     private static function stageFile(
         UploadedFile $upload,
         string $mimeType,
@@ -179,27 +179,12 @@ final class ContractFilePairService
         string $category,
         ?int $employeeId,
     ): array {
-        $objectId = null;
-        $localPath = null;
-        if (ProjectStorageService::isConfigured()) {
-            $objectId = ProjectStorageService::uploadFile($upload->tempName, $upload->name, $mimeType);
-            $path = ProjectStorageService::pathForObject($objectId);
-        } else {
-            $directory = Yii::getAlias('@app/web/uploads');
-            if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
-                throw new \RuntimeException('Failed to create upload directory');
-            }
-            $localName = bin2hex(random_bytes(16)) . '_' . basename($upload->name);
-            $localPath = $directory . '/' . $localName;
-            if (!$upload->saveAs($localPath)) {
-                if (is_file($localPath)) {
-                    @unlink($localPath);
-                }
-                throw new \RuntimeException('Failed to stage contract file');
-            }
-            $path = '/uploads/' . $localName;
+        if (!ProjectStorageService::isConfigured()) {
+            throw new \yii\web\ServiceUnavailableHttpException('Project file storage is not configured');
         }
 
+        $objectId = ProjectStorageService::uploadFile($upload->tempName, $upload->name, $mimeType);
+        $path = ProjectStorageService::pathForObject($objectId);
         $file = new File([
             'project_id' => $projectId,
             'entity_type' => $entityType,
@@ -212,27 +197,22 @@ final class ContractFilePairService
             'uploaded_by_employee_id' => $employeeId,
         ]);
 
-        return ['file' => $file, 'object_id' => $objectId, 'local_path' => $localPath];
+        return ['file' => $file, 'object_id' => $objectId];
     }
 
-    /** @param array<int,array{file:File,object_id:?string,local_path:?string}> $staged */
+    /** @param array<int,array{file:File,object_id:string}> $staged */
     private static function cleanup(array $staged): void
     {
         foreach ($staged as $item) {
-            if ($item['object_id']) {
-                try {
-                    ProjectStorageService::deleteObject($item['object_id']);
-                } catch (\Throwable $error) {
-                    Yii::error('Could not clean up a staged contract object: ' . $error->getMessage(), __METHOD__);
-                }
-            }
-            if ($item['local_path'] && is_file($item['local_path']) && !@unlink($item['local_path'])) {
-                Yii::error('Could not clean up a staged local contract file', __METHOD__);
+            try {
+                ProjectStorageService::deleteObject($item['object_id']);
+            } catch (\Throwable $error) {
+                Yii::error('Could not clean up a staged contract object: ' . $error->getMessage(), __METHOD__);
             }
         }
     }
 
-    /** @param array<int,array{file:File,object_id:?string,local_path:?string}> $staged */
+    /** @param array<int,array{file:File,object_id:string}> $staged */
     private static function isSameStagedPair(ContractFilePair $pair, array $staged): bool
     {
         return count($staged) === 2

@@ -3,9 +3,11 @@
 namespace backend\controllers;
 
 use backend\models\ChatAttachment;
+use backend\services\ProjectStorageService;
 use Yii;
 use yii\web\BadRequestHttpException;
 use yii\web\ServerErrorHttpException;
+use yii\web\ServiceUnavailableHttpException;
 use yii\web\UploadedFile;
 
 class ChatAttachmentController extends BaseApiController
@@ -33,15 +35,14 @@ class ChatAttachmentController extends BaseApiController
             throw new BadRequestHttpException('No file uploaded');
         }
 
-        $sub = date('Y/m');
-        $uploadDir = Yii::getAlias('@app/web/uploads/chat/' . $sub);
-        if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
-            throw new ServerErrorHttpException('Failed to create upload dir');
+        if (!ProjectStorageService::isConfigured()) {
+            throw new ServiceUnavailableHttpException('Project file storage is not configured');
         }
 
-        $safeName = uniqid('', true) . '_' . preg_replace('/[^A-Za-z0-9_.\-]/u', '_', $file->name);
-        $absPath = $uploadDir . '/' . $safeName;
-        if (!$file->saveAs($absPath)) {
+        try {
+            $objectId = ProjectStorageService::uploadFile($file->tempName, $file->name, $file->type);
+        } catch (\Throwable) {
+            Yii::error('Failed to save chat attachment to project storage', __METHOD__);
             throw new ServerErrorHttpException('Failed to save uploaded file');
         }
 
@@ -50,10 +51,14 @@ class ChatAttachmentController extends BaseApiController
         $att->name = $file->name;
         $att->size = (int) $file->size;
         $att->mime = $file->type ?: null;
-        $att->path = '/uploads/chat/' . $sub . '/' . $safeName;
+        $att->path = ProjectStorageService::pathForObject($objectId);
 
         if (!$att->save()) {
-            @unlink($absPath);
+            try {
+                ProjectStorageService::deleteObject($objectId);
+            } catch (\Throwable) {
+                Yii::warning('Failed to clean up an unreferenced chat attachment object', __METHOD__);
+            }
             throw new BadRequestHttpException('Failed to save attachment: ' . implode(', ', $att->getFirstErrors()));
         }
 

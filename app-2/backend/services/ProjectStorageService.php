@@ -46,27 +46,13 @@ final class ProjectStorageService
             throw new \RuntimeException('Upload source is not readable');
         }
 
-        $contents = file_get_contents($filePath);
-        if ($contents === false) {
-            throw new \RuntimeException('Failed to read upload source');
-        }
-
-        $boundary = '----look-storage-' . bin2hex(random_bytes(16));
         // Keep multipart headers ASCII-only; the original UTF-8 name remains
         // in the database and is used by the application download attribute.
         $safeName = preg_replace('/[^A-Za-z0-9._-]+/', '_', basename($originalName)) ?: 'upload.bin';
         $contentType = $mimeType && preg_match('/^[A-Za-z0-9!#$%&*+.^_`|~-]+\/[A-Za-z0-9!#$%&*+.^_`|~-]+$/', $mimeType)
             ? $mimeType
             : 'application/octet-stream';
-        $body = '--' . $boundary . "\r\n"
-            . 'Content-Disposition: form-data; name="file"; filename="' . $safeName . "\"\r\n"
-            . 'Content-Type: ' . $contentType . "\r\n\r\n"
-            . $contents . "\r\n--" . $boundary . "--\r\n";
-
-        [$response] = self::request('POST', '/uploads', $body, [
-            'Content-Type: multipart/form-data; boundary=' . $boundary,
-            'Content-Length: ' . strlen($body),
-        ]);
+        $response = self::uploadMultipart($filePath, $safeName, $contentType);
         $payload = json_decode($response, true);
         $objectId = self::findString($payload, ['objectId', 'object_id', 'id']);
         if (!$objectId) {
@@ -74,6 +60,48 @@ final class ProjectStorageService
         }
 
         return $objectId;
+    }
+
+    /** Upload a multipart file body without buffering the file in PHP memory. */
+    private static function uploadMultipart(string $filePath, string $fileName, string $contentType): string
+    {
+        $baseUrl = rtrim((string) getenv('AMAZI_STORAGE_API_URL'), '/');
+        $token = trim((string) getenv('AMAZI_STORAGE_PROJECT_TOKEN'));
+        if ($baseUrl === '' || $token === '') {
+            throw new \RuntimeException('Project storage is not configured');
+        }
+        if (!function_exists('curl_init') || !class_exists(\CURLFile::class)) {
+            throw new \RuntimeException('Streaming upload support is unavailable');
+        }
+
+        $handle = curl_init($baseUrl . '/uploads');
+        if ($handle === false) {
+            throw new \RuntimeException('Could not initialize project storage upload');
+        }
+
+        try {
+            curl_setopt_array($handle, [
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => [
+                    'file' => new \CURLFile($filePath, $contentType, $fileName),
+                ],
+                CURLOPT_HTTPHEADER => [
+                    'Authorization: Bearer ' . $token,
+                    'Accept: application/json',
+                ],
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 90,
+            ]);
+            $response = curl_exec($handle);
+            $statusCode = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+            if ($response === false || $statusCode < 200 || $statusCode >= 300) {
+                throw new \RuntimeException('Project storage upload failed with HTTP ' . ($statusCode ?: 'unknown'));
+            }
+
+            return $response;
+        } finally {
+            curl_close($handle);
+        }
     }
 
     /** Return a short-lived signed URL for an opaque object reference. */

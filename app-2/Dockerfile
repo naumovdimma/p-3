@@ -9,14 +9,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libicu-dev \
     libpq-dev \
     libzip-dev \
-  && docker-php-ext-install -j"$(nproc)" pdo_pgsql intl zip opcache \
+    libcurl4-openssl-dev \
+  && docker-php-ext-install -j"$(nproc)" curl pdo_pgsql intl zip opcache \\
   && rm -rf /var/lib/apt/lists/*
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /app
 
-# File records point to this directory; keep it across container replacement.
+# Keep the legacy /uploads path available for existing local-file references.
+# New uploads are stored in managed project storage.
 VOLUME ["/app/backend/web/uploads"]
 
 COPY ${AMAZI_APP_DIR}/docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
@@ -49,4 +51,4 @@ EXPOSE 8000
 # which queues those polls until the proxy times out.
 ENV PHP_CLI_SERVER_WORKERS=4
 
-CMD ["sh", "-c", "exec php -S 0.0.0.0:${PORT:?PORT must be configured} -t backend/web backend/web/router.php"]
+CMD ["sh", "-c", "mkdir -p /tmp/look-backend-runtime /tmp/look-backend-cache /tmp/look-backend-logs /tmp/look-backend-bti-jobs && exec php -S 0.0.0.0:${PORT:?PORT must be configured} -t backend/web backend/web/router.php"]

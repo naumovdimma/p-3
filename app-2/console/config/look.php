@@ -3,6 +3,7 @@
 return [
     'id' => 'look-console',
     'basePath' => dirname(__DIR__),
+    'runtimePath' => '/tmp/look-console-runtime',
     'controllerNamespace' => 'console\controllers',
     'bootstrap' => ['log'],
     'controllerMap' => [

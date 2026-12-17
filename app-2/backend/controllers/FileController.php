@@ -84,39 +84,23 @@ class FileController extends BaseApiController
         $uploader = Employee::findOne(['user_id' => $user->id]);
         $model->uploaded_by_employee_id = $uploader?->id;
 
-        $storageObjectId = null;
-        $localPath = null;
-        if (ProjectStorageService::isConfigured()) {
-            try {
-                $storageObjectId = ProjectStorageService::uploadFile($file->tempName, $file->name, $file->type);
-                $model->path = ProjectStorageService::pathForObject($storageObjectId);
-            } catch (\Throwable $error) {
-                throw new \yii\web\ServerErrorHttpException('Failed to save uploaded file to project storage');
-            }
-        } else {
-            $uploadDir = Yii::getAlias('@app/web/uploads');
-            if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
-                throw new \yii\web\ServerErrorHttpException('Failed to create upload directory');
-            }
+        if (!ProjectStorageService::isConfigured()) {
+            throw new \yii\web\ServiceUnavailableHttpException('Project file storage is not configured');
+        }
 
-            $fileName = uniqid('', true) . '_' . basename($file->name);
-            $localPath = $uploadDir . '/' . $fileName;
-            if (!$file->saveAs($localPath)) {
-                throw new \yii\web\ServerErrorHttpException('Failed to save uploaded file');
-            }
-            $model->path = '/uploads/' . $fileName;
+        try {
+            $storageObjectId = ProjectStorageService::uploadFile($file->tempName, $file->name, $file->type);
+            $model->path = ProjectStorageService::pathForObject($storageObjectId);
+        } catch (\Throwable) {
+            Yii::error('Failed to save uploaded file to project storage', __METHOD__);
+            throw new \yii\web\ServerErrorHttpException('Failed to save uploaded file to project storage');
         }
 
         if (!$model->save()) {
-            if ($storageObjectId) {
-                try {
-                    ProjectStorageService::deleteObject($storageObjectId);
-                } catch (\Throwable $ignored) {
-                    Yii::warning('Failed to clean up an orphaned project storage object', __METHOD__);
-                }
-            }
-            if ($localPath) {
-                @unlink($localPath);
+            try {
+                ProjectStorageService::deleteObject($storageObjectId);
+            } catch (\Throwable $ignored) {
+                Yii::warning('Failed to clean up an orphaned project storage object', __METHOD__);
             }
             throw new \yii\web\ServerErrorHttpException('Failed to save file record: ' . implode(', ', $model->getFirstErrors()));
         }

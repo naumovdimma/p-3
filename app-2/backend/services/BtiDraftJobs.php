@@ -21,7 +21,7 @@ final class BtiDraftJobs
 
     public function __construct(?string $directory = null)
     {
-        $this->directory = $directory ?? dirname(__DIR__) . '/runtime/bti-jobs';
+        $this->directory = $directory ?? '/tmp/look-backend-bti-jobs';
     }
 
     public function create(array $input, int $userId): string
