@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     libzip-dev \
     libcurl4-openssl-dev \
-  && docker-php-ext-install -j"$(nproc)" curl pdo_pgsql intl zip opcache \\
+  && docker-php-ext-install -j"$(nproc)" curl pdo_pgsql intl zip opcache \
   && rm -rf /var/lib/apt/lists/*
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
@@ -51,4 +51,4 @@ EXPOSE 8000
 # which queues those polls until the proxy times out.
 ENV PHP_CLI_SERVER_WORKERS=4
 
-CMD ["sh", "-c", "mkdir -p /tmp/look-backend-runtime /tmp/look-backend-cache /tmp/look-backend-logs /tmp/look-backend-bti-jobs && exec php -S 0.0.0.0:${PORT:?PORT must be configured} -t backend/web backend/web/router.php"]
+CMD ["sh", "-c", "set -eu; cap_rows=\"$(grep -Ec '^Cap(Inh|Prm|Eff|Bnd|Amb):[[:space:]]*0+$' /proc/self/status || true)\"; if [ \"$cap_rows\" != 5 ]; then echo 'CAP_DROP ALL is required' >&2; exit 1; fi; mkdir -p /tmp/look-backend-runtime /tmp/look-backend-cache /tmp/look-backend-logs /tmp/look-backend-bti-jobs /tmp/look-backend-sessions; exec php -S 0.0.0.0:${PORT:?PORT must be configured} -t backend/web backend/web/router.php"]

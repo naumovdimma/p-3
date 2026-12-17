@@ -7,7 +7,7 @@ use backend\services\ProjectStorageService;
 use Yii;
 use yii\web\BadRequestHttpException;
 use yii\web\ServerErrorHttpException;
-use yii\web\ServiceUnavailableHttpException;
+use yii\web\HttpException;
 use yii\web\UploadedFile;
 
 class ChatAttachmentController extends BaseApiController
@@ -36,7 +36,7 @@ class ChatAttachmentController extends BaseApiController
         }
 
         if (!ProjectStorageService::isConfigured()) {
-            throw new ServiceUnavailableHttpException('Project file storage is not configured');
+            throw new HttpException(503, 'Project file storage is not configured');
         }
 
         try {

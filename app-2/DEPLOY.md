@@ -6,9 +6,11 @@ New durable uploads must use the project's managed storage, configured only in t
 
 Existing `/uploads/...` database references remain readable through the legacy local-file handler; do not rewrite or delete those records as part of a code-only deployment. The old upload volume is retained for that compatibility path, but new uploads do not depend on it. Reconcile/import any legacy files as a separate, explicitly authorized data operation before retiring their source.
 
-PHP upload staging, Yii runtime/cache/log state, and BTI draft-job state are temporary and use `/tmp`. They are not durable file storage. No database migration or startup provisioning is required for this adaptation.
+PHP upload staging, Yii runtime/cache/log/session state, and BTI draft-job state use `/tmp`; none are durable file storage. The public request body and PHP upload caps remain `1 MiB`, and Nginx streams `/api` and legacy `/uploads` traffic rather than buffering bodies or responses to disk. BTI job records are capped at 2 MiB each, 48 MiB total and 128 retained jobs; a full queue returns `503`. Backend file logs rotate at 2 MiB with two retained files. Both production processes run as unprivileged users and fail startup unless all Linux capability sets are empty. No database migration or startup provisioning is required for this storage-only adaptation.
 
-## Текущий релиз к деплою: 2026-04-22
+> The following release notes are historical. Do not run their unrelated migration or server commands as part of this storage-only deployment.
+
+## Historical release notes: 2026-04-22
 
 В этот релиз входят накопленные изменения, которые ещё не залиты на прод:
 
@@ -41,10 +43,14 @@ PHP upload staging, Yii runtime/cache/log state, and BTI draft-job state are tem
 - Убедиться, что:
   - backend окружение содержит `AMAZI_STORAGE_API_URL` и
     `AMAZI_STORAGE_PROJECT_TOKEN` (значения не помещать в Git);
-  - в PHP выставлены `upload_max_filesize = 500M` и `post_max_size = 500M`, а
-    временная staging-директория — `/tmp`;
-  - frontend Nginx `location /api/` допускает до `500M` через
-    `client_max_body_size`, не меняя proxy-маршрут к backend.
+  - PHP upload staging and request parsing are capped at `1M` and use `/tmp`;
+  - frontend Nginx keeps the existing `1m` `client_max_body_size` on
+    `/api/` and disables request buffering so it streams upstream;
+  - the normal frontend sends API and multipart uploads to same-origin `/api`,
+    which passes through that 1 MiB limit. PHP then streams staged upload bytes
+    to managed project storage via cURL; do not raise the public limit to 500M.
+
+This storage-only deployment changes no database schema and runs no migrations.
 
 ### Шаги деплоя
 

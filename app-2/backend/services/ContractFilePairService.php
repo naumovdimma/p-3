@@ -180,7 +180,7 @@ final class ContractFilePairService
         ?int $employeeId,
     ): array {
         if (!ProjectStorageService::isConfigured()) {
-            throw new \yii\web\ServiceUnavailableHttpException('Project file storage is not configured');
+            throw new \yii\web\HttpException(503, 'Project file storage is not configured');
         }
 
         $objectId = ProjectStorageService::uploadFile($upload->tempName, $upload->name, $mimeType);

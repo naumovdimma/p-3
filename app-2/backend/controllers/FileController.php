@@ -85,7 +85,7 @@ class FileController extends BaseApiController
         $model->uploaded_by_employee_id = $uploader?->id;
 
         if (!ProjectStorageService::isConfigured()) {
-            throw new \yii\web\ServiceUnavailableHttpException('Project file storage is not configured');
+            throw new \yii\web\HttpException(503, 'Project file storage is not configured');
         }
 
         try {

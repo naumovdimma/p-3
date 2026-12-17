@@ -36,6 +36,8 @@ return [
                     'class' => yii\log\FileTarget::class,
                     'levels' => ['error', 'warning'],
                     'logFile' => '/tmp/look-backend-logs/app.log',
+                    'maxFileSize' => 2048,
+                    'maxLogFiles' => 2,
                 ],
             ],
         ],

@@ -15,6 +15,9 @@ use RuntimeException;
 final class BtiDraftJobs
 {
     private const TTL = 3600;
+    private const MAX_JOBS = 128;
+    private const MAX_RECORD_BYTES = 2 * 1024 * 1024;
+    private const MAX_DIRECTORY_BYTES = 48 * 1024 * 1024;
     private const ID = '/^[a-f0-9]{32}$/';
 
     private string $directory;
@@ -27,20 +30,33 @@ final class BtiDraftJobs
     public function create(array $input, int $userId): string
     {
         $this->prepareDirectory();
-        $this->collectGarbage();
 
-        $id = bin2hex(random_bytes(16));
-        try {
-            $payload = json_encode(
-                ['userId' => $userId, 'input' => $input],
-                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
-            );
-        } catch (JsonException $exception) {
-            throw new RuntimeException('Не удалось сохранить план для распознавания.', 0, $exception);
-        }
-        $this->write($this->path($id, 'input'), $payload);
-        $this->writeStatus($id, ['status' => 'queued', 'userId' => $userId, 'updatedAt' => time()]);
-        return $id;
+        return $this->withDirectoryLock(function () use ($input, $userId): string {
+            $this->collectGarbage();
+            if ($this->jobCount() >= self::MAX_JOBS) {
+                throw new \yii\web\HttpException(503, 'Recognition queue is full; try again later.');
+            }
+
+            $id = bin2hex(random_bytes(16));
+            try {
+                $payload = json_encode(
+                    ['userId' => $userId, 'input' => $input],
+                    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
+                );
+            } catch (JsonException $exception) {
+                throw new RuntimeException('Не удалось сохранить план для распознавания.', 0, $exception);
+            }
+
+            try {
+                $this->write($this->path($id, 'input'), $payload);
+                $this->writeStatus($id, ['status' => 'queued', 'userId' => $userId, 'updatedAt' => time()]);
+            } catch (\Throwable $error) {
+                @unlink($this->path($id, 'input'));
+                @unlink($this->path($id, 'status'));
+                throw $error;
+            }
+            return $id;
+        });
     }
 
     /**
@@ -67,32 +83,38 @@ final class BtiDraftJobs
             fclose($lock);
             return null;
         }
-        $this->writeStatus($id, ['status' => 'running', 'userId' => $userId, 'updatedAt' => time()]);
-        @unlink($this->path($id, 'input'));
+        $this->withDirectoryLock(function () use ($id, $userId): void {
+            $this->writeStatus($id, ['status' => 'running', 'userId' => $userId, 'updatedAt' => time()]);
+            @unlink($this->path($id, 'input'));
+        });
         return $input['input'];
     }
 
     public function complete(string $id, array $draft): void
     {
         $status = $this->read($this->path($id, 'status')) ?? [];
-        $this->writeStatus($id, [
-            'status' => 'done',
-            'userId' => $status['userId'] ?? 0,
-            'updatedAt' => time(),
-            'draft' => $draft,
-        ]);
+        $this->withDirectoryLock(function () use ($id, $status, $draft): void {
+            $this->writeStatus($id, [
+                'status' => 'done',
+                'userId' => $status['userId'] ?? 0,
+                'updatedAt' => time(),
+                'draft' => $draft,
+            ]);
+        });
     }
 
     public function fail(string $id, int $code, string $message): void
     {
         $status = $this->read($this->path($id, 'status')) ?? [];
-        $this->writeStatus($id, [
-            'status' => 'error',
-            'userId' => $status['userId'] ?? 0,
-            'updatedAt' => time(),
-            'code' => $code,
-            'message' => $message,
-        ]);
+        $this->withDirectoryLock(function () use ($id, $status, $code, $message): void {
+            $this->writeStatus($id, [
+                'status' => 'error',
+                'userId' => $status['userId'] ?? 0,
+                'updatedAt' => time(),
+                'code' => $code,
+                'message' => $message,
+            ]);
+        });
     }
 
     public function status(string $id, int $userId): ?array
@@ -131,6 +153,11 @@ final class BtiDraftJobs
 
     private function write(string $path, string $contents): void
     {
+        $size = strlen($contents);
+        if ($size > self::MAX_RECORD_BYTES || $this->directorySize() + $size > self::MAX_DIRECTORY_BYTES) {
+            throw new \yii\web\HttpException(503, 'Recognition queue storage is full; try again later.');
+        }
+
         $temporary = $path . '.' . getmypid() . '.tmp';
         if (file_put_contents($temporary, $contents, LOCK_EX) === false || !rename($temporary, $path)) {
             @unlink($temporary);
@@ -146,11 +173,56 @@ final class BtiDraftJobs
         );
     }
 
+    /** Run the callback while serializing queue size checks and atomic writes. */
+    private function withDirectoryLock(callable $callback)
+    {
+        $lock = fopen($this->directory . '/.queue.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            if (is_resource($lock)) {
+                fclose($lock);
+            }
+            throw new RuntimeException('Не удалось подготовить очередь распознавания.');
+        }
+
+        try {
+            return $callback();
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    private function jobCount(): int
+    {
+        return count(glob($this->directory . '/*.status.json') ?: []);
+    }
+
+    private function directorySize(): int
+    {
+        $size = 0;
+        foreach (scandir($this->directory) ?: [] as $name) {
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
+            $path = $this->directory . '/' . $name;
+            clearstatcache(true, $path);
+            if (is_file($path)) {
+                $fileSize = filesize($path);
+                if ($fileSize === false) {
+                    throw new RuntimeException('Не удалось проверить очередь распознавания.');
+                }
+                $size += $fileSize;
+            }
+        }
+        return $size;
+    }
+
     private function collectGarbage(): void
     {
         $limit = time() - self::TTL;
-        foreach (glob($this->directory . '/*.json') ?: [] as $file) {
-            if (@filemtime($file) < $limit) {
+        foreach (glob($this->directory . '/*') ?: [] as $file) {
+            clearstatcache(true, $file);
+            if (is_file($file) && @filemtime($file) < $limit) {
                 @unlink($file);
             }
         }

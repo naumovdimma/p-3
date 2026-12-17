@@ -12,3 +12,6 @@
 **/*.log
 **/__pycache__
 **/tmp-validation
+app-2/backend/web/uploads
+app-2/backend/runtime
+app-2/console/runtime

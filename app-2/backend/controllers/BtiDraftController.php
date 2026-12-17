@@ -44,8 +44,9 @@ class BtiDraftController extends Controller
 
         $user = AuthorizationService::currentUser();
         $jobs = new BtiDraftJobs();
+        $id = $jobs->create($input, (int) $user->id);
         Yii::$app->response->statusCode = 202;
-        return $this->asJson(['id' => $jobs->create($input, (int) $user->id)]);
+        return $this->asJson(['id' => $id]);
     }
 
     /**
