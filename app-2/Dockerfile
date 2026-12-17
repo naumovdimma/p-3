@@ -3,9 +3,10 @@ FROM php:8.1-cli AS base
 
 ARG AMAZI_APP_DIR=app-2
 
+# Production dependencies are pinned in composer.lock and installed as ZIP dist
+# archives by Composer's native ZipArchive support; Git and a separate unzip
+# binary are not needed in this image.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git \
-    unzip \
     libicu-dev \
     libpq-dev \
     libzip-dev \
