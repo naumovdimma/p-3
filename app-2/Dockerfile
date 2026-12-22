@@ -23,9 +23,8 @@ COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /app
 
-# Keep the legacy /uploads path available for existing local-file references.
-# New uploads are stored in managed project storage.
-VOLUME ["/app/backend/web/uploads"]
+# Durable uploads are stored in managed project storage. Legacy `/uploads`
+# records must be migrated before retiring the old image volume.
 
 COPY ${AMAZI_APP_DIR}/docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
 
