@@ -5,14 +5,19 @@ ARG AMAZI_APP_DIR=app-2
 
 # Production dependencies are pinned in composer.lock and installed as ZIP dist
 # archives by Composer's native ZipArchive support; Git and a separate unzip
-# binary are not needed in this image.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# binary are not needed in this image. Keep APT state in BuildKit caches so a
+# slow Debian mirror or an interrupted build can resume without redownloading
+# every package.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+  && apt-get -o Acquire::Retries=3 update \
+  && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
     libicu-dev \
     libpq-dev \
     libzip-dev \
     libcurl4-openssl-dev \
-  && docker-php-ext-install -j"$(nproc)" curl pdo_pgsql intl zip opcache \
-  && rm -rf /var/lib/apt/lists/*
+  && docker-php-ext-install -j"$(nproc)" curl pdo_pgsql intl zip opcache
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
