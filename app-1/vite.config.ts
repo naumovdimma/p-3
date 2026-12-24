@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
-import { tanstackRouterGenerator } from "@tanstack/router-plugin/vite";
+import { tanstackRouter } from "@tanstack/router-plugin/vite";
 
 const backendTarget = process.env.BACKEND_PROXY_URL || process.env.BACKEND_DEVELOPMENT_URL || "http://127.0.0.1:8000";
 
@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [
-    tanstackRouterGenerator(),
+    tanstackRouter({ target: "react", autoCodeSplitting: true }),
     react(),
     mode === "development" && componentTagger(),
   ].filter(Boolean),

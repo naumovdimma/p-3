@@ -13,6 +13,7 @@ class HealthController extends Controller
     public function beforeAction($action): bool
     {
         Yii::$app->response->format = Response::FORMAT_JSON;
+        Yii::$app->response->headers->set('Cache-Control', 'no-store');
 
         $origin = Yii::$app->request->headers->get('Origin');
         $allowedOrigins = Yii::$app->params['corsAllowedOrigins'] ?? [];
@@ -22,27 +23,35 @@ class HealthController extends Controller
             Yii::$app->response->headers->set('Vary', 'Origin');
         }
 
-        Yii::$app->response->headers->set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+        Yii::$app->response->headers->set('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
         Yii::$app->response->headers->set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
         return parent::beforeAction($action);
     }
 
-    public function actionIndex(): array
+    public function actionLive(): array
     {
-        $db = 'down';
-
-        try {
-            Yii::$app->db->createCommand('SELECT 1')->queryScalar();
-            $db = 'up';
-        } catch (\Throwable) {
-            $db = 'down';
-        }
-
         return [
             'ok' => true,
             'service' => 'look-backend',
-            'db' => $db,
+            'timestamp' => gmdate(DATE_ATOM),
+        ];
+    }
+
+    public function actionIndex(): array
+    {
+        try {
+            $ready = (int) Yii::$app->db->createCommand('SELECT 1')->queryScalar() === 1;
+        } catch (\Throwable) {
+            // This endpoint is public. Do not return driver errors or connection details.
+            $ready = false;
+        }
+
+        Yii::$app->response->statusCode = $ready ? 200 : 503;
+        return [
+            'ok' => $ready,
+            'service' => 'look-backend',
+            'db' => $ready ? 'up' : 'down',
             'timestamp' => gmdate(DATE_ATOM),
         ];
     }

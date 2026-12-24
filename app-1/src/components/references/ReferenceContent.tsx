@@ -1,10 +1,13 @@
+import { lazy, Suspense } from 'react';
 import { PriceSection } from './sections/PriceSection';
 import { RolesSection } from './sections/RolesSection';
 import { TaskPatternsSection } from './sections/TaskPatternsSection';
 import { MonthlyTaskPatternsSection } from './sections/MonthlyTaskPatternsSection';
 import { LegalEntitiesSection } from './sections/LegalEntitiesSection';
 import { MountingChecklistTemplates } from '@/components/documents/MountingChecklistTemplates';
-import { DocumentTemplatesSection } from '@/components/documents/DocumentTemplatesSection';
+
+const DocumentTemplatesSection = lazy(() => import('@/components/documents/DocumentTemplatesSection')
+  .then(m => ({ default: m.DocumentTemplatesSection })));
 
 interface Props {
   activeCategory: string;
@@ -37,7 +40,11 @@ export function ReferenceContent({ activeCategory, search }: Props) {
   }
 
   if (activeCategory === 'doc-templates') {
-    return <DocumentTemplatesSection />;
+    return (
+      <Suspense fallback={<p role="status" className="typo-descriptor">Загрузка шаблонов…</p>}>
+        <DocumentTemplatesSection />
+      </Suspense>
+    );
   }
 
   return <p className="typo-descriptor">Выберите раздел</p>;

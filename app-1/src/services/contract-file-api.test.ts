@@ -11,7 +11,7 @@ describe('contract file API', () => {
   it('reads attachments through the assigned task without project file permissions', async () => {
     const files = [{ id: 9, task_id: 17, project_id: null, original_name: 'task.pdf' }];
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(Response.json({ status: 'ok' }))
+      .mockResolvedValueOnce(Response.json({ ok: true, db: 'up' }))
       .mockResolvedValueOnce(Response.json({ id: 17, files }));
     vi.stubGlobal('fetch', fetchMock);
     await expect(filesApi.getByTask(17)).resolves.toEqual(files);
@@ -20,14 +20,14 @@ describe('contract file API', () => {
 
   it('rejects a failed file deletion so the card can retain the attachment', async () => {
     vi.stubGlobal('fetch', vi.fn()
-      .mockResolvedValueOnce(Response.json({ status: 'ok' }))
+      .mockResolvedValueOnce(Response.json({ ok: true, db: 'up' }))
       .mockResolvedValueOnce(Response.json({ message: 'Forbidden' }, { status: 403 })));
     await expect(filesApi.delete('9')).rejects.toThrow();
   });
 
   it('posts PDF, DOCX, target, and the idempotency fingerprint in one multipart request', async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'ok' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, db: 'up' }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ request_id: 'ec346c27-19eb-4bbd-94f9-9df68cf9934e', files: [] }), { status: 201 }));
     vi.stubGlobal('fetch', fetchMock);
 

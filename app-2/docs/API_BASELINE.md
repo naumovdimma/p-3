@@ -24,9 +24,12 @@ credentials and is not run with secrets in this repository.
 
 ## Публичные маршруты
 
-- `GET /api/health` — проверка процесса и подключения к БД (`ok`, `db`).
+- `GET /health` и `HEAD /health` проверяют только запуск процесса PHP. Доступность БД на результат не влияет.
+- `GET /api/health` выполняет `SELECT 1` через подключение приложения. При успехе возвращает HTTP 200 и `{"ok":true,"db":"up"}`, при ошибке подключения — HTTP 503 и `{"ok":false,"db":"down"}`. Ответ также содержит `service` и `timestamp`. `HEAD /api/health` возвращает тот же статус без тела.
 - `POST /api/auth/login` — выдача Bearer-токена при валидных учётных данных.
 - `OPTIONS /api/*` — CORS preflight.
+
+Из каталога `app-2` после установки зависимостей Composer запустите `node scripts/check-health.mjs` с PHP в PATH и Node.js 22 или новее. Тест запускает временный сервер на loopback и проверяет отказ БД. Для проверки успешного подключения задайте `P3_TEST_DATABASE_URL` с адресом отдельной тестовой PostgreSQL на `127.0.0.1`. При обновлении превью сначала синхронизируйте Backend. Клиент ожидает подтверждённое состояние `db: up`.
 
 ## Защищённые маршруты
 

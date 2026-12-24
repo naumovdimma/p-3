@@ -2,19 +2,9 @@ import jsPDF from 'jspdf';
 import { ROBOTO_REGULAR } from '../fonts/roboto-regular';
 import { ROBOTO_BOLD } from '../fonts/roboto-bold';
 import { R3_LOGO_PNG, R3_SEAL_JPG } from '../assets/r3-brand';
+import { R3_COMPANY } from '../company-defaults';
 
-/** Фирменные реквизиты ООО «Р-3 ГРУП» — как в бумажном КП. */
-export const R3_COMPANY = {
-  name: 'ООО «Р-3 ГРУП»',
-  ogrn: '1197746201641',
-  inn: '7719489288',
-  kpp: '771901001',
-  addressLines: ['105484, РФ, г. Москва, ул. 16-я Парковая,', 'д.26, корпус 5, этаж 2, офис 5207'],
-  email: 'inbox.r3group@yandex.ru',
-  phone: '+7-993-597-55-01',
-  signerTitle: 'Управляющий ИП',
-  signerName: ['Харитонова', 'Елизавета', 'Равильевна'],
-};
+export { R3_COMPANY };
 
 export const R3_MARGIN = 15;
 export const R3_GREY_FILL: [number, number, number] = [217, 217, 217];

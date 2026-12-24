@@ -118,7 +118,8 @@ export async function isBackendAvailable(): Promise<boolean> {
     for (const delay of BACKEND_CHECK_DELAYS_MS) {
       if (delay > 0) await new Promise(resolve => globalThis.setTimeout(resolve, delay));
       try {
-        await http.get('/health');
+        const health = await http.get<{ ok: boolean; db: string }>('/health');
+        if (health?.ok !== true || health.db !== 'up') continue;
         _backendAvailable = true;
         _backendCheckedAt = Date.now();
         return true;

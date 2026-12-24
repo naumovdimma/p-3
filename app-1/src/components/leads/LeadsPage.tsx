@@ -27,7 +27,7 @@ import type { Lead, LeadChannel } from '@/types/lead';
 import { CHANNEL_LABELS, STATUS_LABELS, LEAD_STATUS_COLORS, PIPELINE_STAGES, isActiveLeadStage } from '@/types/lead';
 import { LeadDetailSheet } from './LeadDetailSheet';
 import { NewLeadModal } from './NewLeadModal';
-import { ProjectSheet } from '@/components/project/ProjectSheet';
+import { ProjectSheet } from '@/components/project/LazyProjectSheet';
 import { projectsApi } from '@/services/api';
 import type { Project } from '@/types/project';
 import { format } from 'date-fns';

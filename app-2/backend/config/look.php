@@ -33,6 +33,8 @@ return [
             'targets' => [
                 [
                     'class' => yii\log\FileTarget::class,
+                    // Skip Yii's automatic dump of request data and server environment.
+                    'logVars' => [],
                     'levels' => ['error', 'warning'],
                     'logFile' => '/tmp/look-backend-logs/app.log',
                 ],
@@ -46,10 +48,10 @@ return [
             'enableStrictParsing' => true,
             'showScriptName' => false,
             'rules' => [
-                '' => 'health/index',
-                'GET health' => 'health/index',
+                '' => 'health/live',
+                'GET,HEAD health' => 'health/live',
                 'OPTIONS api/<path:.*>' => 'health/options',
-                'GET api/health' => 'health/index',
+                'GET,HEAD api/health' => 'health/index',
 
                 // ── Auth ──
                 'POST api/auth/login' => 'auth/login',

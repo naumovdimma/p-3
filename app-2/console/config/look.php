@@ -20,6 +20,8 @@ return [
             'targets' => [
                 [
                     'class' => yii\log\FileTarget::class,
+                    // CLI server variables can contain credentials from the environment.
+                    'logVars' => [],
                     'levels' => ['error', 'warning'],
                 ],
             ],

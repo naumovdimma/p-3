@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from '@/lib/router-compat';
 import { useRole } from '@/contexts/RoleContext';
 import { monthlyApi, subscribeMonthly, isCurrentCycleDone, getNextBillingDate } from '@/services/monthly-projects';
@@ -11,12 +11,14 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import { Plus, AlertTriangle, Search, Trash2, PauseCircle } from 'lucide-react';
-import { MonthlyProjectWizard } from '@/components/monthly/MonthlyProjectWizard';
-import { MonthlyProjectSheet } from '@/components/monthly/MonthlyProjectSheet';
+import { DeferredPanel } from '@/components/ui/deferred-panel';
 import { EngineerShortSurveyModal, EngineerFullSurveyModal } from '@/components/monthly/EngineerSurveyModals';
 import { monthlyManualTasksApi, subscribeMonthlyManualTasks } from '@/services/monthly-manual-tasks';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+
+const MonthlyProjectWizard = lazy(() => import('./MonthlyProjectWizard').then(m => ({ default: m.MonthlyProjectWizard })));
+const MonthlyProjectSheet = lazy(() => import('./MonthlyProjectSheet').then(m => ({ default: m.MonthlyProjectSheet })));
 
 const paymentBadge = (s: MonthlyProject['payment_status']) => {
   if (s === 'paid') return <Badge className="bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/15">Оплачено</Badge>;
@@ -408,12 +410,20 @@ export function MonthlyServicesBoard() {
       </div>
 
 
-      <MonthlyProjectWizard open={formOpen} onOpenChange={setFormOpen} />
-      <MonthlyProjectSheet
-        project={sheetId ? projects.find((p) => p.id === sheetId) ?? null : null}
-        open={!!sheetId}
-        onOpenChange={(v) => !v && setSheetId(null)}
-      />
+      {formOpen && (
+        <DeferredPanel message="Открываем форму…">
+          <MonthlyProjectWizard open onOpenChange={setFormOpen} />
+        </DeferredPanel>
+      )}
+      {sheetId && (
+        <DeferredPanel message="Открываем услугу…">
+          <MonthlyProjectSheet
+            project={projects.find((p) => p.id === sheetId) ?? null}
+            open
+            onOpenChange={(v) => !v && setSheetId(null)}
+          />
+        </DeferredPanel>
+      )}
       {shortSurvey && (
         <EngineerShortSurveyModal
           open

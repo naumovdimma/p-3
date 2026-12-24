@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
-import { ObjectPassportSheet } from './ObjectPassportSheet';
+import { lazy, useEffect, useState } from 'react';
+import { DeferredPanel } from '@/components/ui/deferred-panel';
 import { objectsApi, OPEN_OBJECT_EVENT } from '@/services/object-passports';
 import type { ObjectPassport } from '@/types/object-passport';
+
+const ObjectPassportSheet = lazy(() => import('./ObjectPassportSheet').then(m => ({ default: m.ObjectPassportSheet })));
 
 /**
  * Слушает событие `open-object-passport` и открывает паспорт объекта
@@ -26,5 +28,10 @@ export function ObjectPassportPortal() {
     return () => window.removeEventListener(OPEN_OBJECT_EVENT, handler as EventListener);
   }, []);
 
-  return <ObjectPassportSheet object={object} open={open} onOpenChange={setOpen} />;
+  if (!object) return null;
+  return (
+    <DeferredPanel message="Открываем объект…">
+      <ObjectPassportSheet object={object} open={open} onOpenChange={setOpen} />
+    </DeferredPanel>
+  );
 }

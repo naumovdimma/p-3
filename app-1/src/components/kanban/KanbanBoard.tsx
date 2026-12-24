@@ -6,7 +6,7 @@ import { projectsApi, employeesApi, timelineApi } from '@/services/api';
 import { commentsApi, leadsApi } from '@/services/api-extended';
 import { COLUMN_LABELS } from '@/types/kanban-guards';
 import { KanbanColumnComponent } from './KanbanColumn';
-import { ProjectSheet } from '../project/ProjectSheet';
+import { ProjectSheet } from '../project/LazyProjectSheet';
 import { KanbanToolbar, KanbanFilters, SortKey, emptyFilters, applyFilters, applySort } from './KanbanToolbar';
 import { NewRequestModal } from './NewRequestModal';
 import { useRole } from '@/contexts/RoleContext';

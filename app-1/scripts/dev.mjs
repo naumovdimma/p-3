@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { shouldStartBackend } from "./dev-backend.mjs";
 
 const appRoot = fileURLToPath(new URL("../", import.meta.url));
 const workspaceRoot = path.resolve(appRoot, "..");
@@ -27,22 +28,10 @@ function readDotEnv(filePath) {
   return values;
 }
 
-async function backendIsRunning() {
-  if (typeof fetch !== "function") return false;
-  try {
-    const response = await fetch("http://127.0.0.1:8000/api/health", {
-      signal: AbortSignal.timeout(1000),
-    });
-    return response.ok;
-  } catch {
-    return false;
-  }
-}
-
 let backend = null;
 let shuttingDown = false;
 
-if (!(await backendIsRunning())) {
+if (await shouldStartBackend(process.env)) {
   const backendEnv = {
     ...process.env,
     ...readDotEnv(path.join(backendRoot, ".env")),

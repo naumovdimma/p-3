@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 if (!process.argv.includes('--disposable-db') || !process.env.P3_LOCAL_PASSWORD) {
   throw Error('A disposable local preview and P3_LOCAL_PASSWORD are required');
 }
+const skipUploads = process.argv.includes('--skip-uploads');
+if (skipUploads) console.log('SKIP task and contract file upload/download checks');
 const root = 'http://127.0.0.1:8098';
 let pass = 0,
   failed = 0;
@@ -50,8 +52,15 @@ const rows = (x) => x.items ?? x;
 for (const [, p, status, m] of readFileSync(new URL('./api-baseline.sh', import.meta.url), 'utf8').matchAll(
   /^check_status ['"]?\/api\/([^\s'"]+)['"]? (\d+)(?: (POST|PATCH))?/gm,
 )) {
-  await check('baseline ' + p, () => request(p, m ?? 'GET', undefined, null, [+status]));
+  await check('baseline ' + p, async () => {
+    const data = await request(p, m ?? 'GET', undefined, null, [+status]);
+    if (p === 'health') {
+      assert.equal(data.ok, true);
+      assert.equal(data.db, 'up', 'The API did not confirm database readiness');
+    }
+  });
 }
+if (failed) throw Error('API preflight failed. Stopping before logging in to test accounts.');
 for (const role of [
   'director',
   'engineer',
@@ -175,20 +184,22 @@ await check('monthly + tasks', async () => {
       (x) => x.id === t.id && x.status === 'done',
     ),
   );
-  const privateFile = new FormData();
-  privateFile.set('file', new Blob(['QA private ' + id], { type: 'text/plain' }), 'qa-task.txt');
-  privateFile.set('entity_type', 'task');
-  privateFile.set('entity_id', String(t.id));
-  privateFile.set('task_id', String(t.id));
-  privateFile.set('category', 'task_attachment');
-  await deny('file', 'designer', 'POST', privateFile);
-  const upload = await post('file', privateFile, 'engineer');
-  assert.equal(upload.project_id, null);
-  assert.ok((await get(tid + '?expand=files', 'engineer')).files.some((f) => f.id === upload.id));
-  assert.ok((await get(tid + '?expand=files', 'accountant')).files.some((f) => f.id === upload.id));
-  await deny(tid + '?expand=files', 'designer');
-  await deny('file/' + upload.id, 'head_manager');
-  assert.equal(rows(await get('file?task_id=' + t.id, 'head_manager')).length, 0);
+  if (!skipUploads) {
+    const privateFile = new FormData();
+    privateFile.set('file', new Blob(['QA private ' + id], { type: 'text/plain' }), 'qa-task.txt');
+    privateFile.set('entity_type', 'task');
+    privateFile.set('entity_id', String(t.id));
+    privateFile.set('task_id', String(t.id));
+    privateFile.set('category', 'task_attachment');
+    await deny('file', 'designer', 'POST', privateFile);
+    const upload = await post('file', privateFile, 'engineer');
+    assert.equal(upload.project_id, null);
+    assert.ok((await get(tid + '?expand=files', 'engineer')).files.some((f) => f.id === upload.id));
+    assert.ok((await get(tid + '?expand=files', 'accountant')).files.some((f) => f.id === upload.id));
+    await deny(tid + '?expand=files', 'designer');
+    await deny('file/' + upload.id, 'head_manager');
+    assert.equal(rows(await get('file?task_id=' + t.id, 'head_manager')).length, 0);
+  }
   const body = { entity_type: 'task', entity_id: t.id, text: 'QA ' + id };
   const privateComment = await post('comment', body, 'engineer');
   const discussion = 'comment?entity_type=task&entity_id=' + t.id;
@@ -203,20 +214,22 @@ await check('monthly + tasks', async () => {
     text: 'Проверка',
   });
   assert.ok(comment.id);
-  const fd = new FormData();
-  fd.set('file', new Blob(['QA file ' + id], { type: 'text/plain' }), 'qa.txt');
-  fd.set('entity_type', 'monthly_project');
-  fd.set('entity_id', String(cid));
-  fd.set('category', 'upload');
-  const f = await post('file', fd);
-  assert.ok(f.id);
-  const full = await get('monthly-project/' + cid + '?expand=addresses,cycles,documents');
-  assert.ok(full.documents.some((doc) => doc.id === f.id));
-  const u = new URL(f.path, root);
-  assert.equal(u.origin, root);
-  const download = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(12000) });
-  assert.equal(download.status, 200);
-  assert.equal(await download.text(), 'QA file ' + id);
+  if (!skipUploads) {
+    const fd = new FormData();
+    fd.set('file', new Blob(['QA file ' + id], { type: 'text/plain' }), 'qa.txt');
+    fd.set('entity_type', 'monthly_project');
+    fd.set('entity_id', String(cid));
+    fd.set('category', 'upload');
+    const f = await post('file', fd);
+    assert.ok(f.id);
+    const full = await get('monthly-project/' + cid + '?expand=addresses,cycles,documents');
+    assert.ok(full.documents.some((doc) => doc.id === f.id));
+    const u = new URL(f.path, root);
+    assert.equal(u.origin, root);
+    const download = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(12000) });
+    assert.equal(download.status, 200);
+    assert.equal(await download.text(), 'QA file ' + id);
+  }
 });
 await check('cash flow', async () => {
   const plan = {

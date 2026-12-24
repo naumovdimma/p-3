@@ -1,7 +1,7 @@
 // ── Справочник юр. лиц и реквизитов для документов ──
 // Данные используются в КП, договорах, счетах и прочих бланках.
 
-import { R3_COMPANY } from './pdf/r3-cp-layout';
+import { R3_COMPANY } from './company-defaults';
 import { http } from './http-client';
 
 export interface LegalEntity {

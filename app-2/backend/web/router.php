@@ -18,7 +18,7 @@ $applyCorsHeaders = static function (): void {
         }
     }
 
-    header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    header('Access-Control-Allow-Methods: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
     header('Access-Control-Allow-Headers: Content-Type, Authorization');
 };
 
@@ -28,7 +28,9 @@ if (is_string($path) && $method === 'OPTIONS' && str_starts_with($path, '/api/')
     exit;
 }
 
-if (is_string($path) && in_array($path, ['/', '/health', '/api/health'], true) && in_array($method, ['GET', 'HEAD'], true)) {
+// Liveness must still work when the database is offline. Let Yii handle
+// /api/health so readiness is checked against the actual application DB.
+if (in_array($path, ['/', '/health'], true) && in_array($method, ['GET', 'HEAD'], true)) {
     $applyCorsHeaders();
     http_response_code(200);
     header('Content-Type: application/json; charset=UTF-8');
@@ -39,10 +41,6 @@ if (is_string($path) && in_array($path, ['/', '/health', '/api/health'], true) &
         'service' => 'look-backend',
         'timestamp' => gmdate(DATE_ATOM),
     ];
-
-    if ($path === '/api/health') {
-        $health['db'] = 'unknown';
-    }
 
     if ($method !== 'HEAD') {
         echo json_encode($health, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
