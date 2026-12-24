@@ -22,7 +22,7 @@ class MaintenanceVisitController extends BaseApiController
 
     public function prepareDataProvider(): \yii\data\ActiveDataProvider
     {
-        $query = MaintenanceVisit::find()->with(['engineer', 'files', 'lastSavedByEmployee']);
+        $query = MaintenanceVisit::find()->with(['object', 'engineer', 'files', 'lastSavedByEmployee']);
         foreach (['object_id', 'monthly_project_id', 'status'] as $filter) {
             $value = Yii::$app->request->get($filter);
             if ($value !== null && $value !== '') {
@@ -31,7 +31,7 @@ class MaintenanceVisitController extends BaseApiController
         }
         return new \yii\data\ActiveDataProvider([
             'query' => $query,
-            'sort' => ['defaultOrder' => ['last_saved_at' => SORT_DESC, 'id' => SORT_DESC]],
+            'sort' => ['defaultOrder' => ['visit_date' => SORT_DESC, 'id' => SORT_DESC]],
             'pagination' => ['pageSize' => 100],
         ]);
     }
@@ -40,15 +40,14 @@ class MaintenanceVisitController extends BaseApiController
     {
         $body = Yii::$app->request->getBodyParams();
         unset($body['id'], $body['object'], $body['monthlyProject'], $body['engineer'], $body['files'], $body['last_saved_by_employee_id'], $body['last_saved_by_name'], $body['last_saved_at']);
-        $existing = isset($body['object_id']) ? MaintenanceVisit::findOne(['object_id' => (int) $body['object_id']]) : null;
-        $model = $existing ?: new MaintenanceVisit();
+        $model = new MaintenanceVisit();
         $model->load($body, '');
         $this->stampSave($model);
         if (!$model->save()) {
             Yii::$app->response->statusCode = 422;
             return ['errors' => $model->errors];
         }
-        Yii::$app->response->statusCode = $existing ? 200 : 201;
+        Yii::$app->response->statusCode = 201;
         return $model->toArray();
     }
 
@@ -56,6 +55,10 @@ class MaintenanceVisitController extends BaseApiController
     {
         $model = $this->findModel((int) $id);
         $body = Yii::$app->request->getBodyParams();
+        unset($body['object_id']);
+        if ($model->visit_date && array_key_exists('visit_date', $body) && $body['visit_date'] !== $model->visit_date) {
+            throw new \yii\web\ConflictHttpException('Для другой даты создайте новый выезд');
+        }
         unset($body['id'], $body['object'], $body['monthlyProject'], $body['engineer'], $body['files'], $body['last_saved_by_employee_id'], $body['last_saved_by_name'], $body['last_saved_at']);
         $model->load($body, '');
         $this->stampSave($model);

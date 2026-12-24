@@ -22,6 +22,7 @@ export type MaintenanceVisitUploadField =
   | 'to_rspi_files'
   | 'journal_photo'
   | 'second_journal'
+  | 'protocol'
   | 'closing_files';
 type UploadCategory = MaintenanceVisitUploadCategory;
 type UploadField = MaintenanceVisitUploadField;

@@ -57,8 +57,11 @@ export interface MaintenanceVisitFile {
 export interface MaintenanceVisit {
   id: string;
   object_id: string;
+  object_address?: string;
   monthly_project_id?: string | null;
   engineer_employee_id?: string | null;
+  engineer_name?: string | null;
+  legacy_merged?: boolean;
   visit_date?: string | null;
   status: MaintenanceVisitStatus;
   data: MaintenanceVisitData;

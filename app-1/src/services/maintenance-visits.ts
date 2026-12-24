@@ -35,8 +35,11 @@ function mapVisit(raw: unknown): MaintenanceVisit {
   return {
     id: String(record.id),
     object_id: String(record.object_id),
+    object_address: typeof record.object_address === 'string' ? record.object_address : undefined,
     monthly_project_id: record.monthly_project_id == null ? null : String(record.monthly_project_id),
     engineer_employee_id: record.engineer_employee_id == null ? null : String(record.engineer_employee_id),
+    engineer_name: typeof record.engineer_name === 'string' ? record.engineer_name : null,
+    legacy_merged: record.legacy_merged === true,
     visit_date: typeof record.visit_date === 'string' ? record.visit_date : null,
     status: (record.status || 'draft') as MaintenanceVisitStatus,
     data: normalizeLegacyApuChannelData(parseJson<MaintenanceVisitData>(record.data, {})),
@@ -50,16 +53,15 @@ function mapVisit(raw: unknown): MaintenanceVisit {
   };
 }
 
-function unwrap(raw: unknown): unknown[] {
-  if (Array.isArray(raw)) return raw;
-  if (isRecord(raw) && Array.isArray(raw.items)) return raw.items;
-  return [];
-}
-
 export const maintenanceVisitsApi = {
   async list(objectId: string): Promise<MaintenanceVisit[]> {
-    const raw = await http.get<unknown>('/maintenance-visit', { object_id: Number(objectId) });
-    return unwrap(raw).map(mapVisit);
+    const raw = await http.getAll<unknown>('/maintenance-visit', { object_id: Number(objectId) });
+    return raw.map(mapVisit);
+  },
+
+  async forContract(projectId: string): Promise<MaintenanceVisit[]> {
+    const raw = await http.getAll<unknown>('/maintenance-visit', { monthly_project_id: Number(projectId) });
+    return raw.map(mapVisit).filter(v => v.monthly_project_id === projectId && v.visit_date);
   },
 
   async create(input: {

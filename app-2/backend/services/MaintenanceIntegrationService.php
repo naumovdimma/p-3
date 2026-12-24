@@ -113,7 +113,7 @@ final class MaintenanceIntegrationService
     }
 
     /**
-     * Apply one idempotent partial update to the current maintenance record.
+     * Apply an idempotent partial update to a single visit.
      * Uploaded bytes are stored through Amazi Storage before their metadata is
      * committed; failed transactions clean up any successfully uploaded blobs.
      *
@@ -169,16 +169,34 @@ final class MaintenanceIntegrationService
                 throw new BadRequestHttpException('employee_id не найден среди инженеров CRM');
             }
 
-            $lockedVisitId = $db->createCommand(
-                'SELECT id FROM {{%maintenance_visit}} WHERE object_id = :object_id FOR UPDATE',
-                [':object_id' => $objectId]
-            )->queryScalar();
-            $visit = ($lockedVisitId === false || $lockedVisitId === null)
-                ? null
-                : MaintenanceVisit::findOne((int) $lockedVisitId);
+            // The object lock serializes independent submissions for the same visit.
+            // submission_id identifies a retry, visit_uid identifies a visit across edits.
+            $query = MaintenanceVisit::find()->where([
+                'object_id' => $objectId, 'visit_uid' => $normalized['visit_uid'],
+            ]);
+            if ($normalized['visit_uid'] === null) {
+                // Older clients send partial patches without a visit UID. Never merge
+                // different dates, installers, contracts or a pre-migration cumulative form.
+                $query->andWhere([
+                    'visit_date' => $normalized['visit_date'],
+                    'engineer_employee_id' => (int) $employee->id,
+                    'legacy_merged' => false,
+                ])->andWhere(['not', ['source_updated_at' => null]]);
+                if ($normalized['monthly_project_id']) {
+                    $query->andWhere(['monthly_project_id' => $normalized['monthly_project_id']]);
+                }
+            }
+            $visit = $query->orderBy(['id' => SORT_DESC])->one();
+            // An omitted status also means submitted. Without an explicit UID a
+            // fresh submission must not overwrite an already completed visit.
+            if ($visit && $normalized['visit_uid'] === null
+                && in_array($visit->status, ['submitted', 'verified'], true)) {
+                $visit = null;
+            }
             if (!$visit) {
                 $visit = new MaintenanceVisit();
                 $visit->object_id = $objectId;
+                $visit->visit_uid = $normalized['visit_uid'];
                 $visit->status = 'submitted';
             } elseif ($visit->source_updated_at !== null) {
                 $previousSourceTime = new \DateTimeImmutable((string) $visit->source_updated_at, new \DateTimeZone('UTC'));
@@ -187,6 +205,15 @@ final class MaintenanceIntegrationService
                 }
             }
 
+            if ($visit->visit_date && $normalized['visit_date'] && $visit->visit_date !== $normalized['visit_date']) {
+                throw new ConflictHttpException('Для другого выезда передайте новый visit_uid');
+            }
+            if ($normalized['monthly_project_id']) {
+                if ($visit->monthly_project_id && (int) $visit->monthly_project_id !== $normalized['monthly_project_id']) {
+                    throw new ConflictHttpException('Выезд уже связан с другим договором');
+                }
+                $visit->monthly_project_id = $normalized['monthly_project_id'];
+            }
             $currentValues = is_array($visit->data) ? $visit->data : [];
             $visit->data = array_replace($currentValues, $normalized['fields']);
             $visit->last_changed_fields = array_keys($normalized['fields']);
@@ -204,7 +231,7 @@ final class MaintenanceIntegrationService
             }
 
             if (!$visit->save()) {
-                throw new \RuntimeException('Unable to save the maintenance record');
+                throw new BadRequestHttpException($visit->getFirstError('monthly_project_id') ?: 'Не удалось сохранить анкету ТО');
             }
 
             $changedFiles = [];
@@ -254,6 +281,8 @@ final class MaintenanceIntegrationService
                 'submission_id' => $normalized['submission_id'],
                 'crm_object_id' => $objectId,
                 'maintenance_id' => (int) $visit->id,
+                'visit_uid' => $visit->visit_uid,
+                'monthly_project_id' => $visit->monthly_project_id ? (int) $visit->monthly_project_id : null,
                 'crm_updated_at' => self::formatDateTime($visit->last_saved_at),
                 'source_changed_at' => self::formatDateTime($normalized['changed_at']),
                 'changed_fields' => array_keys($normalized['fields']),
@@ -291,7 +320,7 @@ final class MaintenanceIntegrationService
     /** @return array{0: array<string, mixed>, 1: array<int, array<string, mixed>>, 2: string} */
     private static function validateSubmission(array $payload, array $uploadedFiles): array
     {
-        $allowedKeys = ['submission_id', 'employee_id', 'changed_at', 'fields', 'files', 'visit_date', 'status'];
+        $allowedKeys = ['submission_id', 'visit_uid', 'monthly_project_id', 'employee_id', 'changed_at', 'fields', 'files', 'visit_date', 'status'];
         $unknownKeys = array_diff(array_keys($payload), $allowedKeys);
         if ($unknownKeys) {
             throw new BadRequestHttpException('В payload присутствуют неизвестные поля');
@@ -302,6 +331,14 @@ final class MaintenanceIntegrationService
             throw new BadRequestHttpException('submission_id обязателен и должен быть стабильным идентификатором отправки');
         }
 
+        $visitUid = $payload['visit_uid'] ?? null;
+        if ($visitUid !== null && (!is_string($visitUid) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $visitUid))) {
+            throw new BadRequestHttpException('Некорректный visit_uid');
+        }
+        $projectId = $payload['monthly_project_id'] ?? null;
+        if ($projectId !== null && (!is_int($projectId) || $projectId <= 0)) {
+            throw new BadRequestHttpException('Некорректный monthly_project_id');
+        }
         $employeeId = filter_var($payload['employee_id'] ?? null, FILTER_VALIDATE_INT);
         if (!$employeeId || $employeeId < 1) {
             throw new BadRequestHttpException('Укажите корректный employee_id');
@@ -406,6 +443,8 @@ final class MaintenanceIntegrationService
 
         $normalized = [
             'submission_id' => $submissionId,
+            'visit_uid' => $visitUid,
+            'monthly_project_id' => $projectId,
             'employee_id' => (int) $employeeId,
             'changed_at' => $changedAt,
             'fields' => $fields,
@@ -429,9 +468,14 @@ final class MaintenanceIntegrationService
         }
 
         $objectIds = array_map(static fn(ObjectPassport $object): int => (int) $object->id, $objects);
+        // A late edit to an older visit must not replace the current questionnaire.
+        $latest = MaintenanceVisit::find()
+            ->select(new Expression('DISTINCT ON (object_id) id'))
+            ->where(['object_id' => $objectIds])
+            ->orderBy(new Expression('object_id, visit_date DESC NULLS LAST, id DESC'));
         $visits = MaintenanceVisit::find()
             ->with('files')
-            ->where(['object_id' => $objectIds])
+            ->where(['id' => $latest])
             ->indexBy('object_id')
             ->all();
         $projectsByObject = self::maintenanceProjectsByObject($objectIds);
@@ -466,6 +510,8 @@ final class MaintenanceIntegrationService
                 ] : null,
                 'maintenance' => [
                     'maintenance_id' => $visit ? (int) $visit->id : null,
+                    'visit_uid' => $visit?->visit_uid,
+                    'monthly_project_id' => $visit?->monthly_project_id ? (int) $visit->monthly_project_id : null,
                     'status' => $visit?->status,
                     'visit_date' => $visit?->visit_date,
                     'values' => $visit && is_array($visit->data) ? $visit->data : new \stdClass(),

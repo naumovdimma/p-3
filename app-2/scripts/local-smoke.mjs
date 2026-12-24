@@ -259,7 +259,19 @@ await check('object + visit', async () => {
     { object_id: o.id, visit_date: '2026-12-24', data: { qa: id } },
     'engineer',
   );
-  assert.ok(rows(await get('maintenance-visit?object_id=' + o.id, 'engineer')).some((x) => x.id === v.id));
+  const repeat = await post(
+    'maintenance-visit',
+    { object_id: o.id, visit_date: '2026-12-24', data: { qa: 'repeat' } },
+    'engineer',
+  );
+  assert.notEqual(repeat.id, v.id);
+  await request('maintenance-visit/' + v.id, 'PUT', { visit_date: '2026-11-24' }, 'engineer', [409]);
+  await patch('maintenance-visit/' + repeat.id, { data: { qa: 'updated' } }, 'engineer');
+  const visits = rows(await get('maintenance-visit?object_id=' + o.id, 'engineer'));
+  assert.equal(visits.length, 2);
+  assert.equal(visits.find((x) => x.id === v.id)?.data.qa, id);
+  assert.equal(visits.find((x) => x.id === repeat.id)?.data.qa, 'updated');
+  await deny('maintenance-visit?object_id=' + o.id, 'accountant');
 });
 await check('local chat', async () => {
   const c = await post('chat/conversations', {

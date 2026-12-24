@@ -1,6 +1,6 @@
 # Maintenance visit data contract
 
-The object maintenance form stores visit answers in `maintenance_visit.data`, a JSON object. The form changes do not require a database migration: the column is already text-backed JSON and accepts additional keys. Each object has one incremental maintenance visit; updates should merge the supplied values into that visit rather than create a new visit for each service date.
+The object maintenance form stores each visit in its own row with answers in `maintenance_visit.data`. Apply migration `m261224_000003_maintenance_visit_history` before using this version. Supply the actual `visit_date` and a stable `visit_uid` for the whole visit, including edits and file uploads. Generate a new UID for each return visit, even on the same day. See the [integration contract](docs/MAINTENANCE_INTEGRATION.md).
 
 ## Fixed equipment values
 
@@ -40,4 +40,4 @@ When the personal cabinet is unavailable, send `to_rspi_lk_not_working: true` an
 
 ## Attachments
 
-`to_apu_photos`, `to_rspi_files`, and `closing_files` in the JSON are filename/display metadata only. File bytes and downloadable paths belong to `file` records linked with `entity_type: maintenance_visit` and the visit's `entity_id`. Use category `ТО АПУ` for APУ work photos, `ТО РСПИ` for RSPI activation evidence, and `Журналы и закрытие` for closing documents. Do not treat a client-supplied file name or URL as an uploaded file record.
+Filename arrays in the JSON are display metadata only. File bytes and downloadable paths belong to `file` records linked with `entity_type: maintenance_visit` and the visit's `entity_id`. Use `to_apu_photos` for work photos, `to_rspi_files` for RSPI activation evidence, `journal_photo` and `second_journal` for journals, `protocol` for measurement protocols and `closing_files` for other closing documents.

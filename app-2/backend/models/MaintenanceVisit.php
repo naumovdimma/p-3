@@ -5,7 +5,7 @@ namespace backend\models;
 use yii\db\ActiveQuery;
 use yii\db\ActiveRecord;
 
-/** One incremental field visit/questionnaire for an object. */
+/** One visit. An object can have several visits even on the same day. */
 class MaintenanceVisit extends ActiveRecord
 {
     private const JSON_FIELDS = ['data', 'last_changed_fields', 'last_changed_files'];
@@ -29,6 +29,26 @@ class MaintenanceVisit extends ActiveRecord
 
     public function beforeSave($insert): bool
     {
+        if ($insert || $this->isAttributeChanged('monthly_project_id') || $this->isAttributeChanged('visit_date')) {
+            $contracts = MonthlyProject::find()->where(['or',
+                ['object_id' => $this->object_id],
+                ['id' => MonthlyAddress::find()->select('monthly_project_id')->where(['object_id' => $this->object_id])],
+            ]);
+            if ($this->monthly_project_id) {
+                if (!$contracts->andWhere(['id' => $this->monthly_project_id])->exists()) {
+                    $this->addError('monthly_project_id', 'Этот объект не привязан к договору');
+                    return false;
+                }
+            } elseif ($this->visit_date) {
+                foreach (['contract_start_date' => '<=', 'contract_end_date' => '>=', 'termination_date' => '>='] as $field => $op) {
+                    $contracts->andWhere(['or', [$field => null], [$op, $field, $this->visit_date]]);
+                }
+                $ids = $contracts->andWhere(['not in', 'status', ['cp', 'draft', 'contract_draft']])
+                    ->andWhere(['or', ['is_channel_only' => false], ['is_channel_only' => null]])
+                    ->select('id')->limit(2)->column();
+                $this->monthly_project_id = count($ids) === 1 ? $ids[0] : null;
+            }
+        }
         foreach (self::JSON_FIELDS as $field) {
             if (is_array($this->$field)) {
                 $this->$field = json_encode($this->$field, JSON_UNESCAPED_UNICODE);
@@ -90,6 +110,8 @@ class MaintenanceVisit extends ActiveRecord
     public function fields(): array
     {
         $fields = parent::fields();
+        $fields['object_address'] = static fn(self $model): ?string => $model->object?->address;
+        $fields['engineer_name'] = static fn(self $model): ?string => $model->engineer?->name;
         $fields['files'] = fn(self $model) => $model->files;
         $fields['last_saved_by_name'] = static fn(self $model): ?string => $model->lastSavedByEmployee?->name;
         return $fields;

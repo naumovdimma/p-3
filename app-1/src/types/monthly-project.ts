@@ -79,6 +79,8 @@ export interface MonthlyIncident {
 export interface MonthlyCycleSurvey {
   investigation_done: boolean;
   journal_photographed: boolean;
+  /** Accepted references only. The originals belong to the visit. */
+  maintenance_visits?: { visit_id: string; object_id: string; file_ids: string[] }[];
   photos: string[];
   journal_photos: string[];
   comment?: string;

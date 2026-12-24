@@ -1,4 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useRole } from '@/contexts/RoleContext';
+import { maintenanceVisitsApi } from '@/services/maintenance-visits';
+import { visitEvidence } from '@/services/monthly-visit-evidence';
+import { CycleVisits } from './CycleVisits';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -85,30 +90,44 @@ interface Props {
 
 export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
   const { user } = useAuth();
+  const { role } = useRole();
+  const canSeeVisits = !!role && !['accountant', 'chief_accountant'].includes(role);
+  const visitQuery = useQuery({
+    queryKey: ['monthly-visits', user?.id, role, project.id],
+    queryFn: () => maintenanceVisitsApi.forContract(project.id),
+    enabled: canSeeVisits,
+    retry: 1,
+    refetchInterval: 60_000,
+    gcTime: 0,
+  });
+  const visits = canSeeVisits ? visitQuery.data : undefined;
   const userName = user?.name || user?.username;
   const now = new Date();
   const cy = now.getFullYear();
   const cm = now.getMonth() + 1;
   const [contour, setContour] = useState<'tech' | 'admin'>('tech');
 
-  /** Список периодов: все циклы + текущий месяц (asc) */
+  /** Показываем также месяцы выездов, для которых финансовый цикл ещё не открыт. */
   const periods = useMemo(() => {
     const keys = new Map<string, { y: number; m: number }>();
     project.cycles.forEach((c) => keys.set(`${c.period_year}-${c.period_month}`, { y: c.period_year, m: c.period_month }));
+    visits?.forEach(v => {
+      if (!v.visit_date) return;
+      const [y, m] = v.visit_date.split('-').map(Number);
+      keys.set(`${y}-${m}`, { y, m });
+    });
     keys.set(`${cy}-${cm}`, { y: cy, m: cm });
     return [...keys.values()].sort((a, b) => a.y - b.y || a.m - b.m);
-  }, [project.cycles, cy, cm]);
+  }, [project.cycles, visits, cy, cm]);
 
-  const [pIdx, setPIdx] = useState(periods.length - 1);
-  useEffect(() => {
-    setPIdx((i) => Math.min(Math.max(i, 0), periods.length - 1));
-  }, [periods.length]);
-
-  const period = periods[Math.min(Math.max(pIdx, 0), periods.length - 1)] ?? {
-    y: now.getFullYear(),
-    m: now.getMonth() + 1,
-  };
+  // Loading older visits can insert periods before the selected month.
+  const [selected, setSelected] = useState({ y: cy, m: cm });
+  const index = periods.findIndex(p => p.y === selected.y && p.m === selected.m);
+  const pIdx = index < 0 ? periods.findIndex(p => p.y === cy && p.m === cm) : index;
+  const period = periods[pIdx];
   const cycle = project.cycles.find((c) => c.period_year === period.y && c.period_month === period.m);
+  const evidence = useMemo(() => visitEvidence(project, visits ?? [], period.y, period.m),
+    [project, visits, period.y, period.m]);
 
   const daysInMonth = new Date(period.y, period.m, 0).getDate();
   const billingDay = Math.min(project.billing_day || 30, daysInMonth);
@@ -131,20 +150,23 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
   const photoDocs = cycle ? project.documents.filter((d) => d.cycle_id === cycle.id && d.type === 'photo_fix') : [];
   const hasDocFor = (type: 'to_journal' | 'photo_fix', addressId: string) =>
     !!cycle &&
-    project.documents.some(
+    (!!evidence.byAddress.get(addressId)?.files[type].length || project.documents.some(
       (d) => d.cycle_id === cycle.id && d.type === type && d.category === `${type}#${addressId}`,
-    );
+    ));
   /** Подтверждение ТО: по каждому объекту нужен журнал и фотофиксация */
   const evidenceReady =
     objects.length > 0 &&
     objects.every((o) => hasDocFor('to_journal', o.address_id) && hasDocFor('photo_fix', o.address_id));
   const allGreen = objects.length > 0 && objects.every((o) => o.state === 'green');
   const toDone = !!survey?.submitted_at;
-  const canEditTech = canManage || isEngineer;
+  // The cycle update and save-survey endpoints require a manager with technical access.
+  const canEditTech = canManage && canSeeVisits;
+  const canAttach = canManage || isEngineer;
 
   const patch = (p: Parameters<typeof monthlyApi.patchCycleSurvey>[2]) => {
     if (!cycle) return;
-    void monthlyApi.patchCycleSurvey(project.id, cycle.id, p);
+    void monthlyApi.patchCycleSurvey(project.id, cycle.id, p)
+      .catch(() => toast.error('Не удалось сохранить изменения в цикле ТО'));
   };
 
   const setObjectState = (addressId: string, state: MonthlyObjectState) => {
@@ -168,18 +190,29 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
   };
   const removeIncident = (id: string) => patch({ incidents: incidents.filter((i) => i.id !== id) });
 
-  const markToDone = () => {
-    if (!cycle) return;
-    void monthlyApi.saveCycleSurvey(project.id, cycle.id, {
-      investigation_done: true,
-      journal_photographed: journalDocs.length > 0,
-      photos: photoDocs.map((d) => d.name),
-      journal_photos: journalDocs.map((d) => d.name),
-      comment: survey?.comment,
-      objects,
-      incidents,
-    });
-    toast.success('ТО за период отмечено выполненным');
+  const [confirming, setConfirming] = useState(false);
+  const markToDone = async () => {
+    if (!cycle || confirming || !canEditTech || !evidenceReady || !allGreen) return;
+    setConfirming(true);
+    try {
+      await monthlyApi.saveCycleSurvey(project.id, cycle.id, {
+        ...survey,
+        investigation_done: true,
+        journal_photographed: true,
+        photos: [...photoDocs.map(d => d.name), ...evidence.files('photo_fix').map(f => f.original_name || 'Фото')],
+        journal_photos: [...journalDocs.map(d => d.name), ...evidence.files('to_journal').map(f => f.original_name || 'Журнал')],
+        maintenance_visits: evidence.accepted.map(v => ({
+          visit_id: v.id, object_id: v.object_id, file_ids: (v.files ?? []).map(f => f.id),
+        })),
+        objects,
+        incidents,
+      });
+      toast.success('ТО за период отмечено выполненным');
+    } catch {
+      toast.error('Не удалось подтвердить ТО. Проверьте права доступа и повторите попытку.');
+    } finally {
+      setConfirming(false);
+    }
   };
 
   const overdueDays = cycle && !cycle.paid
@@ -228,7 +261,7 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
     <div className="space-y-4">
       {/* Month switcher */}
       <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-2 py-1.5">
-        <Button variant="ghost" size="icon" className="h-8 w-8" disabled={pIdx <= 0} onClick={() => setPIdx((i) => i - 1)}>
+        <Button aria-label="Предыдущий месяц" variant="ghost" size="icon" className="h-8 w-8" disabled={pIdx <= 0} onClick={() => setSelected(periods[pIdx - 1])}>
           <ChevronLeft size={16} />
         </Button>
         <div className="text-center min-w-0">
@@ -247,7 +280,8 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
           size="icon"
           className="h-8 w-8"
           disabled={pIdx >= periods.length - 1}
-          onClick={() => setPIdx((i) => i + 1)}
+          aria-label="Следующий месяц"
+          onClick={() => setSelected(periods[pIdx + 1])}
         >
           <ChevronRight size={16} />
         </Button>
@@ -272,12 +306,21 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
         ))}
       </div>
 
+      {canSeeVisits && contour === 'tech' && visitQuery.isLoading && (
+        <p role="status" className="text-xs text-muted-foreground">Загружаем анкеты монтажников…</p>
+      )}
+      {canSeeVisits && contour === 'tech' && visitQuery.isError && (
+        <div role="alert" className="text-sm text-destructive">Не удалось обновить анкеты.
+          <Button variant="link" size="sm" onClick={() => void visitQuery.refetch()}>Повторить</Button>
+        </div>
+      )}
       {!cycle ? (
         <div className="rounded-md border border-dashed border-border p-4 text-center space-y-2">
           <div className="text-sm text-muted-foreground">
             Цикл за {MONTH_NAMES[period.m - 1].toLowerCase()} {period.y} ещё не открыт.
           </div>
-          {canManage && ['work_start', 'recurring', 'payment'].includes(project.status) && (
+          {contour === 'tech' && <CycleVisits visits={evidence.period} />}
+          {period.y === cy && period.m === cm && canManage && ['work_start', 'recurring', 'payment'].includes(project.status) && (
             <Button
               size="sm"
               variant="outline"
@@ -304,7 +347,7 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
             </div>
             {objects.length === 0 && <div className="text-xs text-muted-foreground">Адреса не заданы</div>}
             {objects.map((o) => (
-              <div key={o.address_id} className={cn('rounded-md border p-2.5 space-y-2', STATE_ROW[o.state])}>
+              <div key={`${cycle.id}-${o.address_id}`} className={cn('rounded-md border p-2.5 space-y-2', STATE_ROW[o.state])}>
                 <div className="flex items-start gap-2">
                   <span className={cn('mt-1.5 h-2.5 w-2.5 rounded-full shrink-0', STATE_DOT[o.state])} />
                   <div className="flex-1 min-w-0">
@@ -337,10 +380,11 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
                       className="h-8 text-xs"
                       placeholder="Примечание"
                       defaultValue={o.note ?? ''}
-                      onBlur={(e) => setObjectField(o.address_id, 'note', e.target.value)}
+                      onBlur={(e) => { if (e.target.value !== (o.note ?? '')) setObjectField(o.address_id, 'note', e.target.value); }}
                     />
                   </div>
                 )}
+                {!canEditTech && o.planned_date && <div className="text-xs text-muted-foreground">Плановый выезд · {o.planned_date.split('-').reverse().join('.')}</div>}
                 {!canEditTech && o.note && <div className="text-xs text-muted-foreground">{o.note}</div>}
               </div>
             ))}
@@ -369,8 +413,10 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
               label="Подтверждение выезда"
               hint="Фото с объекта / отметка о прибытии"
               docType="visit_confirm"
+              visitFiles={evidence.files('visit_confirm')}
+              visitSummary={evidence.period.length ? `Выездов по анкетам за месяц · ${evidence.period.length}` : undefined}
               accept="image/*,application/pdf"
-              disabled={!canEditTech}
+              disabled={!canAttach}
             />
             <CycleAttachSlot
               project={project}
@@ -378,44 +424,55 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
               label="Подтверждение проведения ТО"
               hint="Журнал с подписью, протоколы измерений"
               docType="to_confirm"
+              visitFiles={evidence.files('to_confirm')}
+              visitSummary={evidence.accepted.length ? `Сдано анкет · ${evidence.accepted.length}. Материалы сгруппированы по адресам.` : undefined}
               accept="image/*,application/pdf,.xls,.xlsx"
-              disabled={!canEditTech}
+              disabled={!canAttach}
             />
             {objects.length === 0 && <div className="text-xs text-muted-foreground">Адреса не заданы</div>}
-
+            {!!evidence.unassigned.length && (
+              <div className="space-y-2 rounded-md border p-3">
+                <p className="text-xs text-amber-700">Уточните связь объекта с адресом договора. Эти анкеты не учитываются при подтверждении.</p>
+                <CycleVisits visits={evidence.unassigned} />
+              </div>
+            )}
             {objects.map((o) => (
               <div key={o.address_id} className="rounded-md border border-border bg-muted/10 p-2.5 space-y-2">
                 <div className="flex items-center gap-2">
                   <MapPin size={13} className="text-muted-foreground shrink-0" />
                   <div className="text-[13px] font-medium break-words">{addrLabel(o.address_id)}</div>
                 </div>
+                <CycleVisits visits={evidence.byAddress.get(o.address_id)?.visits ?? []} address={addrLabel(o.address_id)} />
                 <CycleAttachSlot
                   project={project}
                   cycle={cycle}
                   addressId={o.address_id}
                   label="Журнал ТО с подписью заказчика"
+                  visitFiles={evidence.byAddress.get(o.address_id)?.files.to_journal}
                   hint="Скан или фото страницы журнала"
                   docType="to_journal"
-                  disabled={!canEditTech}
+                  disabled={!canAttach}
                 />
                 <CycleAttachSlot
                   project={project}
                   cycle={cycle}
                   addressId={o.address_id}
                   label="Фотофиксация"
+                  visitFiles={evidence.byAddress.get(o.address_id)?.files.photo_fix}
                   hint="Колодец / шкаф / муфта"
                   docType="photo_fix"
                   accept="image/*"
-                  disabled={!canEditTech}
+                  disabled={!canAttach}
                 />
                 <CycleAttachSlot
                   project={project}
                   cycle={cycle}
                   addressId={o.address_id}
                   label="Протоколы измерений"
+                  visitFiles={evidence.byAddress.get(o.address_id)?.files.protocol}
                   hint="Файлы измерительных приборов"
                   docType="protocol"
-                  disabled={!canEditTech}
+                  disabled={!canAttach}
                 />
               </div>
             ))}
@@ -423,18 +480,19 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
               className="text-[13px]"
               rows={2}
               placeholder="Комментарий инженера по периоду"
+              key={cycle.id}
               defaultValue={survey?.comment ?? ''}
               disabled={!canEditTech}
-              onBlur={(e) => patch({ comment: e.target.value })}
+              onBlur={(e) => { if (e.target.value !== (survey?.comment ?? '')) patch({ comment: e.target.value }); }}
             />
             {canEditTech && !toDone && (
-              <Button className="w-full" disabled={!evidenceReady || !allGreen} onClick={markToDone}>
+              <Button className="w-full" disabled={confirming || !evidenceReady || !allGreen} onClick={markToDone}>
                 Подтвердить выполнение ТО за период
               </Button>
             )}
             {canEditTech && !toDone && (!evidenceReady || !allGreen) && (
               <div className="text-[12px] text-muted-foreground">
-                Нужно: все объекты 🟢 и по каждому объекту загруженные журнал + фотофиксация.
+                Для каждого объекта отметьте «ТО проведено» и приложите журнал и фото. Подойдут и файлы из сданных анкет.
               </div>
             )}
           </section>

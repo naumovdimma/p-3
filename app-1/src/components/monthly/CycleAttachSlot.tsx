@@ -3,6 +3,7 @@ import { FileText, Trash2, Upload, ExternalLink, Download } from 'lucide-react';
 import { monthlyFilesApi } from '@/services/monthly-projects';
 import type { MonthlyProject, MonthlyServiceCycle, MonthlyDocument } from '@/types/monthly-project';
 import { resolveBackendAssetUrl } from '@/services/asset-url';
+import type { VisitFile } from '@/services/monthly-visit-evidence';
 
 export function resolveFileUrl(url?: string): string | undefined {
   return resolveBackendAssetUrl(url);
@@ -20,6 +21,8 @@ interface CycleAttachSlotProps {
   downloadOnly?: boolean;
   /** Привязка слота к конкретному объекту обслуживания (адресу). */
   addressId?: string;
+  visitFiles?: VisitFile[];
+  visitSummary?: string;
   accept?: string;
   hint?: string;
   onAfterUpload?: () => void;
@@ -34,6 +37,8 @@ export function CycleAttachSlot({
   disabled,
   downloadOnly,
   addressId,
+  visitFiles = [],
+  visitSummary,
   accept,
   hint,
   onAfterUpload,
@@ -107,7 +112,17 @@ export function CycleAttachSlot({
           </>
         )}
       </div>
-      {items.length === 0 ? (
+      {visitSummary && <div className="text-xs text-primary">{visitSummary}</div>}
+      {visitFiles.map(file => (
+        <a key={file.id} href={file.path} target="_blank" rel="noreferrer"
+          className="flex items-center gap-2 rounded border bg-background px-2 py-1.5 text-xs hover:text-primary">
+          <FileText size={13} className="shrink-0 text-primary" />
+          <span className="min-w-0 flex-1 truncate">{file.original_name || 'Вложение'}</span>
+          <span className="shrink-0 text-muted-foreground">Анкета №{file.visitId} · {file.date.split('-').reverse().join('.')}</span>
+          <ExternalLink size={12} className="shrink-0" />
+        </a>
+      ))}
+      {items.length === 0 && !visitFiles.length && !visitSummary ? (
         <div className="text-xs text-muted-foreground">
           {downloadOnly ? 'Документы ещё не сформированы' : 'Файлов пока нет'}
         </div>
