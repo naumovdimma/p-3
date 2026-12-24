@@ -21,6 +21,8 @@ final class AuthorizationService
     public const TASKS = ['director', 'deputy_director', 'tech_director', 'engineer', 'designer', 'chief_accountant', 'accountant', 'supply', 'commissioning_engineer', 'service_engineer', 'installation_team', 'tender_specialist', 'admin'];
     public const CHAT = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'designer', 'chief_accountant', 'accountant', 'supply', 'tender_specialist', 'commissioning_engineer', 'service_engineer', 'installation_team'];
     public const MONTHLY = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'chief_accountant', 'accountant', 'admin', 'service_engineer'];
+    /** Roles shown the monthly contract controls in MonthlyProjectSheet. */
+    public const MONTHLY_CONTRACTS = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin', 'chief_accountant', 'accountant'];
     public const OBJECTS = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'designer', 'supply', 'admin', 'commissioning_engineer', 'service_engineer', 'installation_team'];
     public const MAINTENANCE = ['director', 'deputy_director', 'head_manager', 'object_manager', 'tech_director', 'engineer', 'service_engineer', 'installation_team', 'commissioning_engineer', 'admin'];
     public const LEADS = ['director', 'deputy_director', 'head_manager', 'agent'];
@@ -64,8 +66,47 @@ final class AuthorizationService
     public static function require(string $controller, string $action, ?User $user = null): User
     {
         $user = $user ?: self::currentUser();
+        return self::requireRoles($user, self::allowedRolesFor($controller, $action));
+    }
+
+    /** The generic upload endpoint has one narrow monthly signed-contract exception. */
+    public static function requireFileUpload(string $entityType, ?string $category, ?User $user = null, bool $hasTaskTarget = false): User
+    {
+        $user = $user ?: self::currentUser();
+        return self::requireRoles($user, self::fileUploadRoles($entityType, $category, $hasTaskTarget));
+    }
+
+    /** Generated contract pairs keep the existing project policy, with the monthly UI's contract writers. */
+    public static function requireContractPair(string $entityType, ?User $user = null): User
+    {
+        $user = $user ?: self::currentUser();
+        return self::requireRoles($user, self::contractPairRoles($entityType));
+    }
+
+    /** @return string[] */
+    public static function fileUploadRoles(string $entityType, ?string $category, bool $hasTaskTarget = false): array
+    {
+        if (!$hasTaskTarget && $entityType === 'monthly_project' && $category === 'contract') {
+            return self::MONTHLY_CONTRACTS;
+        }
+        return self::TASKS;
+    }
+
+    /** @return string[] */
+    public static function contractPairRoles(string $entityType): array
+    {
+        return $entityType === 'monthly_project' ? self::MONTHLY_CONTRACTS : self::TASKS;
+    }
+
+    /** @return string[] */
+    public static function allowedRolesFor(string $controller, string $action): array
+    {
         $operation = self::operation($action);
-        $allowed = self::rules()[$controller][$operation] ?? [];
+        return self::rules()[$controller][$operation] ?? [];
+    }
+
+    private static function requireRoles(User $user, array $allowed): User
+    {
         $role = self::role($user);
         if (!$role || !in_array($role, $allowed, true)) {
             throw new ForbiddenHttpException('Недостаточно прав для этого действия');
@@ -89,13 +130,16 @@ final class AuthorizationService
         if (in_array($action, ['index', 'view', 'counts'], true)) {
             return 'read';
         }
+        if ($action === 'create-contract-pair') {
+            return 'create-contract-pair';
+        }
         if ($action === 'save-from-cp') {
             return 'save-from-cp';
         }
         if (in_array($action, ['contract-assignees', 'create-contract'], true)) {
             return $action;
         }
-        if (in_array($action, ['create', 'upsert', 'bulk-upsert', 'create-contract-pair'], true)) {
+        if (in_array($action, ['create', 'upsert', 'bulk-upsert'], true)) {
             return 'create';
         }
         if (in_array($action, ['assign-installer', 'request-installer', 'assign-designer', 'request-designer', 'unassign-designer', 'assign-survey', 'request-survey', 'unassign-survey'], true)) return $action;
@@ -115,7 +159,14 @@ final class AuthorizationService
             'task' => ['read' => self::TASKS, 'create' => self::FULL, 'update' => self::TASKS, 'delete' => self::FULL,
                 'contract-assignees' => self::FINANCE, 'create-contract' => self::FINANCE],
             'comment' => ['read' => array_merge(self::PROJECT_READ, self::TASKS, self::LEADS, self::MONTHLY, self::OBJECTS), 'create' => array_merge(self::PROJECT_READ, self::TASKS, self::LEADS, self::MONTHLY, self::OBJECTS), 'update' => self::FULL, 'delete' => self::FULL],
-            'file' => ['read' => self::PROJECT_READ, 'create' => self::TASKS, 'update' => self::FULL, 'delete' => self::FULL],
+            'file' => [
+                'read' => self::PROJECT_READ,
+                // The controller applies a target/category-specific check before any upload is saved.
+                'create' => array_values(array_unique(array_merge(self::TASKS, self::MONTHLY_CONTRACTS))),
+                'create-contract-pair' => array_values(array_unique(array_merge(self::TASKS, self::MONTHLY_CONTRACTS))),
+                'update' => self::FULL,
+                'delete' => self::FULL,
+            ],
             'document-folder' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'object-passport' => ['read' => self::OBJECTS, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],
             'maintenance-visit' => ['read' => self::MAINTENANCE, 'create' => self::MAINTENANCE, 'update' => self::MAINTENANCE, 'delete' => self::FULL],

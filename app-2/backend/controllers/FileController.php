@@ -73,6 +73,16 @@ class FileController extends BaseApiController
 
     public function actionCreate(): File
     {
+        $entityType = Yii::$app->request->post('entity_type', 'project');
+        $category = Yii::$app->request->post('category');
+        $taskIdValue = Yii::$app->request->post('task_id');
+        $hasTaskTarget = $entityType === 'task' || ($taskIdValue !== null && $taskIdValue !== '');
+        $user = AuthorizationService::requireFileUpload(
+            is_string($entityType) ? $entityType : '',
+            is_string($category) ? $category : null,
+            Yii::$app->params['currentUser'] ?? null,
+            $hasTaskTarget,
+        );
         $file = UploadedFile::getInstanceByName('file');
         if (!$file) {
             throw new \yii\web\BadRequestHttpException('No file uploaded');
@@ -104,7 +114,6 @@ class FileController extends BaseApiController
         $model->original_name = $file->name;
         $model->mime_type = $file->type;
         $model->size = $file->size;
-        $user = AuthenticationService::currentUser();
         $uploader = Employee::findOne(['user_id' => $user->id]);
         $model->uploaded_by_employee_id = $uploader?->id;
 
@@ -178,8 +187,10 @@ class FileController extends BaseApiController
             throw new \yii\web\BadRequestHttpException('project_id must be a positive integer');
         }
 
-        // Match the access policy of the existing file-upload endpoint.
-        $user = AuthorizationService::require('file', 'create-contract-pair');
+        $user = AuthorizationService::requireContractPair(
+            $entityType,
+            Yii::$app->params['currentUser'] ?? null,
+        );
         $pdf = UploadedFile::getInstanceByName('pdf');
         $docx = UploadedFile::getInstanceByName('docx');
         if (!$pdf || !$docx) {

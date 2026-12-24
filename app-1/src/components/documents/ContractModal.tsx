@@ -28,6 +28,7 @@ import { ContractObjectsFields } from './ContractObjectsFields';
 import { editorTextFor, highlightedEditorHtml, sectionsFromEditorText, updateDynamicValues } from './contract-editor-content';
 import { generateContractDocx } from '@/services/docx-generators';
 import { saveContractFilePair, type GeneratedContractFile } from '@/services/contract-file-persistence';
+import { contractSaveErrorMessage } from '@/services/contract-save-error';
 const BANK_STORAGE_KEY = 'r3-invoice-bank-details';
 function loadBank(): BankDetails {
   try {
@@ -249,6 +250,7 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
       return;
     }
     setBusy(true);
+    let saveStarted = false;
     try {
       localStorage.setItem(BANK_STORAGE_KEY, JSON.stringify(bank));
       const pdfData = { ...data, sections: sectionsFromEditorText(editorText, sections) };
@@ -268,8 +270,10 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
       // The server commits both formats in one database transaction. Retain
       // requestId on errors so an unchanged retry returns the already-saved pair.
       if (onGenerated) {
+        saveStarted = true;
         await onGenerated(files, requestId, fingerprint);
       } else if (projectId) {
+        saveStarted = true;
         await saveContractFilePair({ entityType: 'project', entityId: projectId, projectId }, files, requestId, fingerprint);
         window.dispatchEvent(new CustomEvent('project-files-changed', { detail: { projectId: String(projectId) } }));
       } else {
@@ -281,7 +285,7 @@ export function ContractModal({ open, onOpenChange, prefill, projectId, onGenera
       onOpenChange(false);
     } catch (e) {
       console.error('[ContractModal] generate failed', e);
-      toast.error('Не удалось подтвердить сохранение договора. Повторите попытку — сервер проверит предыдущую отправку и не создаст дубликат.');
+      toast.error(contractSaveErrorMessage(e, saveStarted));
     } finally {
       setBusy(false);
     }

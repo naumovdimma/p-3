@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { filesApi } from '@/services/api';
 import { useProjectFiles, getExtFromName, ProjectFile } from '@/hooks/useProjectFiles';
 import { resolveBackendAssetUrl } from '@/services/asset-url';
+import { contractFileUploadErrorMessage } from '@/services/contract-save-error';
 
 interface FileAttachmentRowProps {
   name: string;
@@ -79,7 +80,11 @@ export function FileAttachmentRow({
         success++;
       } catch (e) {
         console.warn('[FileAttachmentRow] upload failed', e);
-        toast.error(`Не удалось загрузить «${file.name}»`);
+        toast.error(
+          category === 'contract_draft' || category === 'contract_file_uploaded'
+            ? contractFileUploadErrorMessage(e, file.name)
+            : `Не удалось загрузить «${file.name}»`,
+        );
       }
     }
     setBusy(false);

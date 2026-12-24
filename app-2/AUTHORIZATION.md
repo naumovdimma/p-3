@@ -18,6 +18,20 @@ Visibility remains role-wide for this phase. No assignment-only filtering or
 destructive schema migration was introduced. Future per-employee/entity grants
 belong in `AuthorizationService` (or a policy it delegates to), not controllers.
 
+## Contract file writes
+
+Monthly generated contract pairs and signed monthly contracts use the same
+writer roles as the monthly contract controls in `MonthlyProjectSheet`:
+`director`, `deputy_director`, `head_manager`, `object_manager`, `admin`,
+`chief_accountant`, and `accountant`. The shared file endpoint uses a broad
+preflight union only so those monthly roles can reach its target-specific check;
+the controller still applies the strict target/category policy before saving.
+Other monthly file categories and all ordinary project uploads keep the existing
+`TASKS` writer policy. Generated project contract pairs also keep `TASKS`.
+
+Run `php scripts/check-contract-save-permissions.php` from `app-2` to verify
+these role boundaries without connecting to a database or writing CRM data.
+
 ## Price list positions created from a commercial proposal
 
 `POST /api/catalog-price-item/save-from-cp` is guarded by the `save-from-cp`

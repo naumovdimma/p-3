@@ -63,6 +63,7 @@ import { MonthlyCPModal } from '@/components/monthly/MonthlyCPModal';
 import { MonthlyCycleTab } from '@/components/monthly/MonthlyCycleTab';
 import { MonthlyTariffCard } from '@/components/monthly/MonthlyTariffCard';
 import { ContractModal } from '@/components/documents/ContractModal';
+import { contractFileUploadErrorMessage } from '@/services/contract-save-error';
 import { buildStageTasks, ROLE, type StageTask, type ManualCtl } from '@/services/monthly-tasks';
 import { TaskCreateDialog } from '@/components/tasks/TaskCreateDialog';
 import {
@@ -186,8 +187,12 @@ function ProjectAttachSlot({
       try {
         await monthlyFilesApi.upload(project.id, null, docType, file);
         ok++;
-      } catch {
-        toast.error(`Не удалось загрузить «${file.name}»`);
+      } catch (error) {
+        toast.error(
+          docType === 'contract'
+            ? contractFileUploadErrorMessage(error, file.name)
+            : `Не удалось загрузить «${file.name}»`,
+        );
       }
     }
     if (ok > 0) toast.success(ok === 1 ? 'Файл загружен' : `Загружено файлов: ${ok}`);
