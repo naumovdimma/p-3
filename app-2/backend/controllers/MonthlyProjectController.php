@@ -39,7 +39,7 @@ class MonthlyProjectController extends BaseApiController
 
         return new \yii\data\ActiveDataProvider([
             'query' => $query,
-            'sort' => ['defaultOrder' => ['updated_at' => SORT_DESC]],
+            'sort' => ['defaultOrder' => ['updated_at' => SORT_DESC, 'id' => SORT_DESC]],
             'pagination' => ['pageSize' => 300],
         ]);
     }

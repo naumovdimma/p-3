@@ -5,6 +5,7 @@
 
 import { http, isBackendAvailable } from '@/services/http-client';
 import { filesApi } from '@/services/api';
+import { resolveBackendAssetUrl } from '@/services/asset-url';
 import type {
   MonthlyProject,
   MonthlyServiceCycle,
@@ -33,12 +34,6 @@ export function subscribeMonthly(l: Listener): () => void {
 let cache: MonthlyProject[] = [];
 let hasLoaded = false;
 let loadingPromise: Promise<MonthlyProject[]> | null = null;
-
-function resolvePath(url?: string): string | undefined {
-  if (!url) return undefined;
-  if (/^(https?:|blob:|data:)/.test(url)) return url;
-  return resolveBackendAssetUrl(url);
-}
 
 // ─── Server → Frontend mapping ──────────────────────────────────────────
 interface ServerDoc {
@@ -85,7 +80,7 @@ function mapDoc(d: ServerDoc, projectId: string, cycleIdsByEntityId: Map<string,
     type: coerceType(d.category),
     name: d.original_name ?? 'file',
     generated_at: d.created_at ?? new Date().toISOString(),
-    file_url: resolvePath(d.path),
+    file_url: resolveBackendAssetUrl(d.path),
     mime_type: d.mime_type,
     size: d.size,
     category: d.category,
@@ -477,18 +472,10 @@ export function getCycleTotal(c?: MonthlyServiceCycle): number {
   return (Number(c.amount) || 0) + getExtrasTotal(c);
 }
 
-// ─── HTTP wrapper helpers ───────────────────────────────────────────────
-function unwrapList<T>(resp: unknown): T[] {
-  if (Array.isArray(resp)) return resp as T[];
-  const r = resp as { items?: T[] } | null | undefined;
-  return r?.items ?? [];
-}
-
 // ─── Loading / refresh ──────────────────────────────────────────────────
 async function fetchAll(): Promise<MonthlyProject[]> {
   if (!(await isBackendAvailable())) return [];
-  const resp = await http.get<unknown>('/monthly-project', { expand: 'addresses,cycles,documents' });
-  const list = unwrapList<ServerProject>(resp);
+  const list = await http.getAll<ServerProject>('/monthly-project', { expand: 'addresses,cycles,documents' });
   return list.map(mapProject);
 }
 
@@ -784,7 +771,7 @@ export const monthlyApi = {
   /** Периодичность выставления счетов. */
   async setBillingPeriod(id: string, period: MonthlyBillingPeriod, userName?: string): Promise<void> {
     await this.update(id, { billing_period: period });
-    const labels: Record<MonthlyBillingPeriod, string> = { month: 'месяц', quarter: 'квартал', year: 'год' };
+    const labels: Record<MonthlyBillingPeriod, string> = { month: 'месяц' };
     await logMonthlyEvent(id, `Периодичность выставления: ${labels[period]}`, userName);
   },
 

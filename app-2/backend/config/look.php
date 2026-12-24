@@ -96,6 +96,8 @@ return [
                 'GET api/task-status-override' => 'task-status-override/index',
                 'DELETE api/task-status-override/<id>' => 'task-status-override/delete',
                 'POST api/task/sync-auto' => 'task/sync-auto',
+                'GET api/task/contract-assignees' => 'task/contract-assignees',
+                'POST api/task/contract' => 'task/create-contract',
                 'POST api/lead/<id:\d+>/convert' => 'lead/convert',
                 'GET api/file/project-pnr' => 'file/project-pnr',
                 'POST api/file/contract-pair' => 'file/create-contract-pair',

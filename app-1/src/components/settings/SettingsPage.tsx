@@ -72,8 +72,8 @@ export function SettingsPage() {
       setOldPassword('');
       setNewPassword('');
       setConfirmPassword('');
-    } catch (err: any) {
-      toast.error(err?.message?.includes('неверный') ? 'Текущий пароль неверный' : 'Ошибка смены пароля');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error && err.message.includes('неверный') ? 'Текущий пароль неверный' : 'Ошибка смены пароля');
     } finally {
       setChangingPwd(false);
     }
@@ -103,8 +103,8 @@ export function SettingsPage() {
       setNewUser({ name: '', username: '', password: '', email: '', role: 'head_manager', phone: '' });
       setAddOpen(false);
       toast.success('Пользователь создан');
-    } catch (err: any) {
-      toast.error('Ошибка: ' + (err?.message || 'не удалось создать'));
+    } catch (err: unknown) {
+      toast.error('Ошибка: ' + (err instanceof Error ? err.message : 'не удалось создать'));
     } finally {
       setCreating(false);
     }
@@ -136,7 +136,7 @@ export function SettingsPage() {
     }
     setSaving(true);
     try {
-      const payload: Record<string, string> = {
+      const payload: Parameters<typeof updateUser>[1] = {
         name: editForm.name.trim(),
         username: editForm.username.trim(),
         email: editForm.email.trim(),
@@ -152,8 +152,8 @@ export function SettingsPage() {
         : u));
       setEditOpen(false);
       toast.success('Пользователь обновлён');
-    } catch (err: any) {
-      toast.error('Ошибка: ' + (err?.message || 'не удалось сохранить'));
+    } catch (err: unknown) {
+      toast.error('Ошибка: ' + (err instanceof Error ? err.message : 'не удалось сохранить'));
     } finally {
       setSaving(false);
     }

@@ -1,7 +1,9 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from '@/lib/router-compat';
 import { TASK_ROLE_TO_ASSIGNEE, isInstallationTask } from '@/services/operational-analytics';
 import { projectsApi, filesApi, employeesApi } from '@/services/api';
+import type { BackendFile, BackendTask } from '@/services/api-records';
+import { taskDeadline, toProjectTask } from '@/lib/task-record';
 import { commentsApi, tasksApi, installerAssignmentApi } from '@/services/api-extended';
 import { getStoredUser } from '@/services/auth';
 import { useRole, UserRole, ROLE_LABELS } from '@/contexts/RoleContext';
@@ -9,7 +11,8 @@ import { Project, QuestionnaireData, ProjectWorkType, Employee } from '@/types/p
 import { generateAllProjectTasks, filterCancelledProjectTasks, ProjectTask, ProjectSubTask, TaskStatus, TaskPriority, TaskAttachment, TASK_STATUS_LABEL } from '@/types/project-tasks';
 import { HardHat } from 'lucide-react';
 import { COLUMN_LABELS } from '@/types/kanban-guards';
-import { monthlyApi, monthlyFilesApi } from '@/services/monthly-projects';
+import { MONTHLY_ID_OFFSET, monthlyApi, monthlyFilesApi } from '@/services/monthly-projects';
+import { monthlyManualTasksApi } from '@/services/monthly-manual-tasks';
 import { generateMonthlyProjectTasks } from '@/services/monthly-tasks';
 import type { MonthlyProject } from '@/types/monthly-project';
 import { OBJECT_STATUS_LABELS, type ObjectPassport } from '@/types/object-passport';
@@ -97,6 +100,15 @@ const ROLE_TASK_FILTER: Partial<Record<UserRole, string[]>> = {
 
 const MANAGEMENT_ROLES: UserRole[] = ['director', 'deputy_director'];
 
+function getTaskContractId(task: ProjectTask): string | undefined {
+  const projectId = Number(task.project_id);
+  return task.monthly_project_id ?? (projectId > MONTHLY_ID_OFFSET ? String(projectId - MONTHLY_ID_OFFSET) : undefined);
+}
+
+function isAssignedContractTask(task: ProjectTask): boolean {
+  return Boolean(task.assignee_employee_id && getTaskContractId(task));
+}
+
 // ── Constants ──
 
 const PRIORITY_CONFIG: Record<TaskPriority, { label: string; className: string }> = {
@@ -133,7 +145,7 @@ function getEffectivePriority(t: ProjectTask): TaskPriority {
   if (t.status === 'done') return t.priority;
   if (!t.deadline) return t.priority;
   const now = new Date();
-  const dl = new Date(t.deadline);
+  const dl = taskDeadline(t.deadline);
   const diffMs = dl.getTime() - now.getTime();
   const diffDays = diffMs / (1000 * 60 * 60 * 24);
   if (diffDays < 0) return 'high'; // overdue
@@ -248,10 +260,10 @@ function TaskCard({ bt, onOpen, onDragStart }: {
         {t.deadline && (
           <div className={cn(
             'flex items-center gap-1 typo-descriptor text-[12px] mb-2',
-            t.status !== 'done' && new Date(t.deadline) < new Date() ? 'text-status-error' : 'text-muted-foreground'
+            t.status !== 'done' && taskDeadline(t.deadline) < new Date() ? 'text-status-error' : 'text-muted-foreground'
           )}>
             <CalendarDays size={11} />
-            {format(new Date(t.deadline), 'd MMM', { locale: ru })}
+            {format(taskDeadline(t.deadline), 'd MMM', { locale: ru })}
           </div>
         )}
         <div className="flex items-center justify-between">
@@ -401,7 +413,7 @@ function ScheduleView({ tasks, onOpen }: { tasks: BoardTask[]; onOpen: (bt: Boar
                   {displayDate && (
                     <span className={cn(
                       'text-xs flex items-center gap-1',
-                      !isDone && t.deadline && new Date(t.deadline) < new Date() ? 'text-status-error' : 'text-muted-foreground'
+                      !isDone && t.deadline && taskDeadline(t.deadline) < new Date() ? 'text-status-error' : 'text-muted-foreground'
                     )}>
                       <CalendarDays size={12} />
                       {format(new Date(displayDate), 'd MMM', { locale: ru })}
@@ -631,12 +643,8 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
     monthlyApi.refresh().then(setLinkedMonthly).catch(() => setLinkedMonthly(monthlyApi.list()));
   }, [open]);
 
-  const monthlyProject = useMemo(() => {
-    if (!t) return undefined;
-    const raw = Number(t.project_id);
-    const mid = t.monthly_project_id ?? (Number.isFinite(raw) && raw >= 9_000_000 ? String(raw - 9_000_000) : undefined);
-    return mid ? linkedMonthly.find(m => String(m.id) === String(mid)) : undefined;
-  }, [t?.project_id, t?.monthly_project_id, linkedMonthly]);
+  const monthlyId = t ? getTaskContractId(t) : undefined;
+  const monthlyProject = linkedMonthly.find(m => String(m.id) === monthlyId);
 
   const relatedAddress = project?.address
     || monthlyProject?.addresses?.[0]?.address
@@ -644,47 +652,62 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
 
   const relatedObject = useMemo(() => {
     const target = normAddr(relatedAddress);
-    const pid = (project as any)?.object_id ?? (monthlyProject as any)?.object_id;
+    const pid = project?.object_id ?? monthlyProject?.object_id;
     return linkedObjects.find(o =>
       (pid && String(pid) === o.id) || (!!target && normAddr(o.address) === target));
-  }, [linkedObjects, relatedAddress, project?.id, monthlyProject?.id]);
+  }, [linkedObjects, relatedAddress, project?.object_id, monthlyProject?.object_id]);
 
-  // Load project comments from backend (all comments for this project)
+  const projectId = project?.id;
+  const taskId = t?.id;
+  const taskTitle = t?.title;
+  const backendTaskId = t?._backendId;
+  const taskDiscussionId = !projectId && backendTaskId ? String(backendTaskId) : undefined;
+  const canDeleteFiles = role && ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin'].includes(role);
+  const [sendingComment, setSendingComment] = useState(false);
+  const taskDue = t?.deadline;
   const [projectComments, setProjectComments] = useState<Array<{ id: string; author_name: string; text: string; created_at: string; task_id?: number | string | null; task_title?: string | null }>>([]);
   useEffect(() => {
-    if (!project || !open || !t) return;
-    commentsApi.getByProject(project.id).then((data) => {
-      setProjectComments(data.map((c: any) => ({
+    setProjectComments([]);
+    if (!open || !taskId || (!projectId && !taskDiscussionId)) return;
+    let active = true;
+    const discussion = projectId ? commentsApi.getByProject(projectId) : commentsApi.getByTask(String(taskDiscussionId));
+    discussion.then((data) => {
+      if (active) setProjectComments(data.map((c) => ({
         id: String(c.id),
         author_name: c.author_name || '',
         text: c.text || '',
         created_at: c.created_at || '',
         task_id: c.task_id || null,
-        task_title: c.task_title || (String(c.task_id ?? '') === String(t.id) ? t.title : null),
+        task_title: c.task_title || (String(c.task_id ?? '') === taskId ? taskTitle : null),
       })));
-    }).catch(() => setProjectComments([]));
-  }, [project?.id, open, t?.id, t?.title]);
+    }).catch(() => { if (active) setProjectComments([]); });
+    return () => { active = false; };
+  }, [projectId, open, taskId, taskTitle, taskDiscussionId]);
 
-  // Load project files from backend
-  const [projectFiles, setProjectFiles] = useState<Array<{ id: number; original_name: string; path: string; size: number; mime_type: string; created_at: string }>>([]);
+  const [projectFiles, setProjectFiles] = useState<BackendFile[]>([]);
   useEffect(() => {
-    if (!project || !open) return;
-    filesApi.getByProject(project.id).then(setProjectFiles).catch(() => setProjectFiles([]));
-  }, [project?.id, open]);
+    setProjectFiles([]);
+    if (!projectId || !open) return;
+    let active = true;
+    filesApi.getByProject(projectId).then(files => { if (active) setProjectFiles(files); });
+    return () => { active = false; };
+  }, [projectId, open]);
 
   useEffect(() => {
-    if (!bt || !open) return;
-    setDeadline(bt.task.deadline ? new Date(bt.task.deadline) : undefined);
-    const backendId = Number((bt.task as ProjectTask & { _backendId?: string })._backendId);
-    if (Number.isInteger(backendId) && backendId > 0) {
-      filesApi.getByTask(backendId).then((files) => setAttachments(files.map((file: any) => ({
+    if (!taskId || !open) return;
+    setDeadline(taskDue ? taskDeadline(taskDue) : undefined);
+    setAttachments(backendTaskId ? [] : getTaskAttachments(taskId));
+    const backendId = Number(backendTaskId);
+    if (!Number.isInteger(backendId) || backendId <= 0) return;
+    let active = true;
+    filesApi.getByTask(backendId).then(files => {
+      if (active) setAttachments(files.map(file => ({
         id: String(file.id), name: file.original_name, size: Number(file.size || 0),
-        uploaded_at: file.created_at, url: file.path,
-      })))).catch(() => setAttachments(getTaskAttachments(bt.task.id)));
-    } else {
-      setAttachments(getTaskAttachments(bt.task.id));
-    }
-  }, [bt?.task.id, bt?.task.deadline, open]);
+        uploaded_at: file.created_at, url: resolveBackendAssetUrl(file.path),
+      })));
+    }).catch(() => { if (active) toast.error('Не удалось загрузить вложения задачи'); });
+    return () => { active = false; };
+  }, [taskId, backendTaskId, taskDue, open]);
   const [fileDragOver, setFileDragOver] = useState(false);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const isImageName = (name: string) => /\.(jpg|jpeg|png|gif|webp|heic|svg|bmp)$/i.test(name);
@@ -693,11 +716,11 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
   const KANBAN_ROLES: UserRole[] = ['director', 'deputy_director', 'tech_director', 'head_manager', 'object_manager'];
   const canAccessProject = role ? KANBAN_ROLES.includes(role) : false;
   const prio = PRIORITY_CONFIG[getEffectivePriority(t)];
-  const isDeadlineOverdue = Boolean(t.deadline && new Date(t.deadline) < new Date() && t.status !== 'done');
+  const isDeadlineOverdue = Boolean(t.deadline && taskDeadline(t.deadline) < new Date() && t.status !== 'done');
 
   const processDroppedFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    let numericTaskId = Number((t as ProjectTask & { _backendId?: string })._backendId);
+    let numericTaskId = Number(t._backendId);
     try {
       if (!Number.isInteger(numericTaskId) || numericTaskId <= 0) {
         if (!project) throw new Error('Не удалось определить проект задачи');
@@ -726,16 +749,15 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
       for (const file of Array.from(files)) {
         const uploaded = await filesApi.uploadForTask(numericTaskId, project?.id || '', file, 'task_attachment');
         newAttachments.push({ id: uploaded.id, name: uploaded.name, size: file.size,
-          uploaded_at: uploaded.uploaded_at, url: uploaded.url });
+          uploaded_at: uploaded.uploaded_at, url: resolveBackendAssetUrl(uploaded.url) });
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не удалось прикрепить файл');
-      return;
     }
-    const updated = [...attachments, ...newAttachments];
-    setAttachments(updated);
-    saveTaskAttachments(t.id, updated);
-    toast.success(`${files.length} файл(ов) прикреплено`);
+    if (!newAttachments.length) return;
+    setAttachments(prev => [...prev, ...newAttachments]);
+    if (!backendTaskId) saveTaskAttachments(t.id, [...attachments, ...newAttachments]);
+    toast.success(`${newAttachments.length} файл(ов) прикреплено`);
     if (project) {
       setTimeout(() => {
         filesApi.getByProject(project.id).then(setProjectFiles).catch(() => {});
@@ -781,49 +803,51 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
     }
   };
 
-  const handleRemoveAttachment = (attId: string) => {
-    const updated = attachments.filter(a => a.id !== attId);
-    setAttachments(updated);
-    saveTaskAttachments(t.id, updated);
-    toast.success('Файл удалён');
+  const handleRemoveAttachment = async (attId: string) => {
+    if (!canDeleteFiles || !window.confirm('Удалить вложение задачи?')) return;
+    try {
+      if (/^\d+$/.test(attId)) await filesApi.delete(attId);
+      setAttachments(prev => prev.filter(a => a.id !== attId));
+      if (!backendTaskId) saveTaskAttachments(t.id, attachments.filter(a => a.id !== attId));
+      setProjectFiles(prev => prev.filter(file => String(file.id) !== attId));
+      toast.success('Файл удалён');
+    } catch {
+      toast.error('Не удалось удалить файл');
+    }
   };
 
   const handleDeadlineSelect = (date: Date | undefined) => {
     setDeadline(date);
-    onDeadlineChange(t.id, date ? date.toISOString() : undefined);
+    onDeadlineChange(t.id, date ? format(date, 'yyyy-MM-dd') : undefined);
     toast.success(date ? 'Дедлайн обновлён' : 'Дедлайн снят');
   };
 
   const handleAddComment = async () => {
-    if (!commentText.trim() || !project) return;
-    const newComment = {
-      id: `c-${Date.now()}`,
-      author_name: ROLE_LABELS[role],
-      text: commentText.trim(),
-      created_at: new Date().toISOString(),
-      task_id: t.id,
-      task_title: t.title,
-    };
-    setProjectComments(prev => [...prev, newComment]);
-    setCommentText('');
-
+    const targetId = projectId || taskDiscussionId;
+    if (!commentText.trim() || !targetId || !role || sendingComment) return;
+    setSendingComment(true);
     try {
       const saved = await commentsApi.create({
-        entity_type: 'project',
-        entity_id: project.id,
+        entity_type: projectId ? 'project' : 'task',
+        entity_id: targetId,
         author_name: ROLE_LABELS[role],
         author_role: role,
-        text: newComment.text,
+        task_title: t.title,
+        text: commentText.trim(),
       });
-      setProjectComments(prev => prev.map(c => c.id === newComment.id ? {
-        ...c,
-        id: String(saved.id || c.id),
-        created_at: saved.created_at || c.created_at,
-        task_id: saved.task_id || c.task_id,
-        task_title: saved.task_title || c.task_title || (String(saved.task_id || c.task_id || '') === String(t.id) ? t.title : null),
-      } : c));
+      setProjectComments(prev => [...prev, {
+        id: String(saved.id),
+        author_name: saved.author_name || ROLE_LABELS[role],
+        text: saved.text || commentText.trim(),
+        created_at: saved.created_at || new Date().toISOString(),
+        task_id: saved.task_id || t.id,
+        task_title: saved.task_title || t.title,
+      }]);
+      setCommentText(value => value === commentText ? '' : value);
     } catch {
-      // keep optimistic
+      toast.error('Не удалось сохранить комментарий');
+    } finally {
+      setSendingComment(false);
     }
   };
 
@@ -843,7 +867,16 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
             {t.source === 'manual' && <Badge variant="outline" className="text-xs">Ручная</Badge>}
           </div>
           <h2 className="typo-h3 mb-1">{t.title}</h2>
-          <p className="typo-descriptor">
+          {monthlyId && isAssignedContractTask(t) ? (
+            <a className="typo-descriptor font-medium text-primary hover:underline"
+              href={`/monthly?monthly=${encodeURIComponent(monthlyId)}`}
+              onClick={(event) => {
+                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                onOpenChange(false);
+                void navigate(event.currentTarget.getAttribute('href')!);
+              }}>Открыть договор ТО</a>
+          ) : <p className="typo-descriptor">
             Проект:{' '}
             {canAccessProject ? (
               <button
@@ -858,7 +891,7 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
             ) : (
               <span className="text-foreground font-medium">{t.project_title}</span>
             )}
-          </p>
+          </p>}
           {t.scheduledDate && (
             <div className="flex items-center gap-1 mt-1 typo-descriptor">
               <CalendarDays size={14} />
@@ -868,7 +901,7 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
           {t.deadline && (
             <div className={cn('flex items-center gap-1 mt-1 typo-descriptor', isDeadlineOverdue ? 'text-status-error' : 'text-muted-foreground')}>
               <CalendarDays size={14} />
-              <span>Дедлайн: {format(new Date(t.deadline), 'd MMMM yyyy', { locale: ru })}</span>
+              <span>Дедлайн: {format(taskDeadline(t.deadline), 'd MMMM yyyy', { locale: ru })}</span>
             </div>
           )}
 
@@ -902,10 +935,10 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
               )}
               <div className="rounded-lg border border-border p-3 space-y-2 text-sm">
                 <div><span className="text-muted-foreground">Этап:</span> <span className="text-foreground">{COLUMN_LABELS[t.stage] || t.stage}</span></div>
-                <div><span className="text-muted-foreground">Исполнитель:</span> <span className="text-foreground">{t.assignee_role}</span></div>
+                <div><span className="text-muted-foreground">Исполнитель:</span> <span className="text-foreground">{isAssignedContractTask(t) ? t.assignee_name || t.assignee_role : t.assignee_role}</span></div>
                 <div><span className="text-muted-foreground">Источник:</span> <span className="text-foreground">{t.source === 'auto' ? 'Бизнес-процесс' : 'Ручная задача'}</span></div>
                 {t.created_by && <div><span className="text-muted-foreground">Создал:</span> <span className="text-foreground">{t.created_by}</span></div>}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                {!isAssignedContractTask(t) && <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <span className="text-muted-foreground">Дедлайн:</span>
                   <div className="flex items-center gap-2">
                     <Popover>
@@ -935,7 +968,7 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                       </Button>
                     )}
                   </div>
-                </div>
+                </div>}
               </div>
 
               {/* Описание задачи */}
@@ -1075,12 +1108,12 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                                     </p>
                                   </div>
                                   <ExternalLink size={14} className="text-muted-foreground shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
-                                  <button
+                                  {canDeleteFiles && <button type="button" aria-label="Удалить вложение"
                                     onClick={(e) => { e.stopPropagation(); handleRemoveAttachment(att.id); }}
                                     className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-status-error"
                                   >
                                     <Trash2 size={14} />
-                                  </button>
+                                  </button>}
                                 </div>
                               ))}
                             </div>
@@ -1099,14 +1132,14 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                                   ) : (
                                     <div className="w-full h-full flex items-center justify-center text-muted-foreground"><FileText size={20} /></div>
                                   )}
-                                  <button
+                                  {canDeleteFiles && <button
                                     type="button"
                                     onClick={(e) => { e.stopPropagation(); handleRemoveAttachment(att.id); }}
                                     className="absolute top-1 right-1 p-1 rounded-md bg-background/80 text-muted-foreground hover:text-status-error opacity-0 group-hover:opacity-100 transition-opacity"
                                     title="Удалить"
                                   >
                                     <Trash2 size={14} />
-                                  </button>
+                                  </button>}
                                 </div>
                               ))}
                             </div>
@@ -1173,7 +1206,8 @@ function TaskDetailSheet({ bt, open, onOpenChange, onSubtaskToggle, onDeadlineCh
                     size="icon"
                     variant="ghost"
                     className={cn('shrink-0 h-10 w-10', commentText.trim() && 'text-primary')}
-                    disabled={!commentText.trim() || !project}
+                    aria-label="Отправить комментарий"
+                    disabled={!commentText.trim() || sendingComment || (!project && !taskDiscussionId)}
                     onClick={handleAddComment}
                   >
                     <Send size={16} />
@@ -1464,7 +1498,7 @@ function CreateTaskModal({ open, onOpenChange, projects, onCreateTask, onDuplica
   const ASSIGNEE_ROLES = ['Менеджер', 'Гл. менеджер', 'Инженер', 'Бухгалтер', 'Гл. бухгалтер', 'Снабжение', 'Проектировщик'];
 
   const handleSubmit = async () => {
-    if (!title || !projectId || !assigneeRole) {
+    if (!title.trim() || !projectId || !assigneeRole) {
       toast.error('Заполните все обязательные поля');
       return;
     }
@@ -1486,13 +1520,14 @@ function CreateTaskModal({ open, onOpenChange, projects, onCreateTask, onDuplica
       priority,
       subtasks: [],
       created_by: 'Директор',
-      deadline: deadline ? deadline.toISOString() : undefined,
+      deadline: deadline ? format(deadline, 'yyyy-MM-dd') : undefined,
     };
 
     try {
       await onCreateTask(newTask);
     } catch (error) {
-      onDuplicate(error);
+      if (error instanceof Error && error.message.includes('API 409')) onDuplicate(error);
+      else toast.error('Не удалось создать задачу. Проверьте соединение и данные задачи.');
       return;
     }
     toast.success('Задача создана');
@@ -1753,6 +1788,7 @@ export default function EngineerBoard() {
 
   // Deep-link с дашборда: /tasks?assignee=ФИО&role=Роль в задаче
   const [searchParams, setSearchParams] = useSearchParams();
+  const savingStatuses = useRef(new Set<string>());
   useEffect(() => {
     const assignee = searchParams.get('assignee');
     const roleInTask = searchParams.get('role');
@@ -1768,11 +1804,17 @@ export default function EngineerBoard() {
   // Load backend manual tasks + auto-generated tasks
   const loadAllTasks = useCallback(async () => {
     try {
-      const [loadedProjects, backendTasks, monthlyProjects] = await Promise.all([
-        projectsApi.getAll(),
-        tasksApi.getAll({}).catch(() => []),
+      const requestedTask = searchParams.get('task');
+      const [loadedProjects, initialTasks, monthlyProjects] = await Promise.all([
+        projectsApi.getAll().catch(() => [] as Project[]),
+        tasksApi.getAll({}),
         monthlyApi.refresh().catch(() => monthlyApi.list()),
       ]);
+      const requestedRecord = requestedTask && /^\d+$/.test(requestedTask)
+        && !initialTasks.some((task) => String(task.id) === requestedTask)
+        ? await tasksApi.getById(requestedTask)
+        : undefined;
+      const backendTasks = requestedRecord ? [requestedRecord, ...initialTasks] : initialTasks;
       setProjects(loadedProjects);
 
       // Auto-generated tasks from project state
@@ -1785,7 +1827,7 @@ export default function EngineerBoard() {
       // Map backend manual tasks to ProjectTask format
       const projectMap = new Map(loadedProjects.map((p: Project) => [String(p.id), p]));
       const monthlyMap = new Map(monthlyProjects.map((p) => [String(p.id), p]));
-      const resolveTitle = (rawId: any): string => {
+      const resolveTitle = (rawId: string | number): string => {
         const id = Number(rawId);
         if (Number.isFinite(id) && id >= 9_000_000) {
           const m = monthlyMap.get(String(id - 9_000_000));
@@ -1793,52 +1835,27 @@ export default function EngineerBoard() {
         }
         return projectMap.get(String(rawId))?.title || `Проект #${rawId}`;
       };
-      const NAME_PREFIX = 'Исполнитель: ';
-      const backendManual: ProjectTask[] = (backendTasks as any[]).map((t: any) => {
-        const lines = String(t.description || '').split('\n');
-        const nameLine = lines.find((l: string) => l.startsWith(NAME_PREFIX));
-        const body = lines.filter((l: string) => !l.startsWith(NAME_PREFIX)).join('\n').trim();
-        return {
-          id: `manual-${t.id}`,
-          _backendId: String(t.id),
-          project_id: String(t.project_id),
-          project_title: resolveTitle(t.project_id),
-          title: t.title,
-          description: body || undefined,
-          assignee_name: nameLine ? nameLine.slice(NAME_PREFIX.length).trim() : undefined,
-          assignee_role: t.assignee_role,
-          status: t.status || 'todo',
-          blocking: false,
-          stage: t.stage,
-          created_at: t.created_at,
-          completion_type: 'manual' as const,
-          source: 'manual' as const,
-          priority: t.priority || 'medium',
-          subtasks: [],
-          created_by: t.created_by || '',
-          deadline: t.deadline,
-        } as ProjectTask;
-      });
+      const taskKey = (task: Pick<BackendTask, 'project_id' | 'stage' | 'title' | 'assignee_role'>) =>
+        JSON.stringify([String(task.project_id), task.stage, task.title, task.assignee_role]);
+      const generatedKeys = new Set(projectTasks.map(taskKey));
+      // Some staff can see a persisted assignment without access to the project board.
+      const backendManual = backendTasks
+        .filter(task => task.is_manual || !generatedKeys.has(taskKey(task)))
+        .map(task => toProjectTask(task, resolveTitle(task.project_id)));
 
       // A generated task becomes a backend task only when it is first used.
       // Keep the stable generated card as the visual source and attach the
       // backend id to it, instead of rendering a second card from the pool.
-      const backendAuto = new Map(
-        (backendTasks as any[])
-          .filter((t: any) => !t.is_manual)
-          .map((t: any) => [`${t.project_id}:${t.stage}:${t.title}:${t.assignee_role}`, t]),
-      );
+      const backendAuto = new Map(backendTasks.filter(t => !t.is_manual).map(t => [taskKey(t), t]));
       const materializedAuto = projectTasks.map((task) => {
-        const backend = backendAuto.get(`${task.project_id}:${task.stage}:${task.title}:${task.assignee_role}`);
-        return backend ? { ...task, _backendId: String(backend.id) } : task;
+        const backend = backendAuto.get(taskKey(task));
+        return backend ? { ...task, _backendId: String(backend.id), status: backend.status } : task;
       });
 
       // Reconcile already completed survey tasks as well as newly completed ones.
       // This covers tasks completed before the project card learned this rule.
       const surveyTask = materializedAuto.find(task => task.id.endsWith('-at2b') || task.id === 'at2b');
-      const surveyBackend = surveyTask && backendAuto.get(
-        `${surveyTask.project_id}:${surveyTask.stage}:${surveyTask.title}:${surveyTask.assignee_role}`,
-      );
+      const surveyBackend = surveyTask && backendAuto.get(taskKey(surveyTask));
       if (surveyTask && surveyBackend?.status === 'done' && !projectMap.get(surveyTask.project_id)?.sales.survey_completed_at) {
         const surveyFiles = await filesApi.getByTask(Number(surveyBackend.id)).catch(() => []);
         const surveyProject = projectMap.get(surveyTask.project_id);
@@ -1872,27 +1889,26 @@ export default function EngineerBoard() {
       localManual = activeLocalManual;
 
       const roleFilters = role ? ROLE_TASK_FILTER[role] : undefined;
-      let visibleAuto = projectTasks;
-      if (roleFilters) {
-        visibleAuto = projectTasks.filter(t => roleFilters.includes(t.assignee_role));
-      }
-
-      let allManual = [...backendManual.filter((task) => !(backendAuto.has(`${task.project_id}:${task.stage}:${task.title}:${task.assignee_role}`))), ...localManual];
       // Deduplicate by title+project_id (prefer backend)
       const seen = new Set(backendManual.map(t => `${t.project_id}:${t.title}`));
-      allManual = [...backendManual, ...localManual.filter(t => !seen.has(`${t.project_id}:${t.title}`))];
+      let allManual = [...backendManual, ...localManual.filter(t => !seen.has(`${t.project_id}:${t.title}`))];
 
-      if (roleFilters) {
-        allManual = allManual.filter(t => roleFilters.includes(t.assignee_role));
-      }
+      const currentEmployeeId = getStoredUser()?.employee_id;
+      allManual = allManual.filter(task => {
+        if (!isAssignedContractTask(task)) return !roleFilters || roleFilters.includes(task.assignee_role);
+        const backendId = task._backendId;
+        // The server checks access even for a task opened directly from a contract.
+        return task.assignee_employee_id === currentEmployeeId || role === 'admin'
+          || (role && MANAGEMENT_ROLES.includes(role)) || (requestedTask && backendId === requestedTask);
+      });
 
       const subtaskOverrides = getSubtaskOverrides();
       const statusOverrides = getTaskStatusOverrides();
 
       const combined = filterCancelledProjectTasks([...materializedAuto.filter(t => !roleFilters || roleFilters.includes(t.assignee_role)), ...allManual].map(task => {
-        const hasDeadline = Object.prototype.hasOwnProperty.call(deadlineOverrides, task.id);
+        const hasDeadline = !isAssignedContractTask(task) && Object.prototype.hasOwnProperty.call(deadlineOverrides, task.id);
         const hasSubtasks = Object.prototype.hasOwnProperty.call(subtaskOverrides, task.id);
-        const overrideStatus = statusOverrides[task.id];
+        const overrideStatus = task.source === 'manual' && task._backendId ? undefined : statusOverrides[task.id];
         return {
           ...task,
           status: overrideStatus || task.status,
@@ -1909,7 +1925,7 @@ export default function EngineerBoard() {
         const slot = isInstallationTask(t) ? 'installation_team' : TASK_ROLE_TO_ASSIGNEE[t.assignee_role];
         const emp = slot ? projectById.get(String(t.project_id))?.assignees?.[slot] : undefined;
         const mp = monthlyByTaskProject.get(String(t.project_id));
-        return emp?.name || (slot === 'engineer' ? mp?.engineer_name : undefined) || 'Не назначен';
+        return t.assignee_name || emp?.name || (slot === 'engineer' ? mp?.engineer_name : undefined) || 'Не назначен';
       };
 
       const currentEmployeeName = getStoredUser()?.name;
@@ -1921,9 +1937,8 @@ export default function EngineerBoard() {
         boardStatus: toBoardStatus(t.status),
         assigneeName: resolveAssigneeName(t),
       })));
-      const requestedTask = searchParams.get('task');
       if (requestedTask) {
-        const match = combined.find((task) => String(task.id) === requestedTask || String((task as ProjectTask & { _backendId?: string })._backendId) === requestedTask);
+        const match = assignedTasks.find((task) => String(task.id) === requestedTask || String(task._backendId) === requestedTask);
         if (match) {
           setSelectedTask({ task: match, boardStatus: toBoardStatus(match.status), assigneeName: resolveAssigneeName(match) });
           setSheetOpen(true);
@@ -1955,7 +1970,7 @@ export default function EngineerBoard() {
       && (task.id.endsWith('-at2b') || task.id === 'at2b');
     if (!isSurveyTask || status !== 'done') return;
 
-    const backendId = Number((task as ProjectTask & { _backendId?: string })._backendId);
+    const backendId = Number(task._backendId);
     const taskFiles = Number.isInteger(backendId) && backendId > 0
       ? await filesApi.getByTask(backendId).catch(() => [])
       : task.attachments || [];
@@ -1982,39 +1997,29 @@ export default function EngineerBoard() {
   };
 
   const handleDrop = (_e: React.DragEvent, targetStatus: BoardTaskStatus) => {
-    if (!draggedTask || draggedTask.boardStatus === targetStatus) {
-      setDraggedTask(null);
-      return;
-    }
-    const newTaskStatus: TaskStatus = targetStatus === 'done' ? 'done' : targetStatus === 'in_progress' ? 'in_progress' : 'todo';
-    const dragged = draggedTask;
-
-    // Update local state — both boardStatus and underlying task.status (for done styling)
-    setAllTasks(prev => prev.map(bt =>
-      bt.task.id === dragged.task.id
-        ? { ...bt, boardStatus: targetStatus, task: { ...bt.task, status: newTaskStatus } }
-        : bt
-    ));
-
-    // Persist override locally (for auto-tasks regenerated from project state)
-    saveTaskStatusOverride(dragged.task.id, newTaskStatus);
-
-    // For backend manual tasks — also persist via API
-    const backendId = (dragged.task as any)._backendId;
-    if (backendId) {
-      tasksApi.update(backendId, { status: newTaskStatus }).catch(e => {
-        console.warn('[EngineerBoard] Failed to persist task status', e);
-      });
-    }
-    void syncSurveyCompletion(dragged.task, newTaskStatus);
-
+    if (draggedTask) void handleStatusChange(draggedTask, targetStatus);
     setDraggedTask(null);
-    toast.success(`Задача перемещена в «${COLUMNS.find(c => c.key === targetStatus)?.label}»`);
   };
 
-  const handleStatusChange = (bt: BoardTask, targetStatus: BoardTaskStatus) => {
+  const handleStatusChange = async (bt: BoardTask, targetStatus: BoardTaskStatus) => {
     if (bt.boardStatus === targetStatus) return;
     const newTaskStatus: TaskStatus = targetStatus === 'done' ? 'done' : targetStatus === 'in_progress' ? 'in_progress' : 'todo';
+    const backendId = bt.task._backendId;
+    const contractTask = isAssignedContractTask(bt.task);
+
+    if (backendId) {
+      if (savingStatuses.current.has(backendId)) return;
+      savingStatuses.current.add(backendId);
+      try {
+        if (contractTask) await monthlyManualTasksApi.updateContractTaskStatus(backendId, newTaskStatus);
+        else await tasksApi.update(backendId, { status: newTaskStatus });
+      } catch {
+        toast.error('Не удалось сохранить статус задачи');
+        return;
+      } finally {
+        savingStatuses.current.delete(backendId);
+      }
+    }
 
     setAllTasks(prev => prev.map(b =>
       b.task.id === bt.task.id
@@ -2025,15 +2030,8 @@ export default function EngineerBoard() {
       ? { ...prev, boardStatus: targetStatus, task: { ...prev.task, status: newTaskStatus } }
       : prev);
 
-    saveTaskStatusOverride(bt.task.id, newTaskStatus);
-
-    const backendId = (bt.task as any)._backendId;
-    if (backendId) {
-      tasksApi.update(backendId, { status: newTaskStatus }).catch(e => {
-        console.warn('[EngineerBoard] Failed to persist task status', e);
-      });
-    }
-    void syncSurveyCompletion(bt.task, newTaskStatus);
+    if (!backendId || bt.task.source === 'auto') saveTaskStatusOverride(bt.task.id, newTaskStatus);
+    if (!contractTask) void syncSurveyCompletion(bt.task, newTaskStatus);
     toast.success(`Задача перемещена в «${COLUMNS.find(c => c.key === targetStatus)?.label}»`);
   };
 
@@ -2066,30 +2064,18 @@ export default function EngineerBoard() {
   };
 
   const handleCreateTask = async (task: ProjectTask) => {
-    // Save to backend
-    try {
-      await tasksApi.create({
-        project_id: Number(task.project_id),
-        title: task.title,
-        assignee_role: task.assignee_role,
-        status: task.status || 'todo',
-        priority: task.priority || 'medium',
-        stage: task.stage,
-        is_manual: true,
-        created_by: task.created_by || 'Директор',
-        deadline: task.deadline,
-      });
-      loadAllTasks(); // Refresh from backend
-    } catch (error) {
-      // A server-side duplicate conflict must not be copied into the local fallback store.
-      if (error instanceof Error && error.message.includes('API 409')) throw error;
-      // Fallback to localStorage
-      const stored = localStorage.getItem('manual_tasks');
-      const existing = stored ? JSON.parse(stored) : [];
-      const updated = [...existing, task];
-      localStorage.setItem('manual_tasks', JSON.stringify(updated));
-      loadAllTasks();
-    }
+    await tasksApi.create({
+      project_id: Number(task.project_id),
+      title: task.title.trim(),
+      assignee_role: task.assignee_role,
+      status: task.status,
+      priority: task.priority,
+      stage: task.stage,
+      is_manual: true,
+      created_by: getStoredUser()?.name || task.created_by,
+      deadline: task.deadline,
+    });
+    await loadAllTasks();
   };
 
   const handleDuplicateTask = (error: unknown) => {
@@ -2205,6 +2191,7 @@ export default function EngineerBoard() {
       )}
 
       <TaskDetailSheet
+        key={selectedTask?.task.id}
         bt={selectedTask}
         open={sheetOpen}
         onOpenChange={setSheetOpen}

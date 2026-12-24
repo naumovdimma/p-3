@@ -26,9 +26,28 @@ class FileController extends BaseApiController
         return $actions;
     }
 
+    public function checkAccess($action, $model = null, $params = [])
+    {
+        if ($model instanceof File && $model->task_id) {
+            $task = Task::findOne($model->task_id);
+            if (!$task) {
+                throw new \yii\web\NotFoundHttpException('Task not found');
+            }
+            AuthorizationService::requireTaskAccess($task, Yii::$app->params['currentUser']);
+        }
+    }
+
     public function prepareDataProvider(): \yii\data\ActiveDataProvider
     {
         $query = File::find();
+        if (!in_array(Yii::$app->params['currentUserRole'], AuthorizationService::FINANCE, true)) {
+            $employeeId = (int) Yii::$app->params['currentUser']->employee?->id;
+            $otherAssignments = Task::find()->select('id')
+                ->where(['>', 'project_id', Task::MONTHLY_PROJECT_OFFSET])
+                ->andWhere(['>', 'assignee_employee_id', 0])
+                ->andWhere(['<>', 'assignee_employee_id', $employeeId]);
+            $query->andWhere(['or', ['task_id' => null], ['not in', 'task_id', $otherAssignments]]);
+        }
         $projectId = Yii::$app->request->get('project_id');
         if ($projectId) {
             $query->andWhere(['project_id' => $projectId]);
@@ -47,7 +66,7 @@ class FileController extends BaseApiController
         }
         return new \yii\data\ActiveDataProvider([
             'query' => $query,
-            'sort' => ['defaultOrder' => ['created_at' => SORT_DESC]],
+            'sort' => ['defaultOrder' => ['created_at' => SORT_DESC, 'id' => SORT_DESC]],
             'pagination' => ['pageSize' => 100],
         ]);
     }
@@ -64,6 +83,9 @@ class FileController extends BaseApiController
         $model->entity_id = (int) Yii::$app->request->post('entity_id');
         $model->project_id = Yii::$app->request->post('project_id') ? (int) Yii::$app->request->post('project_id') : null;
         $model->task_id = Yii::$app->request->post('task_id') ? (int) Yii::$app->request->post('task_id') : null;
+        if ($model->entity_type === 'task' && !$model->task_id) {
+            $model->task_id = $model->entity_id;
+        }
         if ($model->task_id !== null) {
             $task = Task::findOne($model->task_id);
             if (!$task) {
@@ -72,7 +94,9 @@ class FileController extends BaseApiController
             if ($model->project_id !== null && (int) $task->project_id !== (int) $model->project_id) {
                 throw new \yii\web\ForbiddenHttpException('Task does not belong to project');
             }
-            $model->project_id = (int) $task->project_id;
+            AuthorizationService::requireTaskAccess($task, Yii::$app->params['currentUser']);
+            // Monthly tasks use a virtual project ID. Only task_id is a real foreign key here.
+            $model->project_id = $task->project_id > Task::MONTHLY_PROJECT_OFFSET ? null : (int) $task->project_id;
             $model->entity_type = 'task';
             $model->entity_id = (int) $task->id;
         }
@@ -182,6 +206,7 @@ class FileController extends BaseApiController
             throw new \yii\web\NotFoundHttpException('File not found');
         }
 
+        $this->checkAccess('delete', $file);
         $objectId = ProjectStorageService::objectIdFromPath($file->path);
         if ($objectId) {
             try {
@@ -230,6 +255,7 @@ class FileController extends BaseApiController
     {
         $file = File::findOne($id);
         if (!$file) throw new \yii\web\NotFoundHttpException('File not found');
+        $this->checkAccess('move', $file);
         $folderId = Yii::$app->request->post('folder_id');
         if ($folderId !== null && $folderId !== '' && !ctype_digit((string) $folderId)) throw new \yii\web\BadRequestHttpException('folder_id must be numeric or null');
         if ($folderId !== null && $folderId !== '') {

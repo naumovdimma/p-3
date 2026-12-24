@@ -95,12 +95,12 @@ export function ActivationStageDetail({ project, onProjectUpdate }: Props) {
   };
 
   const handleFileUpload = (field: keyof typeof impl) => {
-    updateImpl({ [field]: true } as any);
+    updateImpl({ [field]: true });
     toast.success('Файл загружен');
   };
 
   const handleFileDelete = (field: keyof typeof impl) => {
-    updateImpl({ [field]: false } as any);
+    updateImpl({ [field]: false });
     toast.success('Файл удалён');
   };
 

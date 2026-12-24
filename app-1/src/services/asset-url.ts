@@ -28,8 +28,7 @@ export function resolveBackendAssetUrl(value?: string | null): string | undefine
   // avoids relying on a compile-time backend URL in the static bundle.
   if (import.meta.env.PROD) return relativePath;
 
-  // In development/preview, Vite proxies /api but not /uploads, so keep file
-  // links on the directly configured Backend origin.
+  // Use the configured backend when available. Local Vite also proxies /uploads.
   const configuredOrigin = getBackendOrigin();
   const frontendOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const backendOrigin = configuredOrigin || frontendOrigin;

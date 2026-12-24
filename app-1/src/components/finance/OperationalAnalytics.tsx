@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from '@/lib/router-compat';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -96,19 +96,26 @@ export function OperationalAnalytics() {
   const showFunnel = !role || FUNNEL_ROLES.includes(role);
   const fullScope = !role || FULL_SCOPE_ROLES.includes(role);
 
-  const load = async () => {
+  const [unavailable, setUnavailable] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
     setLoading(true);
-    const [p, m] = await Promise.all([projectsApi.getAll(), refreshMonthly()]);
-    setProjects(p);
-    setMonthly(m);
-    setLoading(false);
-  };
-
-  useEffect(() => { void load(); }, [tick]);
+    Promise.allSettled([projectsApi.getAll(), refreshMonthly()]).then(([p, m]) => {
+      if (!active) return;
+      const missing: string[] = [];
+      if (p.status === 'fulfilled') setProjects(p.value);
+      else { setProjects([]); missing.push('проекты'); }
+      if (m.status === 'fulfilled') setMonthly(m.value);
+      else { setMonthly([]); missing.push('договоры'); }
+      setUnavailable(missing);
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, [tick]);
   useEffect(() => subscribeMonthly(() => setMonthly(monthlyApi.list())), []);
 
   /** «Мои объекты»: проект/ТО, где текущий сотрудник указан в команде. */
-  const isMine = (p: Project): boolean => {
+  const isMine = useCallback((p: Project): boolean => {
     if (!user) return false;
     const values = Object.values(p.assignees || {});
     return values.some((a) => {
@@ -118,7 +125,7 @@ export function OperationalAnalytics() {
       if (user.email && emp.email && emp.email.toLowerCase() === user.email.toLowerCase()) return true;
       return !!user.name && emp.name === user.name;
     });
-  };
+  }, [user]);
 
   const scoped = useMemo(() => {
     if (fullScope) return { projects, monthly };
@@ -129,7 +136,7 @@ export function OperationalAnalytics() {
         || (!!user?.name && m.engineer_name === user.name),
       ),
     };
-  }, [projects, monthly, fullScope, user]);
+  }, [projects, monthly, fullScope, user, isMine]);
 
   const data = useMemo(() => {
     const overrides = getTaskStatusOverrides();
@@ -220,6 +227,12 @@ export function OperationalAnalytics() {
           Обновить
         </Button>
       </div>
+
+      {unavailable.length > 0 && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Показатели неполные. Не удалось загрузить {unavailable.join(' и ')}.
+        </p>
+      )}
 
       {/* KPI */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">

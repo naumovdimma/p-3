@@ -82,9 +82,10 @@ export function ChatThread({ conversation, onChanged, onToggleInfo, infoOpen, on
     [messages],
   );
 
+  const conversationId = conversation?.id;
   useEffect(() => {
-    if (conversation) markRead(conversation.id);
-  }, [conversation?.id]);
+    if (conversationId) markRead(conversationId);
+  }, [conversationId, conversation?.lastMessage?.id]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });

@@ -22,6 +22,8 @@ export interface TaskAttachment {
 }
 
 export interface ProjectTask {
+  /** Persisted task identifier, separate from the generated UI key. */
+  _backendId?: string;
   id: string;
   project_id: string;
   project_title: string;
@@ -30,6 +32,7 @@ export interface ProjectTask {
   assignee_role: string;
   /** Конкретный сотрудник-исполнитель (если выбран при постановке) */
   assignee_name?: string;
+  assignee_employee_id?: number;
   status: TaskStatus;
   blocking: boolean;
   stage: KanbanColumn;

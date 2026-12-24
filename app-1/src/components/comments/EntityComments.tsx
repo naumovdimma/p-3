@@ -79,7 +79,7 @@ export const EntityComments = forwardRef<EntityCommentsHandle, Props>(function E
 
   const submit = async () => {
     const value = text.trim();
-    if (!value || sending) return;
+    if (!value || sending || !role) return;
     setSending(true);
     setError(null);
     try {

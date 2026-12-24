@@ -151,11 +151,11 @@ export async function fetchProjectActivity(
 
   const ids = projectIds.slice(0, 40);
   const [tasks, ...perProject] = await Promise.all([
-    tasksApi.getAll({ status: 'done' }).catch(() => [] as any[]),
+    tasksApi.getAll({ status: 'done' }).catch(() => null),
     ...ids.map(async (id) => {
       const [files, comments] = await Promise.all([
-        filesApi.getByProject(id).catch(() => [] as any[]),
-        commentsApi.getByProject(id).catch(() => [] as any[]),
+        filesApi.getByProject(id).catch(() => null),
+        commentsApi.getByProject(id).catch(() => null),
       ]);
       return { id, files, comments };
     }),
@@ -167,12 +167,12 @@ export async function fetchProjectActivity(
   };
 
   perProject.forEach(({ id, files, comments }) => {
-    files.forEach((f: any) => push(
+    files?.forEach((f) => push(
       id,
       f.updated_at || f.created_at,
       `Загружен файл «${f.original_name || f.name || 'без имени'}»`,
     ));
-    comments.forEach((c: any) => push(
+    comments?.forEach((c) => push(
       id,
       c.updated_at || c.created_at,
       `Комментарий${c.author_name ? ` — ${c.author_name}` : ''}: ${String(c.text || '').slice(0, 80)}`,
@@ -180,7 +180,7 @@ export async function fetchProjectActivity(
   });
 
   const idSet = new Set(ids);
-  (tasks || []).forEach((t: any) => {
+  tasks?.forEach((t) => {
     const pid = String(t.project_id ?? '');
     if (!idSet.has(pid)) return;
     push(pid, t.updated_at || t.created_at, `Задача выполнена: ${t.title || ''}`.trim());

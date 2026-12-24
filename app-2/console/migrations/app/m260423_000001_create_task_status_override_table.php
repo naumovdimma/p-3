@@ -22,7 +22,7 @@ class m260423_000001_create_task_status_override_table extends Migration
             'status' => $this->string(20)->notNull(),
             'updated_by' => $this->string(100)->defaultValue(null),
             'created_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP'),
-            'updated_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'),
+            'updated_at' => $this->timestamp()->defaultExpression($this->db->driverName === 'mysql' ? 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP' : 'CURRENT_TIMESTAMP'),
             'PRIMARY KEY(task_id)',
         ], $tableOptions);
 

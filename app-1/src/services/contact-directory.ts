@@ -22,7 +22,7 @@ const CUSTOMER_SOURCE_LABEL: Record<string, string> = {
 
 export async function loadContactDirectory(): Promise<ContactDirectory> {
   const [leads, objects] = await Promise.all([
-    getLeads().catch(() => []),
+    getLeads().catch(() => null),
     Promise.resolve(objectsApi.list()),
   ]);
 
@@ -104,7 +104,7 @@ export async function loadContactDirectory(): Promise<ContactDirectory> {
     });
   });
 
-  leads.forEach((lead) => {
+  leads?.forEach((lead) => {
     const name = (lead.client_name || '').trim();
     if (!name) return;
     const phones = contactValuesList(lead.client_phone, lead.phones);

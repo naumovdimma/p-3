@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from '@/lib/router-compat';
+import type { BackendLead } from '@/services/api-records';
 import { Project, KanbanColumn, Employee, ProjectClosure } from '@/types/project';
 import { projectsApi, employeesApi, timelineApi } from '@/services/api';
 import { commentsApi, leadsApi } from '@/services/api-extended';
@@ -21,7 +22,7 @@ const AGENT_COLUMNS: KanbanColumn[] = ['incoming', 'sales_quiz', 'cp_approval', 
 const normalizeText = (value: unknown) => String(value ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 const normalizePhone = (value: unknown) => String(value ?? '').replace(/\D/g, '');
 
-const isLeadLinkedToProject = (lead: any, project: Project) => {
+const isLeadLinkedToProject = (lead: BackendLead, project: Project) => {
   if (lead?.project_id != null && String(lead.project_id) === String(project.id)) return true;
   if ((project as Project & { lead_id?: string | number }).lead_id != null && String((project as Project & { lead_id?: string | number }).lead_id) === String(lead?.id)) return true;
 
@@ -67,7 +68,7 @@ export function KanbanBoard() {
   const [sortKey, setSortKey] = useState<SortKey>('priority');
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
   // Лиды агента. null = ещё не загружено
-  const [agentLeads, setAgentLeads] = useState<any[] | null>(null);
+  const [agentLeads, setAgentLeads] = useState<BackendLead[] | null>(null);
 
 
   useEffect(() => {
@@ -88,7 +89,7 @@ export function KanbanBoard() {
   useEffect(() => {
     if (!isAgent) { setAgentLeads(null); return; }
     leadsApi.getAll()
-      .then((leads: any[]) => {
+      .then((leads: BackendLead[]) => {
         const myLeads = leads.filter(l => {
           if (user?.id != null && l.agent_user_id != null) {
             return Number(l.agent_user_id) === Number(user.id);
@@ -140,26 +141,30 @@ export function KanbanBoard() {
     setDraggedProject(project);
   };
 
+  const pendingMoves = useRef(new Set<string>());
+  const moveProject = async (projectId: string, column: KanbanColumn) => {
+    if (pendingMoves.current.has(projectId)) return;
+    pendingMoves.current.add(projectId);
+    try {
+      const saved = await projectsApi.updateColumn(projectId, column);
+      const applyMove = (p: Project) => p.id === projectId ? { ...p, column: saved.column } : p;
+      setProjects(prev => prev.map(applyMove));
+      setSelectedProject(prev => prev && applyMove(prev));
+      toast.success(`Проект перемещён в «${COLUMN_LABELS[saved.column]}»`);
+    } catch {
+      toast.error('Не удалось изменить этап проекта. Попробуйте ещё раз.');
+    } finally {
+      pendingMoves.current.delete(projectId);
+    }
+  };
+
   const handleDrop = (_e: React.DragEvent, targetColumn: KanbanColumn) => {
     if (!draggedProject || draggedProject.column === targetColumn) {
       setDraggedProject(null);
       return;
     }
 
-    const fromCol = draggedProject.column;
-    setProjects(prev =>
-      prev.map(p =>
-        p.id === draggedProject.id ? { ...p, column: targetColumn } : p
-      )
-    );
-    projectsApi.updateColumn(draggedProject.id, targetColumn);
-    timelineApi.create({
-      project_id: Number(draggedProject.id),
-      action: `Перемещён в «${COLUMN_LABELS[targetColumn]}»`,
-      from_column: fromCol,
-      to_column: targetColumn,
-      user_name: 'Система',
-    }).catch(() => {});
+    void moveProject(draggedProject.id, targetColumn);
     setDraggedProject(null);
   };
 
@@ -296,21 +301,7 @@ export function KanbanBoard() {
             throw e;
           }
         }}
-        onMoveToColumn={(projectId, column) => {
-          const fromCol = selectedProject?.column;
-          setProjects(prev => prev.map(p => p.id === projectId ? { ...p, column } : p));
-          if (selectedProject?.id === projectId) {
-            setSelectedProject(prev => prev ? { ...prev, column } : prev);
-          }
-          projectsApi.updateColumn(projectId, column);
-          timelineApi.create({
-            project_id: Number(projectId),
-            action: `Перемещён в «${COLUMN_LABELS[column]}»`,
-            from_column: fromCol,
-            to_column: column,
-            user_name: 'Система',
-          }).catch(() => {});
-        }}
+        onMoveToColumn={moveProject}
         onCloseProject={async (projectId, closure) => {
           const current = projects.find(p => p.id === projectId);
           if (!current) throw new Error('Проект не найден');
@@ -322,7 +313,7 @@ export function KanbanBoard() {
             : closure.disposition === 'work_completed' ? 'completed' : 'cancelled';
           const updated = await projectsApi.update(projectId, {
             column,
-            aftercare: { ...current.aftercare, closure },
+            aftercare: { ...current.aftercare, claims: current.aftercare?.claims ?? [], closure },
           });
           setProjects(prev => prev.map(p => p.id === projectId ? updated : p));
           setSelectedProject(null);

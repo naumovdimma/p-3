@@ -31,12 +31,12 @@ export function ExecutiveDocsStageDetail({ project, onProjectUpdate }: Props) {
   };
 
   const handleFileUpload = (field: keyof typeof ho) => {
-    updateHandover({ [field]: true } as any);
+    updateHandover({ [field]: true });
     toast.success('Документ загружен');
   };
 
   const handleFileDelete = (field: keyof typeof ho) => {
-    updateHandover({ [field]: false } as any);
+    updateHandover({ [field]: false });
     toast.success('Документ удалён');
   };
 

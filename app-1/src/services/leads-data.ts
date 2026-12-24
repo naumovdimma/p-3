@@ -1,3 +1,4 @@
+import type { BackendLead, BackendProject, BackendEmployee } from './api-records';
 import type { Lead } from '@/types/lead';
 import type { KanbanColumn, Project } from '@/types/project';
 import { http, isBackendAvailable } from '@/services/http-client';
@@ -8,7 +9,7 @@ const managers: { id: string; name: string }[] = [];
 
 // ── Backend-aware API ──
 
-function backendToLead(raw: any): Lead {
+function backendToLead(raw: BackendLead): Lead {
   const reqNum = raw.request_number || (raw.id != null ? `LD-${String(raw.id).padStart(4, '0')}` : '');
   let workDirections: string[] = [];
   if (Array.isArray(raw.work_directions)) {
@@ -83,13 +84,13 @@ export async function getLeads(): Promise<Lead[]> {
   // Leads are persisted in the CRM backend. Returning the empty in-memory
   // fallback after a temporary outage made the page claim that no leads
   // existed, so let the caller show a loading/error state and retry instead.
-  const data = await http.get<any[]>('/lead');
+  const data = await http.getAll<BackendLead>('/lead');
   return data.map(backendToLead);
 }
 
 // Map frontend Lead fields to backend DB columns
-function leadToBackend(lead: Partial<Lead>): Record<string, any> {
-  const payload: Record<string, any> = {};
+function leadToBackend(lead: Partial<Lead>): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
   if (lead.client_name !== undefined) payload.name = lead.client_name;
   if (lead.client_phone !== undefined) payload.phone = lead.client_phone;
   if (lead.client_email !== undefined) payload.email = normalizeEmailValue(lead.client_email);
@@ -120,13 +121,13 @@ function leadToBackend(lead: Partial<Lead>): Record<string, any> {
 
 export async function createLead(lead: Partial<Lead>): Promise<Lead> {
   if (!(await isBackendAvailable())) throw new Error('Сервер недоступен');
-  const res = await http.post<any>('/lead', leadToBackend(lead));
+  const res = await http.post<BackendLead>('/lead', leadToBackend(lead));
   return backendToLead(res);
 }
 
 export async function updateLead(id: string, data: Partial<Lead>): Promise<Lead> {
   if (!(await isBackendAvailable())) throw new Error('Сервер недоступен');
-  const res = await http.patch<any>(`/lead/${id}`, leadToBackend(data));
+  const res = await http.patch<BackendLead>(`/lead/${id}`, leadToBackend(data));
   return backendToLead(res);
 }
 
@@ -168,7 +169,7 @@ export async function convertLead(
   const payload: Record<string, number> = {};
   if (projectId) payload.project_id = Number(projectId);
   if (objectId) payload.object_id = Number(objectId);
-  const res = await http.post<{ lead: unknown; project: unknown; conversion?: LeadConversionSummary }>(
+  const res = await http.post<{ lead: BackendLead; project: BackendProject; conversion?: LeadConversionSummary }>(
     `/lead/${leadId}/convert`,
     payload,
   );
@@ -182,10 +183,10 @@ export async function convertLead(
 export async function getManagers(): Promise<{ id: string; name: string }[]> {
   if (await isBackendAvailable()) {
     try {
-      const data = await http.get<any[]>('/employee');
+      const data = await http.getAll<BackendEmployee>('/employee');
       return data
-        .filter((e: any) => e.role === 'head_manager' || e.primary_role === 'head_manager')
-        .map((e: any) => ({ id: String(e.id), name: e.name }));
+        .filter((e) => e.role === 'head_manager' || e.primary_role === 'head_manager')
+        .map((e) => ({ id: String(e.id), name: e.name }));
     } catch {
       // fallback
     }

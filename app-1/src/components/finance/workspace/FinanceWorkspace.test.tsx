@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DocumentsTab } from './DocumentsTab';
 import { FinanceWorkspace } from './FinanceWorkspace';
@@ -42,16 +42,32 @@ vi.mock('@/services/finance-plans', () => ({
   },
 }));
 
+// Flush the initial contract and payment requests before interacting with the tabs.
+async function renderWorkspace() {
+  await act(async () => { render(<FinanceWorkspace />); });
+}
+
 describe('FinanceWorkspace', () => {
   beforeAll(() => {
+    // The sample invoices, contracts and completed payments belong to October 2026.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 9, 22, 12));
+    // jsdom has no layout engine. Give the planning chart a real drawing area.
     vi.stubGlobal('ResizeObserver', class {
-      observe() {}
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        const contentRect = { ...target.getBoundingClientRect(), width: 800, height: 320 };
+        this.callback([{ target, contentRect } as ResizeObserverEntry], this);
+      }
       unobserve() {}
       disconnect() {}
     });
   });
 
-  afterAll(() => vi.unstubAllGlobals());
+  afterAll(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -61,8 +77,8 @@ describe('FinanceWorkspace', () => {
     crmProjectTestData.fail = false;
   });
 
-  it('shows the compact finance workspace and defaults to payments', () => {
-    render(<FinanceWorkspace />);
+  it('shows the compact finance workspace and defaults to payments', async () => {
+    await renderWorkspace();
 
     // Section titles are rendered by the shared top app header, not repeated in page content.
     expect(screen.queryByRole('heading', { name: 'Финансы' })).not.toBeInTheDocument();
@@ -79,8 +95,22 @@ describe('FinanceWorkspace', () => {
     expect(screen.getByRole('tab', { name: /Планирование/ })).toBeInTheDocument();
   });
 
-  it('keeps completed 1C transactions in the factual register', () => {
-    render(<FinanceWorkspace />);
+  it('keeps the plan form available in a month without accounting examples', async () => {
+    const original = new Date();
+    try {
+      vi.setSystemTime(new Date(2027, 0, 1, 0, 15));
+      await renderWorkspace();
+      expect(await screen.findByText('Плановых операций пока нет')).toBeInTheDocument();
+      expect(screen.getByText('Фактических операций за период нет')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Добавить плановый платёж' }));
+      expect(screen.getByLabelText('Плановая дата')).toHaveValue('2027-01-01');
+    } finally {
+      vi.setSystemTime(original);
+    }
+  });
+
+  it('keeps completed 1C transactions in the factual register', async () => {
+    await renderWorkspace();
     expect(screen.getByRole('heading', { name: /Фактические операции/ })).toBeInTheDocument();
     const accountingTable = screen.getAllByRole('table')[0];
     expect(accountingTable).toHaveTextContent('ООО «ЛогистикПро»');
@@ -89,7 +119,7 @@ describe('FinanceWorkspace', () => {
   });
 
   it('shows the management metrics and attention shortcuts for the selected period', async () => {
-    render(<FinanceWorkspace />);
+    await renderWorkspace();
     const summary = screen.getByRole('region', { name: 'Сводка финансового контроля' });
 
     expect(within(summary).getByText('Договоров в контроле')).toBeInTheDocument();
@@ -101,7 +131,7 @@ describe('FinanceWorkspace', () => {
   });
 
   it('opens the closing register with its documents filter from the summary', async () => {
-    render(<FinanceWorkspace />);
+    await renderWorkspace();
     fireEvent.click(screen.getByRole('button', { name: /Ожидают документов/ }));
     await waitFor(() => expect(screen.getByRole('tab', { name: /Договоры и закрытия/ })).toHaveAttribute('aria-selected', 'true'));
     const filters = screen.getAllByRole('group', { name: 'Быстрые фильтры' });
@@ -116,7 +146,7 @@ describe('FinanceWorkspace', () => {
       plannedDate: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`,
       status: 'planned', source: 'CRM',
     }];
-    render(<FinanceWorkspace />);
+    await renderWorkspace();
     const summary = screen.getByRole('region', { name: 'Сводка финансового контроля' });
 
     expect(await within(summary).findByText('1 · план CRM')).toBeInTheDocument();
@@ -133,7 +163,7 @@ describe('FinanceWorkspace', () => {
   });
 
   it('creates, edits, and cancels a CRM plan separately from demo examples', async () => {
-    render(<FinanceWorkspace />);
+    await renderWorkspace();
     fireEvent.click(await screen.findByRole('button', { name: 'Добавить плановый платёж' }));
     fireEvent.change(screen.getByPlaceholderText('Название контрагента'), { target: { value: 'ООО «План»' } });
     fireEvent.change(screen.getByLabelText('Сумма, ₽'), { target: { value: '45000' } });
@@ -163,12 +193,15 @@ describe('FinanceWorkspace', () => {
       lifecycle_state: 'active', status: 'recurring', cycles: [],
     }];
 
-    render(<FinanceWorkspace />);
+    await renderWorkspace();
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Договоры и закрытия/ }), { button: 0 });
 
     expect((await screen.findAllByText(/ООО «Тест CRM»/)).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Ежемесячное обслуживание').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Нет данных').length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('Расчётный месяц'), { target: { value: '2026-12' } });
+    expect(await screen.findByRole('button', { name: /Договоров в контроле 1 .*CRM: 1 · демо: 0/ })).toBeVisible();
+    expect(screen.getByRole('heading', { name: /Контроль закрытий.*1$/ })).toBeVisible();
   });
 
   it('renders the CRM service list, document register, and project finance tabs', async () => {
@@ -176,7 +209,7 @@ describe('FinanceWorkspace', () => {
       id: 'crm-project-1', request_number: 'PRJ-001', title: 'Существующий проект CRM',
       client_name: 'ООО «Клиент CRM»',
     }];
-    render(<FinanceWorkspace />);
+    await renderWorkspace();
 
     const activateTab = async (label: RegExp) => {
       const tab = screen.getByRole('tab', { name: label });
@@ -200,7 +233,7 @@ describe('FinanceWorkspace', () => {
 
   it('keeps demo project rows visible when the CRM project list fails', async () => {
     crmProjectTestData.fail = true;
-    render(<FinanceWorkspace />);
+    await renderWorkspace();
     const projectsTab = screen.getByRole('tab', { name: /Финансы проектов/ });
     fireEvent.mouseDown(projectsTab, { button: 0 });
     await waitFor(() => expect(projectsTab).toHaveAttribute('aria-selected', 'true'));
@@ -210,7 +243,7 @@ describe('FinanceWorkspace', () => {
   });
 
   it('shows simulated 1C documents in the main document register', async () => {
-    render(<FinanceWorkspace />);
+    await renderWorkspace();
     const documentsTab = screen.getByRole('tab', { name: /Документы/ });
     fireEvent.mouseDown(documentsTab, { button: 0 });
     await waitFor(() => expect(documentsTab).toHaveAttribute('aria-selected', 'true'));
@@ -220,7 +253,7 @@ describe('FinanceWorkspace', () => {
   });
 
   it('does not offer accounting-close actions and marks 1C data as unavailable', async () => {
-    render(<FinanceWorkspace />);
+    await renderWorkspace();
     const closingTab = screen.getByRole('tab', { name: /Договоры и закрытия/ });
     fireEvent.mouseDown(closingTab, { button: 0 });
     await waitFor(() => expect(closingTab).toHaveAttribute('aria-selected', 'true'));
@@ -240,7 +273,7 @@ describe('FinanceWorkspace', () => {
       id: 'pressure-plan', direction: 'expense', counterparty: 'Поставщик CRM', purpose: 'Закупка',
       projectName: 'Проект CRM', contractNo: '', amount: 1000, plannedDate, status: 'planned', source: 'CRM',
     }];
-    render(<FinanceWorkspace />);
+    await renderWorkspace();
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Планирование/ }), { button: 0 });
     await waitFor(() => expect(screen.getByRole('tab', { name: /Планирование/ })).toHaveAttribute('aria-selected', 'true'));
     expect(await screen.findByRole('heading', { name: 'Платёжный календарь' })).toBeInTheDocument();
@@ -261,7 +294,7 @@ describe('FinanceWorkspace', () => {
       plannedDate: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
       status: 'planned', source: 'CRM',
     }];
-    render(<FinanceWorkspace />);
+    await renderWorkspace();
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Планирование/ }), { button: 0 });
 
     expect(await screen.findByText('Плановый клиент CRM')).toBeInTheDocument();
@@ -271,7 +304,7 @@ describe('FinanceWorkspace', () => {
   });
 
   it('fills planning totals and the movement chart with labeled demo values when CRM plans are empty', async () => {
-    render(<FinanceWorkspace />);
+    await renderWorkspace();
     const planningTab = screen.getByRole('tab', { name: /Планирование/ });
     fireEvent.mouseDown(planningTab, { button: 0 });
     await waitFor(() => expect(planningTab).toHaveAttribute('aria-selected', 'true'));

@@ -15,7 +15,7 @@ class m260415_000005_create_project_stage_data_table extends Migration
             'project_id' => $this->integer()->notNull(),
             'stage' => $this->string(50)->notNull(),
             'data' => 'JSON NULL',
-            'updated_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'),
+            'updated_at' => $this->timestamp()->defaultExpression($this->db->driverName === 'mysql' ? 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP' : 'CURRENT_TIMESTAMP'),
         ], $tableOptions);
 
         $this->addForeignKey('fk_stage_data_project', '{{%project_stage_data}}', 'project_id', '{{%project}}', 'id', 'CASCADE');

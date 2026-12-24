@@ -24,6 +24,7 @@ class EmployeeController extends BaseApiController
         }
         return new \yii\data\ActiveDataProvider([
             'query' => $query,
+            'sort' => ['defaultOrder' => ['id' => SORT_ASC]],
             'pagination' => ['pageSize' => 100],
         ]);
     }

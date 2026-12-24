@@ -27,6 +27,10 @@ export function monthlyProjectsForClosingMonth(projects: MonthlyProject[], month
     && project.contract_start_date <= monthEnd && project.contract_end_date >= monthStart);
 }
 
+export function localDateKey(date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 export function currentPeriod(mode: PeriodRange['mode'] = 'month'): PeriodRange {
   const now = new Date();
   const year = now.getFullYear();
@@ -37,8 +41,7 @@ export function currentPeriod(mode: PeriodRange['mode'] = 'month'): PeriodRange 
     : mode === 'quarter' ? new Date(year, Math.floor(month / 3) * 3, 1) : monthStart;
   const end = mode === 'year' ? new Date(year, 11, 31)
     : mode === 'quarter' ? new Date(year, Math.floor(month / 3) * 3 + 3, 0) : monthEnd;
-  const iso = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-  return { mode, start: iso(start), end: iso(end) };
+  return { mode, start: localDateKey(start), end: localDateKey(end) };
 }
 
 export const paymentStatusLabels = {

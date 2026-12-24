@@ -280,7 +280,7 @@ export function AftercareStageDetail({ project, onProjectUpdate }: Props) {
             ? project.sites.map((s, i) => ({ id: `pa_${i}`, address: s.address, object_id: s.object_id }))
             : project.address
               ? [{ id: 'pa_0', address: project.address, object_id: project.object_id }]
-              : []) as any,
+              : []),
         }}
         onCreated={(created) => {
           update({ monthly_project_id: created.id, upsell_status: 'in_progress' });

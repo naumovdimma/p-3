@@ -40,7 +40,7 @@ class m260501_000001_create_monthly_project_tables extends Migration
             'cp' => $this->text()->defaultValue(null),
             'notes' => $this->text()->defaultValue(null),
             'created_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP'),
-            'updated_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'),
+            'updated_at' => $this->timestamp()->defaultExpression($this->db->driverName === 'mysql' ? 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP' : 'CURRENT_TIMESTAMP'),
         ], $tableOptions);
 
         $this->createIndex('idx_monthly_project_request', '{{%monthly_project}}', 'request_number', true);
@@ -79,7 +79,7 @@ class m260501_000001_create_monthly_project_tables extends Migration
             'is_first' => $this->boolean()->notNull()->defaultValue(false),
             'survey' => $this->text()->defaultValue(null),
             'created_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP'),
-            'updated_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'),
+            'updated_at' => $this->timestamp()->defaultExpression($this->db->driverName === 'mysql' ? 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP' : 'CURRENT_TIMESTAMP'),
         ], $tableOptions);
 
         $this->createIndex(

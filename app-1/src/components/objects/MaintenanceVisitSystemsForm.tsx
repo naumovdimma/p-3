@@ -355,7 +355,7 @@ export function MaintenanceVisitSystemsForm({
               checked={accountUnavailable}
               onCheckedChange={checked => {
                 const next = setRspiPersonalAccountUnavailable(data, checked);
-                onUpdate('to_rspi_lk_not_working', next.to_rspi_lk_not_working);
+                onUpdate('to_rspi_lk_not_working', next.to_rspi_lk_not_working ?? checked);
                 onUpdate('to_rspi_logs', next.to_rspi_logs ?? '');
                 onUpdate('to_rspi_log_seconds', next.to_rspi_log_seconds ?? '');
               }}

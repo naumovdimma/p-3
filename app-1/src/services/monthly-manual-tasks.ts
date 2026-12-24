@@ -1,10 +1,18 @@
 // Ручные задачи по договорам ТО («Ежемесячные услуги»).
 // Хранятся в общей таблице задач: project_id = MONTHLY_ID_OFFSET + id договора.
 
+import type { BackendTask } from './api-records';
 import { tasksApi } from '@/services/api-extended';
 import { MONTHLY_ID_OFFSET } from '@/services/monthly-projects';
+import { http } from '@/services/http-client';
 
 export type MonthlyTaskPriority = 'low' | 'medium' | 'high' | 'critical';
+
+export interface ContractTaskAssignee {
+  id: number;
+  name: string;
+  assignee_role: string;
+}
 
 export interface MonthlyManualTask {
   id: string;
@@ -13,6 +21,7 @@ export interface MonthlyManualTask {
   description?: string;
   assignee_role: string;
   assignee_name?: string;
+  assignee_employee_id?: number;
   priority: MonthlyTaskPriority;
   deadline?: string | null;
   status: 'todo' | 'in_progress' | 'done';
@@ -69,7 +78,7 @@ export function subscribeMonthlyManualTasks(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-function mapTask(t: any): MonthlyManualTask | null {
+function mapTask(t: BackendTask): MonthlyManualTask | null {
   const pid = Number(t.project_id);
   if (!Number.isFinite(pid) || pid < MONTHLY_ID_OFFSET) return null;
   const desc: string = t.description || '';
@@ -86,6 +95,7 @@ function mapTask(t: any): MonthlyManualTask | null {
     description: body || undefined,
     assignee_role: t.assignee_role,
     assignee_name: nameLine ? nameLine.slice(NAME_PREFIX.length).trim() : undefined,
+    assignee_employee_id: Number(t.assignee_employee_id) || undefined,
     priority: (t.priority || 'medium') as MonthlyTaskPriority,
     deadline: t.deadline || null,
     status: (t.status || 'todo') as MonthlyManualTask['status'],
@@ -96,6 +106,37 @@ function mapTask(t: any): MonthlyManualTask | null {
 
 
 export const monthlyManualTasksApi = {
+  contractAssignees: () => http.get<ContractTaskAssignee[]>('/task/contract-assignees'),
+
+  async listForContract(contractId: string): Promise<MonthlyManualTask[]> {
+    const records = await http.getAll<BackendTask>('/task', {
+      project_id: MONTHLY_ID_OFFSET + Number(contractId),
+    });
+    return records.map(mapTask).filter((task): task is MonthlyManualTask => task !== null);
+  },
+
+  async assignFromContract(input: {
+    monthly_project_id: string;
+    title: string;
+    description?: string;
+    assignee_employee_id: number;
+    deadline: string;
+    priority: MonthlyTaskPriority;
+  }): Promise<MonthlyManualTask> {
+    const record = await http.post<BackendTask>('/task/contract', input);
+    const task = mapTask(record);
+    if (!task) throw new Error('В ответе отсутствует задача договора');
+    cache = [task, ...cache.filter((entry) => entry.id !== task.id)];
+    emit();
+    return task;
+  },
+
+  async updateContractTaskStatus(id: string, status: MonthlyManualTask['status']): Promise<void> {
+    await http.patch(`/task/${id}`, { status });
+    cache = cache.map((task) => (task.id === id ? { ...task, status } : task));
+    emit();
+  },
+
   isLoaded: () => loaded,
 
   list: (): MonthlyManualTask[] => cache,

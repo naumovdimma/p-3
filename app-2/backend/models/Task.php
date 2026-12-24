@@ -12,6 +12,12 @@ class Task extends ActiveRecord
 {
     public const VISIBILITY_ACTIVE = 'active';
     public const VISIBILITY_MERGED = 'merged';
+    public const MONTHLY_PROJECT_OFFSET = 9_000_000;
+
+    public function isAssignedContractTask(): bool
+    {
+        return (int) $this->project_id > self::MONTHLY_PROJECT_OFFSET && (int) $this->assignee_employee_id > 0;
+    }
 
     public static function tableName(): string
     {
@@ -95,7 +101,7 @@ class Task extends ActiveRecord
                 $this->assignee_role
             );
         }
-        if (InstallerAssignmentService::isInstallationTask($this)) {
+        if ((int) $this->project_id < self::MONTHLY_PROJECT_OFFSET && InstallerAssignmentService::isInstallationTask($this)) {
             $assignee = ProjectAssignee::findOne(['project_id' => $this->project_id, 'role_slot' => 'installation_team']);
             if ($assignee) $this->assignee_employee_id = $assignee->employee_id;
         }
@@ -115,7 +121,9 @@ class Task extends ActiveRecord
         }
         // Notify all employees whose primary_role matches the task's assignee_role
         try {
-            $project = Project::findOne($this->project_id);
+            $project = $this->isAssignedContractTask()
+                ? MonthlyProject::findOne((int) $this->project_id - self::MONTHLY_PROJECT_OFFSET)
+                : Project::findOne($this->project_id);
             $projectName = $project && trim((string) $project->title) !== ''
                 ? $project->title
                 : ('Проект #' . $this->project_id);
@@ -125,6 +133,9 @@ class Task extends ActiveRecord
                     'body' => $projectName, 'link' => "/tasks?task={$this->id}",
                     'entity_type' => 'task', 'entity_id' => (int) $this->id,
                 ]);
+            }
+            if ($this->isAssignedContractTask()) {
+                return;
             }
             $employees = Employee::find()
                 ->where(['primary_role' => $this->assignee_role])

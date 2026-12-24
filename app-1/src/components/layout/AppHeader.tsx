@@ -6,6 +6,7 @@ import { NotificationsBell } from '@/components/notifications/NotificationsBell'
 
 const routeTitles: Record<string, string> = {
   '/': 'Проекты',
+  '/projects': 'Проекты',
   '/finance': 'Дашборд',
   '/finance-workspace': 'Финансы',
   '/leads': 'База лидов',

@@ -39,16 +39,18 @@ final class CommentTargetService
         return ['type' => $type, 'id' => (int) $id, 'model' => $model];
     }
 
-    /** Resolve only after checking the existing role matrix; no ownership is invented here. */
     public static function resolveForUser(string $type, $id, string $operation, ?User $user = null): array
     {
         $target = self::resolve($type, $id);
         $user = $user ?: AuthenticationService::currentUser();
-        [, $constant] = self::TARGETS[$type];
+        [, $constant] = self::TARGETS[$target['type']];
         $allowed = constant(AuthorizationService::class . '::' . $constant);
         $role = AuthorizationService::role($user);
         if (!$role || !in_array($role, $allowed, true)) {
             throw new ForbiddenHttpException('Недостаточно прав для этого target');
+        }
+        if ($target['model'] instanceof Task) {
+            AuthorizationService::requireTaskAccess($target['model'], $user);
         }
         return $target;
     }

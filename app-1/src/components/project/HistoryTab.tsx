@@ -129,7 +129,7 @@ export function HistoryTab({ project }: { project: Project }) {
       ...(sales?.cp_versions ?? []).map(v => ({
         id: `cpv-${v.id}`,
         type: 'cp_version' as EventType,
-        title: `Сформировано КП v${v.version} — ${CP_KIND_LABELS[v.kind]}`,
+        title: `Сформировано КП v${v.version}${v.kind ? ` — ${CP_KIND_LABELS[v.kind]}` : ''}`,
         detail: [
           typeof v.total_one_time === 'number' ? `Разово: ${v.total_one_time.toLocaleString('ru-RU')} ₽` : null,
           typeof v.total_monthly === 'number' && v.total_monthly > 0 ? `Ежемесячно: ${v.total_monthly.toLocaleString('ru-RU')} ₽` : null,
@@ -152,8 +152,8 @@ export function HistoryTab({ project }: { project: Project }) {
     timelineApi.getByProject(project.id).then(entries => {
       const mapped: HistoryEvent[] = entries.map(t => ({
         id: t.id,
-        type: classifyAction(t.action),
-        title: t.action,
+        type: t.action === 'stage_changed' ? 'stage_move' : classifyAction(t.action),
+        title: t.action === 'stage_changed' ? 'Изменён этап проекта' : t.action,
         user: t.user_name || 'Система',
         timestamp: t.timestamp,
         fromStage: t.from_column ? COLUMN_LABELS[t.from_column as KanbanColumn] : undefined,

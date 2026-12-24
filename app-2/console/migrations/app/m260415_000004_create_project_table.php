@@ -26,7 +26,7 @@ class m260415_000004_create_project_table extends Migration
             'notes' => $this->text()->defaultValue(null),
             'lead_id' => $this->integer()->defaultValue(null),
             'created_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP'),
-            'updated_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'),
+            'updated_at' => $this->timestamp()->defaultExpression($this->db->driverName === 'mysql' ? 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP' : 'CURRENT_TIMESTAMP'),
         ], $tableOptions);
 
         $this->addForeignKey('fk_project_lead', '{{%project}}', 'lead_id', '{{%lead}}', 'id', 'SET NULL');

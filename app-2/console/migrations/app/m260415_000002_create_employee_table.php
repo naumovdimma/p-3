@@ -19,7 +19,7 @@ class m260415_000002_create_employee_table extends Migration
             'avatar' => $this->string(500)->defaultValue(null),
             'user_id' => $this->integer()->defaultValue(null),
             'created_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP'),
-            'updated_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'),
+            'updated_at' => $this->timestamp()->defaultExpression($this->db->driverName === 'mysql' ? 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP' : 'CURRENT_TIMESTAMP'),
         ], $tableOptions);
 
         $this->addForeignKey('fk_employee_user', '{{%employee}}', 'user_id', '{{%user}}', 'id', 'SET NULL');

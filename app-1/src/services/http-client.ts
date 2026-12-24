@@ -10,10 +10,11 @@ const BASE_URL = getBackendApiBaseUrl();
 
 interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | undefined>;
+  onHeaders?: (headers: Headers) => void;
 }
 
 async function request<T>(endpoint: string, opts: RequestOptions = {}): Promise<T> {
-  const { params, ...fetchOpts } = opts;
+  const { params, onHeaders, ...fetchOpts } = opts;
 
   let url = `${BASE_URL}${endpoint}`;
   if (params) {
@@ -47,11 +48,34 @@ async function request<T>(endpoint: string, opts: RequestOptions = {}): Promise<
     throw new Error(`API ${res.status}: ${text}`);
   }
 
+  onHeaders?.(res.headers);
   if (res.status === 204) return undefined as T;
   return res.json();
 }
 
 export const http = {
+  /** Yii sends pagination in headers. Requesting a page past the end can repeat the last page. */
+  async getAll<T>(endpoint: string, params?: RequestOptions['params']): Promise<T[]> {
+    const records: T[] = [];
+    let pages = 1;
+    for (let page = 1; page <= pages; page++) {
+      let actual = page;
+      const result = await request<T[] | { items: T[] }>(endpoint, {
+        params: page === 1 ? params : { ...params, page },
+        onHeaders(headers) {
+          const count = Number(headers.get('X-Pagination-Page-Count'));
+          if (page === 1 && Number.isSafeInteger(count) && count > 0) pages = count;
+          actual = Number(headers.get('X-Pagination-Current-Page')) || page;
+        },
+      });
+      if (actual < page) break;
+      const items = Array.isArray(result) ? result : result.items;
+      if (!Array.isArray(items)) throw new Error(`Ожидался список записей ${endpoint}`);
+      if (!items.length) break;
+      records.push(...items);
+    }
+    return records;
+  },
   get<T>(endpoint: string, params?: Record<string, string | number | boolean | undefined>) {
     return request<T>(endpoint, { params });
   },

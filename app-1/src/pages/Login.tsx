@@ -24,8 +24,8 @@ export default function LoginPage() {
     try {
       await login(username, password);
       toast.success('Добро пожаловать!');
-    } catch (err: any) {
-      const msg = err?.message || '';
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
       if (msg.includes('401') || msg.includes('Неверный')) {
         toast.error('Неверный логин или пароль');
       } else {

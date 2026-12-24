@@ -1,3 +1,5 @@
+import { taskDeadline, toProjectTask } from '@/lib/task-record';
+import type { BackendTask } from '@/services/api-records';
 import { useState, useEffect, useCallback } from 'react';
 import { format, isPast, differenceInDays } from 'date-fns';
 import { ru } from 'date-fns/locale';
@@ -107,7 +109,7 @@ function TaskCard({ task, onManualComplete, onManualUncomplete }: {
           <p className="typo-descriptor text-[13px] text-muted-foreground mt-1 whitespace-pre-line">{task.description}</p>
         )}
         {task.deadline && !isDone && (() => {
-          const deadlineDate = new Date(task.deadline);
+          const deadlineDate = taskDeadline(task.deadline);
           const overdue = isPast(deadlineDate);
           const soon = !overdue && differenceInDays(deadlineDate, new Date()) <= 3;
           return (
@@ -186,7 +188,7 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
   const [manualTasks, setManualTasks] = useState<ProjectTask[]>([]);
   // Auto tasks are rendered from the stable in-code catalog.  Backend rows are
   // only their persisted state (and attachments), never additional cards.
-  const [backendAutoTasks, setBackendAutoTasks] = useState<any[]>([]);
+  const [backendAutoTasks, setBackendAutoTasks] = useState<BackendTask[]>([]);
   const [loadingTasks, setLoadingTasks] = useState(false);
 
   // Load manual tasks from backend
@@ -197,34 +199,9 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
         project_id: project.id,
         stage: project.column,
       });
-      const isManualTask = (task: any) => task.is_manual === true;
-      setBackendAutoTasks(backendTasks.filter((task: any) => !isManualTask(task)));
-      const mapped: ProjectTask[] = backendTasks.filter(isManualTask).map((t: any) => {
-        const lines = String(t.description || '').split('\n');
-        const nameLine = lines.find((l: string) => l.startsWith('Исполнитель: '));
-        const body = lines.filter((l: string) => !l.startsWith('Исполнитель: ')).join('\n').trim();
-        return {
-          id: `manual-${t.id}`,
-          _backendId: String(t.id),
-          project_id: String(t.project_id),
-          project_title: project.title,
-          title: t.title,
-          description: body || undefined,
-          assignee_name: nameLine ? nameLine.slice('Исполнитель: '.length).trim() : undefined,
-          assignee_role: t.assignee_role,
-          status: t.status || 'todo',
-          blocking: false,
-          stage: t.stage,
-          created_at: t.created_at,
-          completion_type: 'manual' as const,
-          source: 'manual' as const,
-          priority: t.priority || 'medium',
-          subtasks: [],
-          created_by: t.created_by || '',
-          deadline: t.deadline,
-        } as ProjectTask;
-      });
-
+      const isManualTask = (task: BackendTask) => task.is_manual === true;
+      setBackendAutoTasks(backendTasks.filter((task: BackendTask) => !isManualTask(task)));
+      const mapped = backendTasks.filter(isManualTask).map(t => toProjectTask(t, project.title));
       setManualTasks(mapped);
     } catch (e) {
       console.warn('[WorkspaceTab] Failed to load tasks', e);
@@ -262,7 +239,7 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
     if (!backend) return task;
 
     const attachments = Array.isArray(backend.files)
-      ? backend.files.map((file: any) => ({
+      ? backend.files.map((file) => ({
         id: String(file.id),
         name: file.original_name || file.name,
         size: Number(file.size || 0),
@@ -292,7 +269,7 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
     // For manual tasks — update on backend
     if (taskId.startsWith('manual-')) {
       const task = manualTasks.find(t => t.id === taskId);
-      const backendId = (task as any)?._backendId;
+      const backendId = task?._backendId;
       if (backendId) {
         try {
           await tasksApi.update(backendId, { status: 'done' });
@@ -300,6 +277,7 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
           loadManualTasks();
         } catch (e) {
           console.warn('Failed to complete task', e);
+          toast.error('Не удалось завершить задачу');
         }
       }
       return;
@@ -318,7 +296,7 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
     }
     if (taskId.startsWith('manual-')) {
       const task = manualTasks.find(t => t.id === taskId);
-      const backendId = (task as any)?._backendId;
+      const backendId = task?._backendId;
       if (backendId) {
         try {
           await tasksApi.update(backendId, { status: 'todo' });
@@ -326,6 +304,7 @@ export function WorkspaceTab({ project, onProjectUpdate, onQuizOpenChange, onMov
           loadManualTasks();
         } catch (e) {
           console.warn('Failed to uncomplete task', e);
+          toast.error('Не удалось вернуть задачу в работу');
         }
       }
       return;

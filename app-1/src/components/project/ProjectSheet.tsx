@@ -1,5 +1,6 @@
 // ProjectSheet component
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { toProjectTask } from '@/lib/task-record';
 import { Project, ProjectPriority, KanbanColumn, ProjectClosure } from '@/types/project';
 import { generateStageTasks, ProjectTask } from '@/types/project-tasks';
 import { tasksApi } from '@/services/api-extended';
@@ -126,23 +127,7 @@ export function ProjectSheet({ project, open, onOpenChange, onProjectUpdate, onM
       try {
         const backend = await tasksApi.getAll({ project_id: project.id });
         if (cancelled) return;
-        const mapped: ProjectTask[] = (backend as any[]).map((t: any) => ({
-          id: `manual-${t.id}`,
-          project_id: String(t.project_id),
-          project_title: project.title,
-          title: t.title,
-          assignee_role: t.assignee_role,
-          status: t.status || 'todo',
-          blocking: false,
-          stage: t.stage,
-          created_at: t.created_at,
-          completion_type: 'manual' as const,
-          source: 'manual' as const,
-          priority: t.priority || 'medium',
-          subtasks: [],
-          created_by: t.created_by || '',
-          deadline: t.deadline,
-        }));
+        const mapped = backend.filter(t => t.is_manual).map(t => toProjectTask(t, project.title));
         setManualTasks(mapped);
       } catch (e) {
         console.warn('[ProjectSheet] Failed to load manual tasks', e);
@@ -175,7 +160,7 @@ export function ProjectSheet({ project, open, onOpenChange, onProjectUpdate, onM
       }
     }, 200);
     return () => clearInterval(interval);
-  }, [scrollToComments, open]);
+  }, [scrollToComments, open, onScrollToCommentsDone]);
 
 
   const handlePointerDownOutside = useCallback((e: Event) => {
@@ -323,7 +308,6 @@ export function ProjectSheet({ project, open, onOpenChange, onProjectUpdate, onM
                   const next = NEXT_COLUMN[project.column];
                   if (next) {
                     onMoveToColumn?.(project.id, next);
-                    toast.success(`Проект перемещён в «${COLUMN_LABELS[next]}»`);
                   }
                 }}
               />

@@ -67,7 +67,7 @@ const contractLabels: Record<ContractStatus, string> = {
   ours: 'Наша форма', client: 'Форма заказчика', none: 'Не выбран',
 };
 
-const systemLabels: Record<string, string> = {
+const systemLabels: Record<KanbanFilters['systems'][number], string> = {
   fire: 'АПС', soue: 'СОУЭ', video: 'Видеонаблюдение',
   access: 'СКУД', alarm: 'ОС',
 };
@@ -135,7 +135,7 @@ export function applyFilters(projects: Project[], filters: KanbanFilters): Proje
     }
 
     if (filters.closureStatus.length > 0) {
-      const closure = p.aftercare.closure;
+      const closure = p.aftercare?.closure;
       if (!closure) return false;
       const status = closure.future_cooperation === 'possible' ? 'follow_up' : 'archive';
       if (!filters.closureStatus.includes(status)) return false;
@@ -333,8 +333,8 @@ export function KanbanToolbar({
               <CheckboxGroup
                 items={['fire', 'soue', 'video', 'access', 'alarm']}
                 selected={filters.systems}
-                onChange={v => update({ systems: v as any })}
-                labels={systemLabels as any}
+                onChange={v => update({ systems: v })}
+                labels={systemLabels}
               />
             </div>
 
@@ -384,9 +384,9 @@ export function KanbanToolbar({
               <Label className="typo-section-label text-xs mb-2 block">Оплата</Label>
               <CheckboxGroup
                 items={['paid', 'unpaid'] as ('paid' | 'unpaid')[]}
-                selected={filters.paymentStatus as any}
-                onChange={v => update({ paymentStatus: v as any })}
-                labels={{ paid: 'Оплачено', unpaid: 'Есть задолженность' } as any}
+                selected={filters.paymentStatus.filter(status => status !== 'any')}
+                onChange={v => update({ paymentStatus: v })}
+                labels={{ paid: 'Оплачено', unpaid: 'Есть задолженность' }}
               />
             </div>
           </div>

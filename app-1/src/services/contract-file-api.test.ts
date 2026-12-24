@@ -2,10 +2,27 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { filesApi } from './api';
 import { resetBackendCheck } from './http-client';
 
-describe('atomic contract upload API', () => {
+describe('contract file API', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     resetBackendCheck();
+  });
+
+  it('reads attachments through the assigned task without project file permissions', async () => {
+    const files = [{ id: 9, task_id: 17, project_id: null, original_name: 'task.pdf' }];
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ status: 'ok' }))
+      .mockResolvedValueOnce(Response.json({ id: 17, files }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(filesApi.getByTask(17)).resolves.toEqual(files);
+    expect(String(fetchMock.mock.calls[1][0])).toContain('/task/17?expand=files');
+  });
+
+  it('rejects a failed file deletion so the card can retain the attachment', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ status: 'ok' }))
+      .mockResolvedValueOnce(Response.json({ message: 'Forbidden' }, { status: 403 })));
+    await expect(filesApi.delete('9')).rejects.toThrow();
   });
 
   it('posts PDF, DOCX, target, and the idempotency fingerprint in one multipart request', async () => {

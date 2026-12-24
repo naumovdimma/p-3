@@ -177,7 +177,7 @@ function CPVersionsCard({ project, onProjectUpdate }: Props) {
             <Badge variant="outline" className="typo-descriptor shrink-0">v{v.version}</Badge>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="typo-text text-foreground">{CP_KIND_LABELS[v.kind]}</span>
+                <span className="typo-text text-foreground">{v.kind ? CP_KIND_LABELS[v.kind] : 'КП'}</span>
                 <span className="typo-descriptor text-muted-foreground">
                   {new Date(v.created_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}
                 </span>

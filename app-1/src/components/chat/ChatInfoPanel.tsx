@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { X, FileText, UserMinus, UserPlus, Users as UsersIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -51,10 +51,7 @@ export function ChatInfoPanel({ conversation, onClose, onChanged }: Props) {
   const [adding, setAdding] = useState(false);
   const [addUserId, setAddUserId] = useState('');
 
-  const attachments = useMemo(
-    () => listAttachments(conversation.id),
-    [conversation.id, conversation.lastMessage?.id],
-  );
+  const attachments = listAttachments(conversation.id);
 
   const participants = conversation.participantIds
     .map((id) => getUser(id))

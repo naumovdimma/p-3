@@ -25,7 +25,7 @@ class m260421_000001_create_task_pattern_table extends Migration
             'sort_order' => $this->integer()->notNull()->defaultValue(0),
             'is_active' => $this->boolean()->notNull()->defaultValue(true),
             'created_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP'),
-            'updated_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'),
+            'updated_at' => $this->timestamp()->defaultExpression($this->db->driverName === 'mysql' ? 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP' : 'CURRENT_TIMESTAMP'),
         ], $tableOptions);
 
         $this->createIndex('idx_task_pattern_stage', '{{%task_pattern}}', 'stage');

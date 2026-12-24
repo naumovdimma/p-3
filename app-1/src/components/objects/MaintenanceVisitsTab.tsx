@@ -177,7 +177,7 @@ export function MaintenanceVisitsTab({ object, monthly, engineers }: Props) {
         }
       }
       if (uploadedFiles.length) {
-        const latestVisit = (await maintenanceVisitsApi.list(object.id).catch(() => [])).find(row => row.id === visit.id);
+        const latestVisit = (await maintenanceVisitsApi.list(object.id).catch(() => null))?.find(row => row.id === visit.id);
         if (latestVisit) {
           setSaved(latestVisit);
           setDraft(prev => prev ? {

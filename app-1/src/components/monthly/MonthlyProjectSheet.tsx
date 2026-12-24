@@ -40,6 +40,7 @@ import { filesApi, employeesApi } from '@/services/api';
 import { getExtFromName } from '@/hooks/useProjectFiles';
 import type { Employee } from '@/types/project';
 import { CP_OUTCOME_LABELS, type CPApprovalOutcome } from '@/types/project';
+import { TASK_STATUS_LABEL } from '@/types/project-tasks';
 import type {
   MonthlyProject,
   MonthlyServiceCycle,
@@ -296,27 +297,26 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
 
   // Run scheduler when opening so cycles/overdue reflect current date.
   useEffect(() => {
-    if (open && project) monthlyApi.tick();
+    if (open && project?.id) monthlyApi.tick();
   }, [open, project?.id]);
 
   // Manual stage checklist (persisted via the shared task-status-override table)
-  const [manualTick, setManualTick] = useState(0);
+  const [overrides, setOverrides] = useState(getTaskStatusOverrides);
   useEffect(() => {
-    const h = () => setManualTick((n) => n + 1);
+    const h = () => setOverrides(getTaskStatusOverrides());
     window.addEventListener('task-status-override-changed', h);
     return () => window.removeEventListener('task-status-override-changed', h);
   }, []);
 
   const manualCtl = useMemo(() => {
     const prefix = `monthly:${project?.id ?? ''}:`;
-    const overrides = getTaskStatusOverrides();
     return {
       canEdit: canManage || isEngineer,
       isDone: (key: string) => overrides[prefix + key] === 'done',
       toggle: (key: string) =>
         saveTaskStatusOverride(prefix + key, overrides[prefix + key] === 'done' ? null : 'done'),
     };
-  }, [project?.id, canManage, isEngineer, manualTick]);
+  }, [project?.id, canManage, isEngineer, overrides]);
 
   const tasks = useMemo(
     () => (project ? buildStageTasks(project, canManage, manualCtl) : []),
@@ -326,14 +326,14 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
 
   // Ручные задачи по договору ТО (роль + сотрудник + дедлайн + приоритет)
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
-  const [manualTasksTick, setManualTasksTick] = useState(0);
-  useEffect(() => subscribeMonthlyManualTasks(() => setManualTasksTick((n) => n + 1)), []);
+  const [manualTasks, setManualTasks] = useState(() => monthlyManualTasksApi.list());
+  useEffect(() => subscribeMonthlyManualTasks(() => setManualTasks(monthlyManualTasksApi.list())), []);
   useEffect(() => {
     if (open) void monthlyManualTasksApi.refresh();
   }, [open]);
   const customTasks: MonthlyManualTask[] = useMemo(
-    () => (project ? monthlyManualTasksApi.byProject(project.id) : []),
-    [project?.id, manualTasksTick],
+    () => manualTasks.filter(task => task.monthly_project_id === project?.id),
+    [project?.id, manualTasks],
   );
 
 
@@ -561,18 +561,20 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
                                   : 'border-border bg-card',
                             )}
                           >
-                            <button
+                            {!t.assignee_employee_id && <button
                               className="shrink-0 hover:text-primary transition-colors"
                               onClick={() => void monthlyManualTasksApi.setStatus(t.id, isDone ? 'todo' : 'done')}
                             >
                               {isDone
                                 ? <CheckSquare size={14} className="text-status-success" />
                                 : <Square size={14} className="text-muted-foreground" />}
-                            </button>
+                            </button>}
                             <div className="flex-1 min-w-0">
-                              <span className={cn(isDone ? 'text-muted-foreground line-through' : 'text-foreground')}>
+                              {t.assignee_employee_id ? (
+                                <a className="font-medium text-primary hover:underline" href={`/tasks?task=${encodeURIComponent(t.id)}`}>{t.title}</a>
+                              ) : <span className={cn(isDone ? 'text-muted-foreground line-through' : 'text-foreground')}>
                                 {t.title}
-                              </span>
+                              </span>}
                               {t.description && (
                                 <p className="typo-descriptor text-[13px] text-muted-foreground mt-1 whitespace-pre-line">
                                   {t.description}
@@ -595,8 +597,10 @@ export function MonthlyProjectSheet({ project, open, onOpenChange }: Props) {
                                 {t.priority !== 'critical' && <span>{MONTHLY_PRIORITY_LABEL[t.priority]}</span>}
                               </div>
                             </div>
-                            <Badge variant={isDone ? 'secondary' : 'outline'} className="shrink-0">{t.assignee_role}</Badge>
-                            {canManage && (
+                            <Badge variant={isDone ? 'secondary' : 'outline'} className="shrink-0">
+                              {t.assignee_employee_id ? TASK_STATUS_LABEL[t.status] : t.assignee_role}
+                            </Badge>
+                            {canManage && !t.assignee_employee_id && (
                               <button
                                 className="shrink-0 text-muted-foreground hover:text-destructive"
                                 onClick={() => void monthlyManualTasksApi.remove(t.id)}

@@ -5,11 +5,11 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { EntityComments, type EntityCommentsHandle } from '@/components/comments/EntityComments';
 import { TaskCreateDialog } from '@/components/tasks/TaskCreateDialog';
-import { monthlyApi, subscribeMonthly } from '@/services/monthly-projects';
-import { monthlyManualTasksApi } from '@/services/monthly-manual-tasks';
+import { monthlyManualTasksApi, type MonthlyManualTask } from '@/services/monthly-manual-tasks';
 import { demoContracts, demoPayments } from '@/services/finance-workspace-demo';
 import { money, monthlyProjectsForClosingMonth, shortDate } from '@/lib/finance-workspace';
 import { MONTHLY_COLUMNS, type MonthlyProject, type MonthlyServiceCycle } from '@/types/monthly-project';
+import { TASK_STATUS_LABEL } from '@/types/project-tasks';
 import type { DemoContract } from '@/types/finance-workspace';
 import { useRole } from '@/contexts/RoleContext';
 import { EmptyState, QuickFilters, SectionTitle, StatusPill, WorkspaceDetailSheet } from './WorkspacePrimitives';
@@ -68,28 +68,40 @@ function missingDetails(project: MonthlyProject) {
     .filter(Boolean) as string[];
 }
 
-export function ClosingsTab({ month: initialMonth, focus = null, focusRequestId = 0 }: { month: string; focus?: Filter | null; focusRequestId?: number }) {
+export function ClosingsTab({ month, onMonthChange, monthlyProjects, loaded, focus = null, focusRequestId = 0 }: {
+  month: string;
+  onMonthChange: (month: string) => void;
+  monthlyProjects: MonthlyProject[];
+  loaded: boolean;
+  focus?: Filter | null;
+  focusRequestId?: number;
+}) {
   const { role } = useRole();
   const canManage = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin', 'chief_accountant', 'accountant'].includes(role ?? '');
-  const [month, setMonth] = useState(initialMonth);
-  const [monthlyProjects, setMonthlyProjects] = useState<MonthlyProject[]>(() => monthlyApi.list());
-  const [loaded, setLoaded] = useState(false);
+  const canAssign = ['director', 'deputy_director', 'admin', 'chief_accountant', 'accountant'].includes(role ?? '');
   const [selectedRow, setSelectedRow] = useState<ClosingRow | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
+  const [taskList, setTaskList] = useState<{ contractId: string; tasks: MonthlyManualTask[] } | null>(null);
+  const [taskListError, setTaskListError] = useState<string | null>(null);
+  const [taskReload, setTaskReload] = useState(0);
   const notesRef = useRef<EntityCommentsHandle>(null);
+  const contractId = selectedRow?.projectRecord?.id;
 
-  useEffect(() => setMonth(initialMonth), [initialMonth]);
-  useEffect(() => { if (focus) setFilter(focus); }, [focus, focusRequestId]);
   useEffect(() => {
+    if (!contractId) return;
     let active = true;
-    const sync = () => { if (active) setMonthlyProjects(monthlyApi.list()); };
-    const unsubscribe = subscribeMonthly(sync);
-    void monthlyApi.refresh().finally(() => {
-      if (active) { setMonthlyProjects(monthlyApi.list()); setLoaded(true); }
-    });
-    return () => { active = false; unsubscribe(); };
-  }, []);
+    setTaskListError(null);
+    monthlyManualTasksApi.listForContract(contractId).then(tasks => {
+      if (active) setTaskList({ contractId, tasks });
+    }).catch(() => { if (active) setTaskListError(contractId); });
+    const refresh = () => setTaskReload((revision) => revision + 1);
+    window.addEventListener('focus', refresh);
+    return () => { active = false; window.removeEventListener('focus', refresh); };
+  }, [contractId, taskReload]);
+  const contractTasks = taskList?.contractId === contractId ? taskList?.tasks : undefined;
+
+  useEffect(() => { if (focus) setFilter(focus); }, [focus, focusRequestId]);
 
   const rows = useMemo(() => {
     const [year, monthNumber] = month.split('-').map(Number);
@@ -146,7 +158,7 @@ export function ClosingsTab({ month: initialMonth, focus = null, focusRequestId 
         <div className="space-y-3 border-b border-border/70 p-3 sm:p-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div><SectionTitle title={`Контроль закрытий · ${monthLabel(month)}`} count={visibleRows.length} /><p className="mt-0.5 text-xs text-muted-foreground">CRM · этап обслуживания <span className="mx-1">/</span> 1С · документы и оплата</p></div>
-            <div className="flex items-center gap-2"><label htmlFor="closing-month" className="text-xs font-medium text-muted-foreground">Расчётный месяц</label><Input id="closing-month" type="month" value={month} onChange={(event) => setMonth(event.target.value)} className="h-8 w-[155px] bg-card text-xs" /></div>
+            <div className="flex items-center gap-2"><label htmlFor="closing-month" className="text-xs font-medium text-muted-foreground">Расчётный месяц</label><Input id="closing-month" type="month" value={month} onChange={(event) => { if (event.target.value) onMonthChange(event.target.value); }} className="h-8 w-[155px] bg-card text-xs" /></div>
           </div>
           <QuickFilters options={filterOptions} value={filter} onChange={(value) => setFilter(value as Filter)} />
         </div>
@@ -171,7 +183,13 @@ export function ClosingsTab({ month: initialMonth, focus = null, focusRequestId 
         </> : <div className="p-3 sm:p-4"><EmptyState title={loaded ? 'Договоров по фильтру нет' : 'Загружаем договоры CRM'} compact icon={FileClock} action={<Button variant="outline" size="sm" className="h-8" onClick={() => setFilter('all')}>{filter === 'all' ? 'Показать реестр' : 'Сбросить фильтр'}</Button>}>Попробуйте другой фильтр или расчётный месяц.</EmptyState></div>}
       </Card>
 
-      <WorkspaceDetailSheet open={!!selectedRow} onOpenChange={(open) => { if (!open) setSelectedRow(null); }}
+      <WorkspaceDetailSheet open={!!selectedRow} onOpenChange={(open) => {
+        if (!open) {
+          setSelectedRow(null);
+          setTaskDialogOpen(false);
+          setTaskList(null);
+        }
+      }}
         title={selectedRow ? `${selectedRow.number} · ${selectedRow.counterparty}` : 'Договор'}
         description={selectedRow ? `${selectedRow.project} · ${selectedRow.demoContract ? 'сценарий 1С' : 'договор CRM'}` : undefined}
         status={selectedStatus}
@@ -185,32 +203,61 @@ export function ClosingsTab({ month: initialMonth, focus = null, focusRequestId 
           <div className="flex flex-wrap gap-2">
             {selectedRow.projectRecord && <a href={`/monthly?monthly=${encodeURIComponent(selectedRow.projectRecord.id)}`} className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium text-primary hover:bg-muted/40">Открыть договор в CRM <ExternalLink size={13} /></a>}
             {selectedRow.projectRecord && canManage && <>
-              <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setTaskDialogOpen(true)}>Создать задачу</Button>
               <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => notesRef.current?.scrollIntoView()}>Добавить внутреннюю заметку</Button>
             </>}
           </div>
+          {contractId && <section aria-label="Задачи по договору">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">Задачи по договору</h3>
+              {canAssign && <Button variant="outline" size="sm" onClick={() => setTaskDialogOpen(true)}>Создать задачу</Button>}
+            </div>
+            {taskListError === contractId ? (
+              <p className="mt-2 text-sm text-muted-foreground" role="alert">
+                Не удалось обновить задачи.{' '}
+                <button type="button" className="text-primary underline" onClick={() => setTaskReload((revision) => revision + 1)}>Повторить</button>
+              </p>
+            ) : !contractTasks ? (
+              <p className="mt-2 text-sm text-muted-foreground" role="status">Загружаем задачи…</p>
+            ) : !contractTasks.length ? (
+              <p className="mt-2 text-sm text-muted-foreground">По этому договору пока нет задач.</p>
+            ) : null}
+            {!!contractTasks?.length && <ul className="mt-2 space-y-2">
+              {contractTasks.map(task => <li key={task.id} className="flex items-start justify-between gap-2 rounded-md border p-2 text-xs">
+                <div className="min-w-0">
+                  <a className="break-words font-medium text-primary hover:underline" href={`/tasks?task=${encodeURIComponent(task.id)}`}>{task.title}</a>
+                  <p className="mt-1 text-muted-foreground">
+                    {task.assignee_name || task.assignee_role}
+                    {task.deadline && ` · до ${shortDate(task.deadline)}`}
+                  </p>
+                </div>
+                <StatusPill>{TASK_STATUS_LABEL[task.status]}</StatusPill>
+              </li>)}
+            </ul>}
+          </section>}
           {selectedRow.projectRecord && <EntityComments ref={notesRef} entityType="monthly_project" entityId={selectedRow.projectRecord.id} readOnly={!canManage} label="Внутренние заметки" />}
         </>}
       </WorkspaceDetailSheet>
-      {selectedRow?.projectRecord && <TaskCreateDialog
+      {selectedRow?.projectRecord && canAssign && <TaskCreateDialog
         open={taskDialogOpen}
         onOpenChange={setTaskDialogOpen}
         contextTitle={selectedRow.projectRecord.title}
         defaultStage={selectedRow.projectRecord.status}
-        stageOptions={MONTHLY_COLUMNS.map((column) => ({ value: column.key, label: column.title }))}
+        fromContract
         onSubmit={async (task) => {
-          if (!selectedRow) return;
-          await monthlyManualTasksApi.create({
-            monthly_project_id: String(selectedRow.projectRecord.id),
-            stage: task.stage,
+          if (!contractId || !task.assignee_employee_id || !task.deadline) throw new Error('Не заполнены данные задачи');
+          const created = await monthlyManualTasksApi.assignFromContract({
+            monthly_project_id: contractId,
             title: task.title,
             description: task.description,
-            assignee_role: task.assignee_role,
-            assignee_name: task.assignee_name,
+            assignee_employee_id: task.assignee_employee_id,
             priority: task.priority,
             deadline: task.deadline,
-            created_by: task.created_by,
           });
+          setTaskList((previous) => ({
+            contractId,
+            tasks: [created, ...(previous?.contractId === contractId ? previous.tasks : [])],
+          }));
+          setTaskReload((revision) => revision + 1);
         }}
       />}
     </div>

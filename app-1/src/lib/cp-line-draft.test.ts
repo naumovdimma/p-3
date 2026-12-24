@@ -54,7 +54,7 @@ describe('CP line draft commit', () => {
     const draft = toLineDraft({
       key: 'cp-line-1',
       priceId: null,
-      siteId: null,
+      siteId: 'site-1',
       name: 'Аренда',
       unit: 'мес',
       price: 1200.5,

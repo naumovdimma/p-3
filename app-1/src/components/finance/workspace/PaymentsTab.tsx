@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, FileText, Plus } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { ArrowDownLeft, ArrowUpRight, FileText } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import type { PeriodRange } from '@/types/finance-workspace';
 import { EmptyState, SectionTitle, StatusPill, WorkspaceDetailSheet } from './WorkspacePrimitives';
@@ -17,7 +16,6 @@ export function PaymentsTab({ period, focus = null, focusRequestId = 0, onPlansC
   onPlansChanged: () => void;
 }) {
   const [selectedPayment, setSelectedPayment] = useState<(typeof demoPayments)[number] | null>(null);
-  const [createPlanRequestId, setCreatePlanRequestId] = useState(0);
   const actualPayments = useMemo(() => demoPayments
     .filter((payment) => payment.status === 'paid' && inPeriod(payment.actualDate ?? payment.date, period))
     .sort((left, right) => (right.actualDate ?? right.date).localeCompare(left.actualDate ?? left.date)), [period]);
@@ -48,7 +46,7 @@ export function PaymentsTab({ period, focus = null, focusRequestId = 0, onPlansC
               <td className="px-4 py-2.5"><StatusPill tone={pillTone(payment.status)}>{paymentStatusLabels[payment.status]}</StatusPill></td>
             </tr>)}</tbody>
           </table>
-        </div> : <div className="p-3 sm:p-4"><EmptyState title="Фактических операций за период нет" compact icon={FileText} action={<Button size="sm" className="h-8 gap-1.5" onClick={() => setCreatePlanRequestId((current) => current + 1)}><Plus size={14} />Добавить плановый платёж</Button>}>
+        </div> : <div className="p-3 sm:p-4"><EmptyState title="Фактических операций за период нет" compact icon={FileText}>
           Доступные к учёту операции появятся в реестре после получения данных 1С.
         </EmptyState></div>}
       </Card>
@@ -57,7 +55,6 @@ export function PaymentsTab({ period, focus = null, focusRequestId = 0, onPlansC
         period={period}
         focus={focus}
         focusRequestId={focusRequestId}
-        createRequestId={createPlanRequestId}
         onPlansChanged={onPlansChanged}
       />
 

@@ -87,17 +87,17 @@ export function MonthlyCycleTab({ project, canManage, isEngineer }: Props) {
   const { user } = useAuth();
   const userName = user?.name || user?.username;
   const now = new Date();
+  const cy = now.getFullYear();
+  const cm = now.getMonth() + 1;
   const [contour, setContour] = useState<'tech' | 'admin'>('tech');
 
   /** Список периодов: все циклы + текущий месяц (asc) */
   const periods = useMemo(() => {
     const keys = new Map<string, { y: number; m: number }>();
     project.cycles.forEach((c) => keys.set(`${c.period_year}-${c.period_month}`, { y: c.period_year, m: c.period_month }));
-    const cy = now.getFullYear();
-    const cm = now.getMonth() + 1;
     keys.set(`${cy}-${cm}`, { y: cy, m: cm });
     return [...keys.values()].sort((a, b) => a.y - b.y || a.m - b.m);
-  }, [project.cycles, now.getFullYear(), now.getMonth()]);
+  }, [project.cycles, cy, cm]);
 
   const [pIdx, setPIdx] = useState(periods.length - 1);
   useEffect(() => {

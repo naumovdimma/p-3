@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { projectsApi } from '@/services/api';
 import { financePlansApi, type FinancePlanRecord } from '@/services/finance-plans';
 import { demoFinanceProjects } from '@/services/finance-workspace-demo';
-import { money, shortDate } from '@/lib/finance-workspace';
+import { localDateKey, money, shortDate } from '@/lib/finance-workspace';
 import type { Project } from '@/types/project';
 import { EmptyState, QuickFilters, SectionTitle, StatusPill, WorkspaceDetailSheet } from './WorkspacePrimitives';
 
@@ -83,7 +83,7 @@ export function ProjectFinanceTab() {
   const visibleCrmProjects = projectsUnavailable ? [] : filter === 'all'
     ? matchingCrmProjects
     : filter === 'data' || filter === 'attention'
-      ? crmProjectsWithPlans.filter((project) => filter === 'data' || plansForProject(project, projects, plans).some((plan) => plan.plannedDate < new Date().toISOString().slice(0, 10)))
+      ? crmProjectsWithPlans.filter((project) => filter === 'data' || plansForProject(project, projects, plans).some((plan) => plan.plannedDate < localDateKey()))
       : [];
   const visibleDemoProjects = filter === 'attention'
     ? matchingDemoProjects.filter((project) => project.status !== 'stable')

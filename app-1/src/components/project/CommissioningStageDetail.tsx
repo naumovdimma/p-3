@@ -85,7 +85,7 @@ export function CommissioningStageDetail({ project, onProjectUpdate }: Props) {
           <div className="flex items-center justify-between mb-1.5">
             <div className="flex items-center gap-2 typo-descriptor"><Shield size={14} /> Результат теста сигнала</div>
             <Select value={impl.signal_test_result || 'not_tested'} onValueChange={(v) => {
-              onProjectUpdate?.({ implementation: { ...impl, signal_test_result: v as any } });
+              onProjectUpdate?.({ implementation: { ...impl, signal_test_result: v as typeof impl.signal_test_result } });
               if (v === 'success') toast.success('Тест сигнала пройден');
               else if (v === 'fail') toast.error('Тест не пройден — требуется диагностика');
             }}>

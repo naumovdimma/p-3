@@ -22,7 +22,7 @@ class m260415_000003_create_lead_table extends Migration
             'status' => $this->string(50)->defaultValue('new'),
             'comment' => $this->text()->defaultValue(null),
             'created_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP'),
-            'updated_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'),
+            'updated_at' => $this->timestamp()->defaultExpression($this->db->driverName === 'mysql' ? 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP' : 'CURRENT_TIMESTAMP'),
         ], $tableOptions);
 
         $this->createIndex('idx_lead_inn', '{{%lead}}', 'inn');

@@ -19,7 +19,7 @@ class m260423_100001_create_chat_conversation_table extends Migration
             'created_by' => $this->integer()->defaultValue(null),
             'last_message_at' => $this->timestamp()->defaultValue(null),
             'created_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP'),
-            'updated_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'),
+            'updated_at' => $this->timestamp()->defaultExpression($this->db->driverName === 'mysql' ? 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP' : 'CURRENT_TIMESTAMP'),
         ], $tableOptions);
 
         $this->addForeignKey('fk_chat_conv_project', '{{%chat_conversation}}', 'project_id', '{{%project}}', 'id', 'SET NULL');

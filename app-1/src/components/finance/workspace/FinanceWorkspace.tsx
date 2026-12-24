@@ -14,7 +14,8 @@ import type { LucideIcon } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
-import { currentPeriod, inPeriod, money } from '@/lib/finance-workspace';
+import { currentPeriod, inPeriod, localDateKey, money, monthlyProjectsForClosingMonth } from '@/lib/finance-workspace';
+import { monthlyApi, subscribeMonthly } from '@/services/monthly-projects';
 import { demoContracts, demoDocuments, demoPayments, demoPlanningEvents } from '@/services/finance-workspace-demo';
 import { financePlansApi, type FinancePlanRecord } from '@/services/finance-plans';
 import type { PeriodMode, PeriodRange } from '@/types/finance-workspace';
@@ -103,21 +104,43 @@ export function FinanceWorkspace() {
   const [summaryPlans, setSummaryPlans] = useState<FinancePlanRecord[]>([]);
   const [summaryPlansLoading, setSummaryPlansLoading] = useState(true);
   const dates = useMemo(() => period, [period]);
-  const today = new Date();
-  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const todayKey = localDateKey();
+  const [closingMonth, setClosingMonth] = useState(period.start.slice(0, 7));
+  const [monthlyProjects, setMonthlyProjects] = useState(() => monthlyApi.list());
+  const [contractsLoaded, setContractsLoaded] = useState(false);
+  const [plansFailed, setPlansFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const sync = () => { if (active) setMonthlyProjects(monthlyApi.list()); };
+    const unsubscribe = subscribeMonthly(sync);
+    void monthlyApi.refresh().finally(() => {
+      if (active) { sync(); setContractsLoaded(true); }
+    });
+    return () => { active = false; unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
+    const month = inPeriod(todayKey, period) ? todayKey : period.start;
+    if (month) setClosingMonth(month.slice(0, 7));
+  }, [period, todayKey]);
 
   useEffect(() => {
     let active = true;
     setSummaryPlansLoading(true);
+    setPlansFailed(false);
+    setSummaryPlans([]);
     financePlansApi.list(period.start, period.end).then((plans) => {
       if (active) setSummaryPlans(plans);
-    }).catch(() => undefined).finally(() => {
+    }).catch(() => { if (active) setPlansFailed(true); }).finally(() => {
       if (active) setSummaryPlansLoading(false);
     });
     return () => { active = false; };
   }, [period.start, period.end, summaryRefreshKey]);
 
-  const periodContracts = demoContracts.filter((contract) => inPeriod(`${contract.calculationMonth}-01`, period));
+  const periodContracts = demoContracts.filter((contract) => contract.calculationMonth === closingMonth);
+  const crmContracts = monthlyProjectsForClosingMonth(monthlyProjects, closingMonth);
+  const contractCount = crmContracts.length + periodContracts.length;
   const waitingContracts = periodContracts.filter((contract) => ['ready', 'waiting'].includes(contract.status));
   const reviewDocuments = demoDocuments.filter((document) => inPeriod(document.date, period) && ['attention', 'error'].includes(document.status));
   const overduePayments = demoPayments.filter((payment) => inPeriod(payment.date, period) && payment.status === 'overdue');
@@ -165,10 +188,10 @@ export function FinanceWorkspace() {
         </header>
 
         <section aria-label="Сводка финансового контроля" className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          <MetricCard label="Договоров в контроле" value={String(periodContracts.length)} detail="ежемесячное обслуживание" icon={ClipboardList} tone="neutral" onClick={() => openSummary({ tab: 'closings', filter: 'all' })} />
+          <MetricCard label="Договоров в контроле" value={contractsLoaded ? String(contractCount) : 'Загрузка…'} detail={`${closingMonth} · CRM: ${crmContracts.length} · демо: ${periodContracts.length}`} icon={ClipboardList} tone="neutral" onClick={() => openSummary({ tab: 'closings', filter: 'all' })} />
           <MetricCard label="Ожидают документов" value={String(waitingContracts.length)} detail="договоры без закрывающих" icon={FileClock} tone="warning" onClick={() => openSummary({ tab: 'closings', filter: 'documents' })} />
           <MetricCard label="Просрочено оплат" value={money(overdueAmount)} detail={`${overduePayments.length} просроченных платежей`} icon={AlertTriangle} tone="critical" onClick={() => openSummary({ tab: 'closings', filter: 'payment' })} />
-          <MetricCard label="Предстоящие выплаты" value={summaryPlansLoading ? 'Загрузка…' : money(projectedPayouts)} detail={expensePlans.length ? `${expensePlans.length} · план CRM` : `${largePayouts.length} · прогноз периода`} icon={CalendarClock} tone="info" onClick={() => openSummary({ tab: 'planning', filter: 'payouts' })} />
+          <MetricCard label="Предстоящие выплаты" value={summaryPlansLoading ? 'Загрузка…' : plansFailed ? 'Недоступно' : money(projectedPayouts)} detail={plansFailed ? 'Ошибка загрузки планов CRM' : expensePlans.length ? `${expensePlans.length} · план CRM` : `${largePayouts.length} · прогноз периода`} icon={CalendarClock} tone="info" onClick={() => openSummary({ tab: 'planning', filter: 'payouts' })} />
         </section>
 
         <section aria-labelledby="finance-attention-title" className="rounded-xl border border-border/80 bg-card p-3 shadow-sm shadow-slate-950/[0.02] sm:p-3.5">
@@ -192,7 +215,7 @@ export function FinanceWorkspace() {
             </TabsList>
           </div>
           <TabsContent value="payments" className="mt-0"><PaymentsTab period={dates} focus={summaryFocus?.tab === 'payments' ? summaryFocus.filter : null} focusRequestId={focusRequestId} onPlansChanged={() => setSummaryRefreshKey((value) => value + 1)} /></TabsContent>
-          <TabsContent value="closings" className="mt-0"><ClosingsTab month={currentPeriod().start.slice(0, 7)} focus={summaryFocus?.tab === 'closings' ? summaryFocus.filter : null} focusRequestId={focusRequestId} /></TabsContent>
+          <TabsContent value="closings" className="mt-0"><ClosingsTab month={closingMonth} onMonthChange={setClosingMonth} monthlyProjects={monthlyProjects} loaded={contractsLoaded} focus={summaryFocus?.tab === 'closings' ? summaryFocus.filter : null} focusRequestId={focusRequestId} /></TabsContent>
           <TabsContent value="documents" className="mt-0"><DocumentsTab period={dates} focus={summaryFocus?.tab === 'documents' ? summaryFocus.filter : null} focusRequestId={focusRequestId} /></TabsContent>
           <TabsContent value="projects" className="mt-0"><ProjectFinanceTab /></TabsContent>
           <TabsContent value="planning" className="mt-0"><PlanningTab focus={summaryFocus?.tab === 'planning' ? summaryFocus.filter : null} focusRequestId={focusRequestId} /></TabsContent>

@@ -36,7 +36,7 @@ export function MonthlyServicesBoard() {
   const isEngineer = role === 'engineer';
   const canManage = ['director', 'deputy_director', 'head_manager', 'object_manager', 'admin', 'chief_accountant', 'accountant'].includes(role ?? '');
 
-  const [tick, setTick] = useState(0);
+  const [, setTick] = useState(0);
   const [search, setSearch] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [shortSurvey, setShortSurvey] = useState<{ p: MonthlyProject; c: MonthlyServiceCycle } | null>(null);
@@ -65,8 +65,8 @@ export function MonthlyServicesBoard() {
   }, [searchParams, setSearchParams]);
 
 
+  const list = monthlyApi.list();
   const projects = useMemo(() => {
-    const list = monthlyApi.list();
     if (!search.trim()) return list;
     const q = search.toLowerCase();
     return list.filter(
@@ -75,7 +75,7 @@ export function MonthlyServicesBoard() {
         p.client_name.toLowerCase().includes(q) ||
         p.request_number.toLowerCase().includes(q),
     );
-  }, [search, tick]);
+  }, [search, list]);
 
   const byColumn = useMemo(() => {
     const map: Record<string, MonthlyProject[]> = {};

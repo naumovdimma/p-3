@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { toProjectTask } from '@/lib/task-record';
 import { Project, ProjectPriority } from '@/types/project';
 import { cn } from '@/lib/utils';
 import { motion } from 'framer-motion';
@@ -67,23 +68,7 @@ export function KanbanCard({ project, commentCount = 0, onOpen, onDragStart, onC
       try {
         const backend = await tasksApi.getAll({ project_id: project.id, stage: project.column });
         if (cancelled) return;
-        const mapped: ProjectTask[] = (backend as any[]).map((t: any) => ({
-          id: `manual-${t.id}`,
-          project_id: String(t.project_id),
-          project_title: project.title,
-          title: t.title,
-          assignee_role: t.assignee_role,
-          status: t.status || 'todo',
-          blocking: false,
-          stage: t.stage,
-          created_at: t.created_at,
-          completion_type: 'manual' as const,
-          source: 'manual' as const,
-          priority: t.priority || 'medium',
-          subtasks: [],
-          created_by: t.created_by || '',
-          deadline: t.deadline,
-        }));
+        const mapped = backend.filter(t => t.is_manual).map(t => toProjectTask(t, project.title));
         setManualTasks(mapped);
       } catch { /* ignore */ }
     };
@@ -143,7 +128,7 @@ export function KanbanCard({ project, commentCount = 0, onOpen, onDragStart, onC
           <span className="truncate">{project.address}</span>
         </div>
 
-        {project.aftercare.closure && (
+        {project.aftercare?.closure && (
           <div
             className={cn(
               'inline-flex max-w-full items-center gap-1.5 rounded-full px-2 py-1 mb-3 text-xs font-medium',

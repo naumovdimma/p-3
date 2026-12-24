@@ -1,4 +1,5 @@
 import { http, isBackendAvailable } from '@/services/http-client';
+import type { BackendContact } from './api-records';
 import { getLeads } from '@/services/leads-data';
 
 export interface ContactSuggestion {
@@ -22,8 +23,8 @@ export async function searchContacts(query: string): Promise<ContactSuggestion[]
 
   if (await isBackendAvailable()) {
     try {
-      const data = await http.get<any[]>('/contact/search', { q: query });
-      return data.map((c: any) => ({
+      const data = await http.get<BackendContact[]>('/contact/search', { q: query });
+      return data.map((c) => ({
         id: String(c.id),
         name: c.name || c.client_name || '',
         phone: c.phone || c.client_phone || undefined,

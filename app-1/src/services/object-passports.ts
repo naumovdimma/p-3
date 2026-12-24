@@ -2,6 +2,7 @@
 // с in-memory кэшом и подпиской для UI.
 
 import { http, isBackendAvailable } from '@/services/http-client';
+import type { BackendObject, BackendFile } from './api-records';
 import { filesApi } from '@/services/api';
 import { resolveBackendAssetUrl } from '@/services/asset-url';
 import type {
@@ -48,7 +49,7 @@ function parseJson<T>(value: unknown, fallback: T): T {
   return value as T;
 }
 
-function mapObject(raw: any): ObjectPassport {
+function mapObject(raw: BackendObject): ObjectPassport {
   const network = parseJson(raw.network_details, emptyNetworkDetails());
   return {
     id: String(raw.id),
@@ -106,12 +107,6 @@ function toPayload(patch: Partial<ObjectPassport>): Record<string, unknown> {
   return out;
 }
 
-function unwrapList<T>(resp: unknown): T[] {
-  if (Array.isArray(resp)) return resp as T[];
-  const r = resp as { items?: T[] } | null | undefined;
-  return r?.items ?? [];
-}
-
 function upsert(obj: ObjectPassport) {
   const idx = cache.findIndex((o) => o.id === obj.id);
   if (idx >= 0) cache[idx] = obj;
@@ -152,8 +147,8 @@ async function fetchAll(): Promise<ObjectPassport[]> {
   try {
     // The backend keeps the engineer id on the passport and exposes the
     // readable employee object only through the explicit REST expansion.
-    const resp = await http.get<unknown>('/object-passport', { expand: 'responsibleEngineer' });
-    return unwrapList<any>(resp).map(mapObject);
+    const resp = await http.getAll<BackendObject>('/object-passport', { expand: 'responsibleEngineer' });
+    return resp.map(mapObject);
   } catch (e) {
     if (isMissingEndpoint(e)) {
       endpointMissing = true;
@@ -210,7 +205,7 @@ export const objectsApi = {
     if (endpointMissing) return cache.find((o) => o.id === id);
     if (!(await isBackendAvailable())) return cache.find((o) => o.id === id);
     try {
-      const raw = await http.get<any>(`/object-passport/${id}`, { expand: 'responsibleEngineer' });
+      const raw = await http.get<BackendObject>(`/object-passport/${id}`, { expand: 'responsibleEngineer' });
       const obj = mapObject(raw);
       upsert(obj);
       notify();
@@ -248,7 +243,7 @@ export const objectsApi = {
     if (endpointMissing) return createLocal();
 
     try {
-      const raw = await http.post<any>('/object-passport', toPayload(base));
+      const raw = await http.post<BackendObject>('/object-passport', toPayload(base));
       const obj = mapObject(raw);
       upsert(obj);
       notify();
@@ -273,7 +268,7 @@ export const objectsApi = {
       return cache.find((o) => o.id === id);
     }
     try {
-      const raw = await http.put<any>(`/object-passport/${id}`, toPayload(patch));
+      const raw = await http.put<BackendObject>(`/object-passport/${id}`, toPayload(patch));
       const obj = mapObject(raw);
       upsert(obj);
       notify();
@@ -318,7 +313,7 @@ export const objectsApi = {
     fd.append('entity_id', objectId);
     fd.append('category', category);
     try {
-      const saved = await http.upload<any>('/file', fd);
+      const saved = await http.upload<BackendFile>('/file', fd);
       const attachment: ObjectAttachment = {
         id: String(saved.id),
         category,

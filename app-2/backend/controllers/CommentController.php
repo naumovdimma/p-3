@@ -22,6 +22,13 @@ class CommentController extends BaseApiController
         return $actions;
     }
 
+    public function checkAccess($action, $model = null, $params = [])
+    {
+        if ($model instanceof Comment) {
+            CommentTargetService::resolveForUser($model->entity_type, $model->entity_id, 'read');
+        }
+    }
+
     public function prepareDataProvider(): \yii\data\ActiveDataProvider
     {
         $query = Comment::find();
@@ -50,7 +57,7 @@ class CommentController extends BaseApiController
         $model->author_role = AuthorizationService::role($user);
         // Legacy columns stay populated for old consumers during the transition.
         $model->project_id = $type === 'project' ? $id : ($model->project_id ?: null);
-        $model->task_id = $type === 'task' ? $id : ($model->task_id ?: null);
+        $model->task_id = $type === 'task' ? (string) $id : ($model->task_id ?: null);
         if (!$model->save()) {
             Yii::$app->response->statusCode = 422;
             return ['errors' => $model->errors];

@@ -3,6 +3,7 @@ import type {
   KanbanColumn, EmployeeRole, TimelineEntry, StageDeadlines,
   ProjectAssignees,
 } from '@/types/project';
+import type { BackendAssignment, BackendEmployee, BackendFile, BackendProject, BackendTask, BackendTimeline } from './api-records';
 import { http, isBackendAvailable } from '@/services/http-client';
 import { COMMERCIAL_PROPOSAL_TEMPLATE } from '@/services/document-templates';
 import { normalizeSystemKeys } from '@/lib/system-catalog';
@@ -41,8 +42,8 @@ const defaultSales = () => ({
 });
 
 const defaultSupply = () => ({
-  equipment_list: [] as any[],
-  supplier_requests: [] as any[],
+  equipment_list: [],
+  supplier_requests: [],
   supplier_invoices_uploaded: false,
   equipment_ready: false,
   logistics_assignee_id: '',
@@ -72,7 +73,7 @@ const defaultImplementation = () => ({
 const defaultProduction = () => ({
   uploaded_docs: {} as Record<string, boolean>,
   uploaded_application_docs: {} as Record<string, boolean>,
-  external_tasks: [] as any[],
+  external_tasks: [],
   welcome_letter_sent: false, registered_in_1c: false, materials_reserved: false,
   invoice_forms_filled: false, application_docs_ready: false, tu_tt_application_filled: false,
   designer_assignee_id: '', designer_assignee_name: '', design_task_created: false,
@@ -109,8 +110,8 @@ const defaultMaintenance = () => ({
   status: 'active' as const, contract_type: 'paid' as const, monitoring_connection: 'online' as const,
   last_service_date: '', next_service_date: '',
   monthly_fee: 0, communication_fee: 0, communication_payer: 'client' as const,
-  payment_history: [] as any[],
-  service_requests: [] as any[],
+  payment_history: [],
+  service_requests: [],
 });
 
 const defaultAftercare = () => ({
@@ -119,7 +120,7 @@ const defaultAftercare = () => ({
   offer_channels: false,
   offer_upgrade: false,
   upsell_status: 'pending' as const,
-  claims: [] as any[],
+  claims: [],
 });
 
 // Stage key mapping
@@ -131,18 +132,6 @@ export const DEADLINE_STAGES: KanbanColumn[] = [
   'incoming', 'sales_quiz', 'cp_approval', 'supply', 'installation',
   'mounting', 'commissioning', 'handover_112', 'documents', 'maintenance',
 ];
-
-const STAGE_DEFAULTS: Record<StageKey, () => any> = {
-  sales: defaultSales,
-  supply: defaultSupply,
-  implementation: defaultImplementation,
-  production: defaultProduction,
-  applications: defaultApplications,
-  handover: defaultHandover,
-  maintenance: defaultMaintenance,
-  aftercare: defaultAftercare,
-};
-
 
 function toBackendDate(value: unknown): string | null | undefined {
   if (value === undefined) return undefined;
@@ -168,12 +157,14 @@ function toBackendDate(value: unknown): string | null | undefined {
 // Transform backend → frontend Project
 // =====================================================
 
-export function backendToProject(raw: any): Project {
+export function backendToProject(raw: BackendProject): Project {
   // Parse stage data from expanded relation
-  const stageDataMap: Record<string, any> = {};
+  const stageDataMap: Partial<Pick<Project, StageKey> & { questionnaire: Project['sales']['questionnaire_data'] }> = {};
   if (Array.isArray(raw.stageData)) {
     for (const sd of raw.stageData) {
-      stageDataMap[sd.stage] = sd.data || {};
+      if (sd.stage === 'questionnaire' || STAGE_KEYS.includes(sd.stage as StageKey)) {
+        Object.assign(stageDataMap, { [sd.stage]: sd.data || {} });
+      }
     }
   }
 
@@ -181,12 +172,12 @@ export function backendToProject(raw: any): Project {
   const assignees: ProjectAssignees = {};
   if (Array.isArray(raw.assignees)) {
     for (const a of raw.assignees) {
-      const emp = a.employee || a;
+      const emp = a.employee || ('name' in a ? a as BackendAssignment & BackendEmployee : undefined);
       if (a.role_slot && emp) {
-        (assignees as any)[a.role_slot] = {
+        assignees[a.role_slot] = {
           id: String(emp.id),
           name: emp.name || '',
-          role: emp.role || a.role_slot,
+          role: emp.role || emp.primary_role || a.role_slot,
           email: emp.email || '',
           phone: emp.phone || '',
           avatar: emp.avatar,
@@ -209,14 +200,14 @@ export function backendToProject(raw: any): Project {
   const questionnaireData = raw.questionnaire?.data || stageDataMap.questionnaire || undefined;
 
   // Build sales with questionnaire merged
-  const salesData = { ...defaultSales(), ...stageDataMap.sales };
+  const salesData: Project['sales'] = { ...defaultSales(), ...stageDataMap.sales };
   if (questionnaireData) {
     salesData.questionnaire_filled = true;
     salesData.questionnaire_data = questionnaireData;
   }
 
   // Parse sites (may arrive as JSON string or array)
-  let sites: any = raw.sites;
+  let sites = raw.sites;
   if (typeof sites === 'string' && sites) {
     try { sites = JSON.parse(sites); } catch { sites = undefined; }
   }
@@ -270,14 +261,14 @@ export const projectsApi = {
     if (!(await isBackendAvailable())) {
       throw new Error('Сервис проектов недоступен. Проверьте подключение и повторите попытку.');
     }
-    const data = await http.get<any[]>('/project', { expand: EXPAND });
+    const data = await http.getAll<BackendProject>('/project', { expand: EXPAND });
     return data.map(backendToProject);
   },
 
   async getById(id: string): Promise<Project | undefined> {
     if (await isBackendAvailable()) {
       try {
-        const data = await http.get<any>(`/project/${id}`, { expand: EXPAND });
+        const data = await http.get<BackendProject>(`/project/${id}`, { expand: EXPAND });
         return backendToProject(data);
       } catch (e) {
         console.warn('[projectsApi.getById] Backend error', e);
@@ -289,7 +280,7 @@ export const projectsApi = {
   async updateColumn(id: string, column: KanbanColumn): Promise<Project> {
     if (await isBackendAvailable()) {
       try {
-        const data = await http.patch<any>(`/project/${id}`, { column });
+        const data = await http.patch<BackendProject>(`/project/${id}`, { column });
         return backendToProject(data);
       } catch (e) {
         console.warn('[projectsApi.updateColumn] Backend error', e);
@@ -307,16 +298,16 @@ export const projectsApi = {
   async update(id: string, data: Partial<Project>): Promise<Project> {
     if (!(await isBackendAvailable())) throw new Error('Backend unavailable');
 
-    const projectFields: Record<string, any> = {};
-    const stageUpdates: Record<string, any> = {};
-    let questionnaireUpdate: any = undefined;
+    const projectFields: Record<string, unknown> = {};
+    const stageUpdates: Record<string, unknown> = {};
+    let questionnaireUpdate: unknown = undefined;
 
     for (const [key, value] of Object.entries(data)) {
       if (STAGE_KEYS.includes(key as StageKey)) {
         stageUpdates[key] = value;
         // Extract questionnaire data from sales
-        if (key === 'sales' && value && typeof value === 'object' && 'questionnaire_data' in value && (value as any).questionnaire_data) {
-          questionnaireUpdate = (value as any).questionnaire_data;
+        if (key === 'sales' && value && typeof value === 'object' && 'questionnaire_data' in value && value.questionnaire_data) {
+          questionnaireUpdate = value.questionnaire_data;
         }
       } else if (key === 'assignees' || key === 'stage_deadlines') {
         // Skip — handled separately
@@ -330,7 +321,7 @@ export const projectsApi = {
     }
 
     // Parallel: update project fields + stage data + questionnaire
-    const promises: Promise<any>[] = [];
+    const promises: Promise<unknown>[] = [];
 
     if (Object.keys(projectFields).length > 0) {
       promises.push(http.patch(`/project/${id}`, projectFields));
@@ -396,8 +387,8 @@ export const projectsApi = {
 
     // Only fields the API actually persists. UI-only values (temporary id,
     // timestamps, expanded assignees) must not be sent with the request.
-    const projectFields: Record<string, any> = {};
-    const stageUpdates: Record<string, any> = {};
+    const projectFields: Record<string, unknown> = {};
+    const stageUpdates: Record<string, unknown> = {};
     const WRITABLE = new Set([
       'request_number', 'title', 'client_name', 'client_phone', 'client_email',
       'client_inn', 'client_bik', 'client_account', 'client_comment', 'lead_channel',
@@ -432,7 +423,7 @@ export const projectsApi = {
       }
     }
 
-    const res = await http.post<any>('/project', projectFields);
+    const res = await http.post<BackendProject>('/project', projectFields);
     const projectId = res.id;
 
     // Save stage data if any
@@ -456,7 +447,7 @@ export const employeesApi = {
   async getAll(): Promise<Employee[]> {
     if (await isBackendAvailable()) {
       try {
-        const data = await http.get<any[]>('/employee');
+        const data = await http.getAll<BackendEmployee>('/employee');
         return data.map(mapEmployee);
       } catch (e) {
         console.warn('[employeesApi.getAll] Backend error', e);
@@ -474,13 +465,13 @@ export const employeesApi = {
 
   async create(data: EmployeeDraft): Promise<Employee> {
     if (!(await isBackendAvailable())) throw new Error('Backend unavailable');
-    const saved = await http.post<any>('/employee', employeePayload(data));
+    const saved = await http.post<BackendEmployee>('/employee', employeePayload(data));
     return mapEmployee(saved);
   },
 
   async update(id: string, data: EmployeeDraft): Promise<Employee> {
     if (!(await isBackendAvailable())) throw new Error('Backend unavailable');
-    const saved = await http.patch<any>(`/employee/${id}`, employeePayload(data));
+    const saved = await http.patch<BackendEmployee>(`/employee/${id}`, employeePayload(data));
     return mapEmployee(saved);
   },
 };
@@ -494,7 +485,7 @@ export interface EmployeeDraft {
   is_active?: boolean;
 }
 
-function mapEmployee(e: any): Employee {
+function mapEmployee(e: BackendEmployee): Employee {
   const rawActive = e.is_active;
   const isActive = rawActive === undefined || rawActive === null
     ? true
@@ -551,10 +542,10 @@ export const documentsApi = {
 };
 
 export const filesApi = {
-  async getByProject(projectId: string): Promise<any[]> {
+  async getByProject(projectId: string): Promise<BackendFile[]> {
     if (await isBackendAvailable()) {
       try {
-        return await http.get<any[]>('/file', { project_id: projectId });
+        return await http.getAll<BackendFile>('/file', { project_id: projectId });
       } catch (e) {
         console.warn('[filesApi.getByProject] Backend error', e);
       }
@@ -574,7 +565,7 @@ export const filesApi = {
     fd.append('project_id', projectId);
     fd.append('category', type);
     try {
-      const res = await http.upload<any>('/file', fd);
+      const res = await http.upload<BackendFile>('/file', fd);
       return {
         id: String(res.id),
         project_id: projectId,
@@ -624,25 +615,21 @@ export const filesApi = {
     fd.append('project_id', projectId);
     fd.append('task_id', String(taskId));
     fd.append('category', type);
-    const res = await http.upload<any>('/file', fd);
+    const res = await http.upload<BackendFile>('/file', fd);
     return { id: String(res.id), project_id: projectId, name: res.original_name || file.name,
       type: type as UploadedFile['type'], url: res.path || res.url || '',
       uploaded_at: res.created_at || new Date().toISOString() };
   },
 
-  async getByTask(taskId: number): Promise<any[]> {
-    if (!(await isBackendAvailable())) return [];
-    return http.get<any[]>('/file', { task_id: taskId });
+  async getByTask(taskId: number): Promise<BackendFile[]> {
+    if (!(await isBackendAvailable())) throw new Error('Вложения временно недоступны');
+    const task = await http.get<BackendTask>(`/task/${taskId}`, { expand: 'files' });
+    return task.files ?? [];
   },
 
   async delete(fileId: string): Promise<void> {
-    if (await isBackendAvailable()) {
-      try {
-        await http.delete(`/file/${fileId}`);
-      } catch (e) {
-        console.warn('[filesApi.delete] Backend error', e);
-      }
-    }
+    if (!(await isBackendAvailable())) throw new Error('Файл не удалён. Сервер недоступен');
+    await http.delete(`/file/${fileId}`);
   },
 
 };
@@ -651,7 +638,7 @@ export const timelineApi = {
   async getByProject(projectId: string): Promise<TimelineEntry[]> {
     if (await isBackendAvailable()) {
       try {
-        const data = await http.get<any[]>('/project-timeline', { project_id: projectId });
+        const data = await http.getAll<BackendTimeline>('/project-timeline', { project_id: projectId });
         return data.map(t => ({
           id: String(t.id),
           project_id: String(t.project_id),
@@ -674,7 +661,7 @@ export const timelineApi = {
     from_column?: string;
     to_column?: string;
     user_name?: string;
-  }): Promise<any> {
+  }): Promise<BackendTimeline | null> {
     if (await isBackendAvailable()) {
       try {
         return await http.post('/project-timeline', entry);
@@ -687,10 +674,10 @@ export const timelineApi = {
 };
 
 export const assigneesApi = {
-  async getByProject(projectId: string): Promise<any[]> {
+  async getByProject(projectId: string): Promise<BackendAssignment[]> {
     if (await isBackendAvailable()) {
       try {
-        return await http.get<any[]>('/project-assignee', { project_id: projectId, expand: 'employee' });
+        return await http.getAll<BackendAssignment>('/project-assignee', { project_id: projectId, expand: 'employee' });
       } catch (e) {
         console.warn('[assigneesApi.getByProject] Backend error', e);
       }
@@ -698,7 +685,7 @@ export const assigneesApi = {
     return [];
   },
 
-  async assign(projectId: string, employeeId: string, roleSlot: string): Promise<any> {
+  async assign(projectId: string, employeeId: string, roleSlot: string): Promise<BackendAssignment | null> {
     if (await isBackendAvailable()) {
       try {
         return await http.post('/project-assignee', {
@@ -726,7 +713,7 @@ export const assigneesApi = {
 
 
 export const stageDeadlinesApi = {
-  async upsert(projectId: string, stage: string, deadline: string): Promise<any> {
+  async upsert(projectId: string, stage: string, deadline: string): Promise<unknown> {
     if (await isBackendAvailable()) {
       try {
         return await http.post('/stage-deadline/upsert', {

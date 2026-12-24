@@ -130,7 +130,7 @@ export function IncomingStageDetail({ project, onProjectUpdate }: Props) {
                   onProjectUpdate?.({
                     assignees: {
                       ...project.assignees,
-                      head_manager: undefined as any,
+                      head_manager: undefined,
                     }
                   });
                   toast.success('Менеджер снят');

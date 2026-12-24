@@ -11,8 +11,13 @@ class m260502_000001_drop_comment_fks extends Migration
 {
     public function safeUp()
     {
-        try { $this->dropForeignKey('fk_comment_project', '{{%comment}}'); } catch (\Throwable $e) {}
-        try { $this->dropForeignKey('fk_comment_task', '{{%comment}}'); } catch (\Throwable $e) {}
+        // PostgreSQL aborts the transaction even if a missing constraint is caught.
+        $keys = $this->db->getTableSchema('{{%comment}}', true)->foreignKeys;
+        foreach (['fk_comment_project', 'fk_comment_task'] as $name) {
+            if (isset($keys[$name])) {
+                $this->dropForeignKey($name, '{{%comment}}');
+            }
+        }
     }
 
     public function safeDown()

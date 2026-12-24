@@ -20,6 +20,8 @@ import {
   ASSIGNEE_ROLE_TO_EMPLOYEE_ROLES,
   MONTHLY_PRIORITY_LABEL,
   type MonthlyTaskPriority,
+  monthlyManualTasksApi,
+  type ContractTaskAssignee,
 } from '@/services/monthly-manual-tasks';
 
 export type TaskPriorityValue = MonthlyTaskPriority;
@@ -29,6 +31,7 @@ export interface TaskCreatePayload {
   description?: string;
   assignee_role: string;
   assignee_name?: string;
+  assignee_employee_id?: number;
   priority: TaskPriorityValue;
   deadline?: string | null;
   stage: string;
@@ -43,6 +46,7 @@ interface Props {
   /** Опции этапа. Если не передать — поле этапа скрывается */
   stageOptions?: { value: string; label: string }[];
   defaultStage: string;
+  fromContract?: boolean;
   onSubmit: (payload: TaskCreatePayload) => Promise<void> | void;
 }
 
@@ -54,6 +58,7 @@ export function TaskCreateDialog({
   contextTitle,
   stageOptions,
   defaultStage,
+  fromContract = false,
   onSubmit,
 }: Props) {
   const { user } = useAuth();
@@ -62,6 +67,9 @@ export function TaskCreateDialog({
   const [description, setDescription] = useState('');
   const [assigneeRole, setAssigneeRole] = useState('');
   const [assigneeName, setAssigneeName] = useState('');
+  const [contractAssignees, setContractAssignees] = useState<ContractTaskAssignee[]>([]);
+  const [contractAssigneeId, setContractAssigneeId] = useState('');
+  const [assigneeLoadState, setAssigneeLoadState] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [priority, setPriority] = useState<TaskPriorityValue>('medium');
   const [deadline, setDeadline] = useState<Date | undefined>(undefined);
   const [stage, setStage] = useState(defaultStage);
@@ -70,10 +78,22 @@ export function TaskCreateDialog({
   useEffect(() => {
     if (!open) return;
     setStage(defaultStage);
+    if (fromContract) {
+      let active = true;
+      setContractAssigneeId('');
+      setContractAssignees([]);
+      setAssigneeLoadState('loading');
+      monthlyManualTasksApi.contractAssignees().then(list => {
+        if (!active) return;
+        setContractAssignees(list);
+        setAssigneeLoadState('loaded');
+      }).catch(() => { if (active) setAssigneeLoadState('error'); });
+      return () => { active = false; };
+    }
     employeesApi.getAll()
       .then(list => setEmployees(list.filter(e => e.is_active !== false)))
       .catch(() => setEmployees([]));
-  }, [open, defaultStage]);
+  }, [open, defaultStage, fromContract]);
 
   const people = useMemo(() => {
     const roles = ASSIGNEE_ROLE_TO_EMPLOYEE_ROLES[assigneeRole] ?? [];
@@ -86,14 +106,16 @@ export function TaskCreateDialog({
     setDescription('');
     setAssigneeRole('');
     setAssigneeName('');
+    setContractAssigneeId('');
     setPriority('medium');
     setDeadline(undefined);
     setStage(defaultStage);
   };
 
   const submit = async () => {
-    if (!title.trim() || !assigneeRole) {
-      toast.error('Укажите название и роль исполнителя');
+    const contractAssignee = contractAssignees.find((employee) => String(employee.id) === contractAssigneeId);
+    if (!title.trim() || (fromContract ? !contractAssignee || !deadline : !assigneeRole)) {
+      toast.error(fromContract ? 'Укажите название, сотрудника и срок' : 'Укажите название и роль исполнителя');
       return;
     }
     setSaving(true);
@@ -101,8 +123,9 @@ export function TaskCreateDialog({
       await onSubmit({
         title: title.trim(),
         description: description.trim() || undefined,
-        assignee_role: assigneeRole,
-        assignee_name: assigneeName || undefined,
+        assignee_role: contractAssignee?.assignee_role ?? assigneeRole,
+        assignee_name: contractAssignee?.name ?? (assigneeName || undefined),
+        assignee_employee_id: contractAssignee?.id,
         priority,
         deadline: deadline ? format(deadline, 'yyyy-MM-dd') : null,
         stage,
@@ -144,6 +167,22 @@ export function TaskCreateDialog({
               rows={3}
             />
           </div>
+          {fromContract ? <div>
+            <Label htmlFor="contract-assignee" className="mb-1.5 block">Сотрудник *</Label>
+            <Select value={contractAssigneeId} onValueChange={setContractAssigneeId} disabled={!contractAssignees.length}>
+              <SelectTrigger id="contract-assignee"><SelectValue placeholder="Выберите сотрудника" /></SelectTrigger>
+              <SelectContent>
+                {contractAssignees.map(employee => (
+                  <SelectItem key={employee.id} value={String(employee.id)}>
+                    {employee.name} · {employee.assignee_role}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {assigneeLoadState === 'loading' && <p className="mt-1 text-xs text-muted-foreground">Загружаем сотрудников…</p>}
+            {assigneeLoadState === 'error' && <p role="alert" className="mt-1 text-xs text-destructive">Не удалось загрузить сотрудников. Откройте форму ещё раз.</p>}
+            {assigneeLoadState === 'loaded' && !contractAssignees.length && <p className="mt-1 text-xs text-muted-foreground">Нет сотрудников с доступом к задачам и договорам.</p>}
+          </div> : <>
           <div>
             <Label className="mb-1.5 block">Роль / тип исполнителя *</Label>
             <Select
@@ -179,6 +218,7 @@ export function TaskCreateDialog({
               </SelectContent>
             </Select>
           </div>
+          </>}
           {stageOptions && stageOptions.length > 0 && (
             <div>
               <Label className="mb-1.5 block">Этап</Label>
@@ -204,6 +244,14 @@ export function TaskCreateDialog({
             </Select>
           </div>
           <div>
+            {fromContract ? <>
+              <Label htmlFor="contract-task-deadline" className="mb-1.5 block">Срок *</Label>
+              <Input id="contract-task-deadline" type="date" value={deadline ? format(deadline, 'yyyy-MM-dd') : ''}
+                onChange={(event) => {
+                  const date = event.currentTarget.value;
+                  setDeadline(date ? new Date(`${date}T12:00:00`) : undefined);
+                }} />
+            </> : <>
             <Label className="mb-1.5 block">Дедлайн</Label>
             <Popover>
               <PopoverTrigger asChild>
@@ -225,6 +273,7 @@ export function TaskCreateDialog({
                 />
               </PopoverContent>
             </Popover>
+            </>}
           </div>
         </div>
         <DialogFooter>

@@ -24,7 +24,7 @@ export function useSearchParams() {
   const router = useRouter();
   const search = useRouterState({ select: (state) => state.location.search });
   const params = useMemo(() => new URLSearchParams(
-    Object.entries(search as Record<string, unknown>)
+    Object.entries(search)
       .filter(([, value]) => value != null)
       .map(([key, value]) => [key, String(value)]),
   ), [search]);

@@ -47,7 +47,7 @@ function matchLinkage(link: ObjectLinkage, all: ObjectPassport[]): ObjectPasspor
 function PassportRow({ object }: { object: ObjectPassport }) {
   const net = object.network_details;
   const tuDays = object.tu_expiry_date ? daysUntil(object.tu_expiry_date) : null;
-  const tuWarning = tuDays !== null && tuDays <= TU_WARNING_DAYS;
+  const tuWarning = tuDays != null && tuDays <= TU_WARNING_DAYS;
 
   return (
     <button

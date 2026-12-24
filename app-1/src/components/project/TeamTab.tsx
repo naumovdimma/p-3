@@ -67,7 +67,7 @@ export function TeamTab({ project, onProjectUpdate }: TeamTabProps) {
         assigneesApi.getByProject(project.id),
       ]);
       setEmployees(emps);
-      setAssignees(assigns.map((a: any) => ({
+      setAssignees(assigns.map((a) => ({
         id: String(a.id),
         employee_id: String(a.employee_id),
         role_slot: a.role_slot,

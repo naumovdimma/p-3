@@ -5,12 +5,9 @@ namespace backend\controllers;
 use backend\models\Lead;
 use backend\models\Project;
 use backend\models\ProjectTimeline;
-use backend\models\Task;
-use backend\services\AuthorizationService;
 use backend\services\InstallerAssignmentService;
 use backend\services\DesignerAssignmentService;
 use backend\services\SurveyAssignmentService;
-use backend\services\ProjectTaskCleanupService;
 use Yii;
 use yii\web\BadRequestHttpException;
 use yii\web\NotFoundHttpException;
@@ -20,7 +17,7 @@ class ProjectController extends BaseApiController
     private const STAGES = [
         'incoming', 'sales_quiz', 'cp_approval', 'supply', 'installation',
         'mounting', 'commissioning', 'handover_112', 'documents',
-        'maintenance', 'completed', 'cancelled',
+        'maintenance', 'completed', 'cancelled', 'archived',
     ];
 
     public $modelClass = Project::class;
@@ -29,8 +26,8 @@ class ProjectController extends BaseApiController
     {
         $actions = parent::actions();
         $actions['index']['prepareDataProvider'] = [$this, 'prepareDataProvider'];
-        // Override create so we can enforce role + link lead.
-        unset($actions['create']);
+        // Yii's stock REST actions take precedence over the controller methods.
+        unset($actions['create'], $actions['update']);
         return $actions;
     }
 
@@ -45,12 +42,12 @@ class ProjectController extends BaseApiController
         $body = Yii::$app->request->getBodyParams();
         $from = (string) $project->column;
         $to = array_key_exists('column', $body) ? (string) $body['column'] : $from;
-        if ($to !== '' && !in_array($to, self::STAGES, true)) {
+        if ($to !== $from && !in_array($to, self::STAGES, true)) {
             throw new BadRequestHttpException('Unknown project stage');
         }
 
         $changedStage = $to !== $from;
-        $user = AuthorizationService::currentUser();
+        $user = Yii::$app->params['currentUser'];
         $transaction = Yii::$app->db->beginTransaction();
         try {
             $project->load($body, '');
@@ -60,27 +57,15 @@ class ProjectController extends BaseApiController
                 return $project;
             }
 
-            $deletedUnfinishedTasks = 0;
-            if (ProjectTaskCleanupService::isClosed($to)) {
-                $preservedDoneTasks = (int) Task::find()
-                    ->where(['project_id' => (int) $project->id, 'status' => 'done'])
-                    ->count();
-                $deletedUnfinishedTasks = ProjectTaskCleanupService::deleteUnfinished((int) $project->id, $to);
-                Yii::warning([
-                    'project_id' => (int) $project->id,
-                    'stage' => $to,
-                    'deleted_unfinished_tasks' => $deletedUnfinishedTasks,
-                    'preserved_done_tasks' => $preservedDoneTasks,
-                ], 'project.task_cleanup');
-            }
-
+            // TaskController filters closed projects. Preserve task history and
+            // attachments when a card is moved or later reopened.
             if ($changedStage) {
                 $timeline = new ProjectTimeline();
                 $timeline->project_id = $project->id;
                 $timeline->action = 'stage_changed';
                 $timeline->from_column = $from;
                 $timeline->to_column = $to;
-                $timeline->user_name = $user->username;
+                $timeline->user_name = $user->employee?->name ?: $user->username;
                 if (!$timeline->save()) {
                     throw new \RuntimeException('Failed to record project stage change');
                 }
@@ -210,7 +195,7 @@ class ProjectController extends BaseApiController
 
         return new \yii\data\ActiveDataProvider([
             'query' => $query,
-            'sort' => ['defaultOrder' => ['updated_at' => SORT_DESC]],
+            'sort' => ['defaultOrder' => ['updated_at' => SORT_DESC, 'id' => SORT_DESC]],
             'pagination' => ['pageSize' => 200],
         ]);
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Project } from '@/types/project';
 import { ProjectObjectPassportCard } from './ProjectObjectPassportCard';
 
@@ -57,9 +57,9 @@ function makeProject(patch: Partial<Project> = {}): Project {
 }
 
 describe('ProjectObjectPassportCard', () => {
-  it('привязывает выбранный объект к проекту', () => {
+  it('привязывает выбранный объект к проекту', async () => {
     const onProjectUpdate = vi.fn();
-    render(<ProjectObjectPassportCard project={makeProject()} onProjectUpdate={onProjectUpdate} />);
+    await act(async () => { render(<ProjectObjectPassportCard project={makeProject()} onProjectUpdate={onProjectUpdate} />); });
 
     expect(screen.getByText(/Объект не привязан/)).toBeTruthy();
 
@@ -75,7 +75,7 @@ describe('ProjectObjectPassportCard', () => {
     const onProjectUpdate = vi.fn();
     create.mockResolvedValue({ ...registryObject, id: '88', address: 'Москва, Примерная улица, 5' });
 
-    render(<ProjectObjectPassportCard project={makeProject()} onProjectUpdate={onProjectUpdate} />);
+    await act(async () => { render(<ProjectObjectPassportCard project={makeProject()} onProjectUpdate={onProjectUpdate} />); });
     fireEvent.click(screen.getByText('Создать объект по адресу проекта'));
 
     await waitFor(() => expect(onProjectUpdate).toHaveBeenCalled());
@@ -88,8 +88,8 @@ describe('ProjectObjectPassportCard', () => {
     expect(onProjectUpdate.mock.calls[0][0].sites[0].object_id).toBe('88');
   });
 
-  it('в режиме только для чтения не предлагает привязку', () => {
-    render(<ProjectObjectPassportCard project={makeProject()} onProjectUpdate={vi.fn()} readOnly />);
+  it('в режиме только для чтения не предлагает привязку', async () => {
+    await act(async () => { render(<ProjectObjectPassportCard project={makeProject()} onProjectUpdate={vi.fn()} readOnly />); });
 
     expect(screen.queryByText('выбрать объект')).toBeNull();
     expect(screen.queryByText('Создать объект по адресу проекта')).toBeNull();

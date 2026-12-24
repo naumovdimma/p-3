@@ -4,6 +4,8 @@ import path from "path";
 import { componentTagger } from "lovable-tagger";
 import { tanstackRouterGenerator } from "@tanstack/router-plugin/vite";
 
+const backendTarget = process.env.BACKEND_PROXY_URL || process.env.BACKEND_DEVELOPMENT_URL || "http://127.0.0.1:8000";
+
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
   // Expose the runtime-managed backend URL to browser code as well as to the
@@ -25,12 +27,10 @@ export default defineConfig(({ mode }) => ({
         // BACKEND_PROXY_URL is dev-only: BACKEND_DEVELOPMENT_URL also feeds
         // absolute download links in production builds, so it must keep
         // pointing at the production backend there.
-        target:
-          process.env.BACKEND_PROXY_URL ||
-          process.env.BACKEND_DEVELOPMENT_URL ||
-          "http://127.0.0.1:8000",
+        target: backendTarget,
         changeOrigin: true,
       },
+      "/uploads/": { target: backendTarget, changeOrigin: true },
     },
     hmr: {
       overlay: false,

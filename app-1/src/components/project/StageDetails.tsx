@@ -940,7 +940,7 @@ export function MaintenanceStageDetail({ project, onProjectUpdate }: { project: 
             <Select
               value={mt.status}
               onValueChange={(v) => {
-                onProjectUpdate?.({ maintenance: { ...mt, status: v as any } });
+                onProjectUpdate?.({ maintenance: { ...mt, status: v as typeof mt.status } });
                 toast.success(`Статус ТО: ${STATUS_LABEL[v]}`);
               }}
             >
@@ -1046,7 +1046,7 @@ export function MaintenanceStageDetail({ project, onProjectUpdate }: { project: 
               />
               <Select
                 value={mt.communication_payer}
-                onValueChange={(v) => onProjectUpdate?.({ maintenance: { ...mt, communication_payer: v as any } })}
+                onValueChange={(v) => onProjectUpdate?.({ maintenance: { ...mt, communication_payer: v as typeof mt.communication_payer } })}
               >
                 <SelectTrigger className="w-[120px] h-8 text-sm">
                   <SelectValue />

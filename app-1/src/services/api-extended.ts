@@ -1,4 +1,5 @@
 import { http, isBackendAvailable } from '@/services/http-client';
+import type { BackendLead, BackendComment, BackendTask, BackendContact } from './api-records';
 
 // =====================================================
 // Tasks API
@@ -38,10 +39,10 @@ export const tasksApi = {
     status?: string;
     /** Include tasks from cancelled ordinary projects in an archive view. */
     include_closed?: 1;
-  }): Promise<any[]> {
+  }): Promise<BackendTask[]> {
     if (await isBackendAvailable()) {
       try {
-        return await http.get<any[]>('/task', filters);
+        return await http.getAll<BackendTask>('/task', filters);
       } catch (e) {
         console.warn('[tasksApi.getAll] Backend error', e);
       }
@@ -49,10 +50,10 @@ export const tasksApi = {
     return [];
   },
 
-  async getById(id: string): Promise<any | undefined> {
+  async getById(id: string): Promise<BackendTask | undefined> {
     if (await isBackendAvailable()) {
       try {
-        return await http.get<any>(`/task/${id}`, { expand: 'subtasks,comments,files,project' });
+        return await http.get<BackendTask>(`/task/${id}`, { expand: 'subtasks,comments,files,project' });
       } catch (e) {
         console.warn('[tasksApi.getById] Backend error', e);
       }
@@ -60,46 +61,29 @@ export const tasksApi = {
     return undefined;
   },
 
-  async create(data: TaskPayload): Promise<any> {
-    if (await isBackendAvailable()) {
-      return http.post<any>('/task', data);
-    }
-    return { id: `t_${Date.now()}`, ...data, created_at: new Date().toISOString() };
+  async create(data: TaskPayload): Promise<BackendTask> {
+    return http.post<BackendTask>('/task', data);
   },
 
-  async syncAuto(data: AutoTaskSyncPayload): Promise<any> {
+  async syncAuto(data: AutoTaskSyncPayload): Promise<BackendTask> {
     if (!(await isBackendAvailable())) throw new Error('Бэкенд недоступен — задача не синхронизирована');
-    return http.post<any>('/task/sync-auto', data);
+    return http.post<BackendTask>('/task/sync-auto', data);
   },
 
-  async update(id: string, data: Partial<TaskPayload>): Promise<any> {
-    if (await isBackendAvailable()) {
-      try {
-        return await http.patch<any>(`/task/${id}`, data);
-      } catch (e) {
-        console.warn('[tasksApi.update] Backend error', e);
-      }
-    }
-    return { id, ...data };
+  async update(id: string, data: Partial<TaskPayload>): Promise<BackendTask> {
+    return http.patch<BackendTask>(`/task/${id}`, data);
   },
 
   async delete(id: string): Promise<void> {
-    if (await isBackendAvailable()) {
-      try {
-        await http.delete(`/task/${id}`);
-        return;
-      } catch (e) {
-        console.warn('[tasksApi.delete] Backend error', e);
-      }
-    }
+    await http.delete(`/task/${id}`);
   },
 };
 
 export const installerAssignmentApi = {
-  async request(projectId: string): Promise<any> {
+  async request(projectId: string): Promise<unknown> {
     return http.post(`/project/${projectId}/request-installer`);
   },
-  async assign(projectId: string, employeeId: string): Promise<any> {
+  async assign(projectId: string, employeeId: string): Promise<{ employee_id: number; employee_name: string }> {
     return http.post(`/project/${projectId}/assign-installer`, { employee_id: Number(employeeId) });
   },
 };
@@ -109,15 +93,15 @@ export const installerAssignmentApi = {
 // =====================================================
 
 export const commentsApi = {
-  async getByTarget(entityType: CommentEntityType, entityId: string | number): Promise<any[]> {
+  async getByTarget(entityType: CommentEntityType, entityId: string | number): Promise<BackendComment[]> {
     if (!(await isBackendAvailable())) throw new Error('Сервис комментариев недоступен');
-    return http.get<any[]>('/comment', { entity_type: entityType, entity_id: entityId });
+    return http.getAll<BackendComment>('/comment', { entity_type: entityType, entity_id: entityId });
   },
-  async getByProject(projectId: string): Promise<any[]> {
+  async getByProject(projectId: string): Promise<BackendComment[]> {
     return this.getByTarget('project', projectId);
   },
 
-  async getByTask(taskId: string): Promise<any[]> {
+  async getByTask(taskId: string): Promise<BackendComment[]> {
     return this.getByTarget('task', taskId);
   },
 
@@ -128,9 +112,9 @@ export const commentsApi = {
     author_name: string;
     author_role?: string;
     text: string;
-  }): Promise<any> {
+  }): Promise<BackendComment> {
     if (!(await isBackendAvailable())) throw new Error('Сервис комментариев недоступен');
-    return http.post<any>('/comment', data);
+    return http.post<BackendComment>('/comment', data);
   },
 
   /** Batch counts: GET /comment/counts?project_ids=1,2,3 → { "1": 4, ... } */
@@ -165,10 +149,10 @@ export type CommentEntityType = 'project' | 'task' | 'lead' | 'monthly_project' 
 // =====================================================
 
 export const leadsApi = {
-  async getAll(filters?: { search?: string; status?: string }): Promise<any[]> {
+  async getAll(filters?: { search?: string; status?: string }): Promise<BackendLead[]> {
     if (await isBackendAvailable()) {
       try {
-        return await http.get<any[]>('/lead', filters);
+        return await http.getAll<BackendLead>('/lead', filters);
       } catch (e) {
         console.warn('[leadsApi.getAll] Backend error', e);
       }
@@ -176,26 +160,12 @@ export const leadsApi = {
     return [];
   },
 
-  async create(data: any): Promise<any> {
-    if (await isBackendAvailable()) {
-      try {
-        return await http.post<any>('/lead', data);
-      } catch (e) {
-        console.warn('[leadsApi.create] Backend error', e);
-      }
-    }
-    return { id: `l_${Date.now()}`, ...data, created_at: new Date().toISOString() };
+  async create(data: Partial<BackendLead>): Promise<BackendLead> {
+    return http.post<BackendLead>('/lead', data);
   },
 
-  async update(id: string, data: any): Promise<any> {
-    if (await isBackendAvailable()) {
-      try {
-        return await http.patch<any>(`/lead/${id}`, data);
-      } catch (e) {
-        console.warn('[leadsApi.update] Backend error', e);
-      }
-    }
-    return { id, ...data };
+  async update(id: string, data: Partial<BackendLead>): Promise<BackendLead> {
+    return http.patch<BackendLead>(`/lead/${id}`, data);
   },
 };
 
@@ -204,11 +174,11 @@ export const leadsApi = {
 // =====================================================
 
 export const contactsApi = {
-  async search(query: string): Promise<any[]> {
+  async search(query: string): Promise<BackendContact[]> {
     if (query.length < 2) return [];
     if (await isBackendAvailable()) {
       try {
-        return await http.get<any[]>('/contact/search', { q: query });
+        return await http.get<BackendContact[]>('/contact/search', { q: query });
       } catch (e) {
         console.warn('[contactsApi.search] Backend error', e);
       }

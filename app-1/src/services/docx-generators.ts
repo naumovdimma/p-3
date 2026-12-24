@@ -1,6 +1,6 @@
 import {
   AlignmentType, BorderStyle, Document, Header, ImageRun, PageBreak, Packer, Paragraph,
-  ShadingType, Table, TableCell, TableRow, TextRun, WidthType,
+  ShadingType, Table, TableCell, TableRow, TextRun, WidthType, type IRunOptions, type IParagraphOptions,
 } from 'docx';
 import type { Project } from '@/types/project';
 import type { ContractData, ContractSection } from './contract-pdf-generator';
@@ -14,8 +14,8 @@ const GREY = 'D9D9D9';
 const borders = { top: { style: BorderStyle.SINGLE, size: 4, color: BLACK }, bottom: { style: BorderStyle.SINGLE, size: 4, color: BLACK }, left: { style: BorderStyle.SINGLE, size: 4, color: BLACK }, right: { style: BorderStyle.SINGLE, size: 4, color: BLACK } };
 
 function imageData(uri: string): Uint8Array { const binary = atob(uri.substring(uri.indexOf(',') + 1)); return Uint8Array.from(binary, (char) => char.charCodeAt(0)); }
-function run(text: string, options: Partial<TextRun> = {}) { return new TextRun({ text, font: FONT, size: 19, color: BLACK, ...options }); }
-function paragraph(text = '', options: ConstructorParameters<typeof Paragraph>[0] = {}) { return new Paragraph({ spacing: { after: 100, line: 276 }, children: [run(text)], ...options }); }
+function run(text: string, options: IRunOptions = {}) { return new TextRun({ text, font: FONT, size: 19, color: BLACK, ...options }); }
+function paragraph(text = '', options: IParagraphOptions = {}) { return new Paragraph({ spacing: { after: 100, line: 276 }, children: [run(text)], ...options }); }
 function heading(text: string, size = 22) { return new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 180, after: 160 }, children: [run(text, { bold: true, size })] }); }
 function cell(text: string, width: number, options: { bold?: boolean; fill?: string; align?: (typeof AlignmentType)[keyof typeof AlignmentType] } = {}) {
   return new TableCell({ width: { size: width, type: WidthType.DXA }, borders, shading: options.fill ? { type: ShadingType.CLEAR, fill: options.fill } : undefined, verticalAlign: 'center', children: [paragraph(text, { alignment: options.align ?? AlignmentType.LEFT, spacing: { after: 0, line: 240 }, children: [run(text, { bold: options.bold, size: 17 })] })] });

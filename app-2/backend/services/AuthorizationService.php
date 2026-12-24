@@ -3,6 +3,7 @@
 namespace backend\services;
 
 use backend\models\Employee;
+use backend\models\Task;
 use backend\models\User;
 use Yii;
 use yii\web\ForbiddenHttpException;
@@ -10,9 +11,7 @@ use yii\web\ForbiddenHttpException;
 /**
  * The server-side copy of the initial UI role matrix.
  *
- * Visibility is intentionally role based (not assignment based) in phase 0-1.
- * Entity ownership/employee grants can be added here later without spreading
- * controller checks through the API.
+ * Named contract tasks also require access to the individual assignment.
  */
 final class AuthorizationService
 {
@@ -76,6 +75,15 @@ final class AuthorizationService
         return $user;
     }
 
+    public static function requireTaskAccess(Task $task, User $user): void
+    {
+        if ($task->isAssignedContractTask()
+            && (int) $task->assignee_employee_id !== (int) $user->employee?->id
+            && !in_array(self::role($user), self::FINANCE, true)) {
+            throw new ForbiddenHttpException('Нет доступа к задаче договора');
+        }
+    }
+
     private static function operation(string $action): string
     {
         if (in_array($action, ['index', 'view', 'counts'], true)) {
@@ -83,6 +91,9 @@ final class AuthorizationService
         }
         if ($action === 'save-from-cp') {
             return 'save-from-cp';
+        }
+        if (in_array($action, ['contract-assignees', 'create-contract'], true)) {
+            return $action;
         }
         if (in_array($action, ['create', 'upsert', 'bulk-upsert', 'create-contract-pair'], true)) {
             return 'create';
@@ -101,7 +112,8 @@ final class AuthorizationService
             'project' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'assign-installer' => ['director', 'deputy_director', 'tech_director'], 'request-installer' => ['head_manager', 'object_manager'], 'assign-designer' => ['director', 'deputy_director', 'tech_director'], 'request-designer' => ['head_manager', 'object_manager'], 'unassign-designer' => ['director', 'deputy_director', 'tech_director'], 'assign-survey' => ['director', 'deputy_director', 'tech_director'], 'request-survey' => ['head_manager', 'object_manager'], 'unassign-survey' => ['director', 'deputy_director', 'tech_director'], 'delete' => self::FULL],
             'lead' => ['read' => self::LEADS, 'create' => self::LEADS, 'update' => self::FULL, 'convert' => self::FULL, 'delete' => self::FULL],
             'lead-activity' => ['read' => self::LEADS, 'create' => self::LEADS, 'update' => self::LEADS],
-            'task' => ['read' => self::TASKS, 'create' => self::FULL, 'update' => self::TASKS, 'delete' => self::FULL],
+            'task' => ['read' => self::TASKS, 'create' => self::FULL, 'update' => self::TASKS, 'delete' => self::FULL,
+                'contract-assignees' => self::FINANCE, 'create-contract' => self::FINANCE],
             'comment' => ['read' => array_merge(self::PROJECT_READ, self::TASKS, self::LEADS, self::MONTHLY, self::OBJECTS), 'create' => array_merge(self::PROJECT_READ, self::TASKS, self::LEADS, self::MONTHLY, self::OBJECTS), 'update' => self::FULL, 'delete' => self::FULL],
             'file' => ['read' => self::PROJECT_READ, 'create' => self::TASKS, 'update' => self::FULL, 'delete' => self::FULL],
             'document-folder' => ['read' => self::PROJECT_READ, 'create' => self::FULL, 'update' => self::FULL, 'delete' => self::FULL],

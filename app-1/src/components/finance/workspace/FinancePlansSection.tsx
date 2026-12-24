@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { financePlansApi, type FinancePlanInput, type FinancePlanRecord } from '@/services/finance-plans';
 import type { PeriodRange } from '@/types/finance-workspace';
-import { money, paymentStatusLabels, shortDate } from '@/lib/finance-workspace';
+import { inPeriod, localDateKey, money, paymentStatusLabels, shortDate } from '@/lib/finance-workspace';
 import { EmptyState, QuickFilters, SectionTitle, StatusPill, WorkspaceDetailSheet } from './WorkspacePrimitives';
 
 type PlanFilter = 'all' | 'awaiting' | 'overdue' | 'cancelled';
@@ -25,15 +25,14 @@ const blankForm: FinancePlanInput = {
 
 function viewStatus(plan: FinancePlanRecord): PlanViewStatus {
   if (plan.status === 'cancelled') return 'cancelled';
-  if (plan.plannedDate < new Date().toISOString().slice(0, 10)) return 'overdue';
+  if (plan.plannedDate < localDateKey()) return 'overdue';
   return plan.direction === 'income' ? 'expected' : 'scheduled';
 }
 
-export function FinancePlansSection({ period, focus = null, focusRequestId = 0, createRequestId, onPlansChanged }: {
+export function FinancePlansSection({ period, focus = null, focusRequestId = 0, onPlansChanged }: {
   period: PeriodRange;
   focus?: 'overdue' | 'payouts' | null;
   focusRequestId?: number;
-  createRequestId: number;
   onPlansChanged?: () => void;
 }) {
   const [plans, setPlans] = useState<FinancePlanRecord[]>([]);
@@ -69,6 +68,7 @@ export function FinancePlansSection({ period, focus = null, focusRequestId = 0, 
   }, [focus, focusRequestId]);
 
   const rows = useMemo(() => plans.filter((plan) => {
+    if (!inPeriod(plan.plannedDate, period)) return false;
     const status = viewStatus(plan);
     const text = `${plan.counterparty} ${plan.purpose} ${plan.projectName} ${plan.contractNo}`.toLowerCase();
     return (!query || text.includes(query.toLowerCase()))
@@ -77,20 +77,13 @@ export function FinancePlansSection({ period, focus = null, focusRequestId = 0, 
         || (filter === 'awaiting' && ['expected', 'scheduled'].includes(status))
         || (filter === 'overdue' && status === 'overdue')
         || (filter === 'cancelled' && status === 'cancelled'));
-  }), [plans, query, direction, filter]);
+  }), [plans, period, query, direction, filter]);
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ ...blankForm, plannedDate: new Date().toISOString().slice(0, 10) });
+    setForm({ ...blankForm, plannedDate: localDateKey() });
     setFormOpen(true);
   };
-
-  useEffect(() => {
-    if (!createRequestId) return;
-    setEditing(null);
-    setForm({ ...blankForm, plannedDate: new Date().toISOString().slice(0, 10) });
-    setFormOpen(true);
-  }, [createRequestId]);
 
   const openEdit = (plan: FinancePlanRecord) => {
     setEditing(plan);
@@ -174,7 +167,7 @@ export function FinancePlansSection({ period, focus = null, focusRequestId = 0, 
                 icon={plans.length ? ListFilter : CircleDollarSign}
                 action={plans.length
                   ? <Button variant="outline" size="sm" className="h-8" onClick={() => { setQuery(''); setDirection('all'); setFilter('all'); }}>Сбросить фильтры</Button>
-                  : <Button size="sm" className="h-8 gap-1.5" onClick={openCreate}><Plus size={14} />Добавить плановый платёж</Button>}
+                  : undefined}
               >
                 {plans.length ? 'Измените фильтр или запрос.' : 'Запланируйте поступление или выплату в CRM.'}
               </EmptyState></div>}

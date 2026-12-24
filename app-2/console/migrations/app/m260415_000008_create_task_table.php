@@ -24,7 +24,7 @@ class m260415_000008_create_task_table extends Migration
             'is_manual' => $this->boolean()->notNull()->defaultValue(false),
             'created_by' => $this->string(255)->defaultValue(null),
             'created_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP'),
-            'updated_at' => $this->timestamp()->defaultExpression('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'),
+            'updated_at' => $this->timestamp()->defaultExpression($this->db->driverName === 'mysql' ? 'CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP' : 'CURRENT_TIMESTAMP'),
         ], $tableOptions);
 
         $this->addForeignKey('fk_task_project', '{{%task}}', 'project_id', '{{%project}}', 'id', 'CASCADE');
